@@ -8,15 +8,20 @@ Configure env keys from `.env.example` / `.env` (`MP_CLIENT_ID`, `MP_CLIENT_SECR
 
 ### Automated edge coverage
 
-See `tests/smoke/mercado-pago-edges.spec.ts` (+ `payout-rail`, checkout readiness, category Date eligibility):
+See `tests/smoke/mercado-pago-edges.spec.ts`, `tests/unit/mercado-pago-hardening.spec.ts` (+ `payout-rail`, checkout readiness):
 
 - Rail matrix (preferred / fallback / block)
 - Fee 11% vs 13% + absorb/pass_through on $250
 - Luis age regression (mysql `Date` objects)
-- Token encrypt/decrypt + `organizerMpReady` gates
+- Token encrypt/decrypt + `organizerMpReady` gates (RFC not required)
+- Webhook `x-signature` HMAC validation + payment status mapping
 - Checkout readiness for `provider: mercadopago`
+- OAuth: opaque `state` nonce + PKCE S256; refresh fail → `mp_oauth_status=error`
+- Cron: `POST /api/cron/cleanup-mp-pending` expires unpaid MP vouchers (~4 days)
 
-**Still needs live sandbox once MP secrets are filled:** OAuth round-trip, Brick card pay, OXXO pending→webhook, refunds, group checkout rail.
+**Env:** `MP_CLIENT_ID`, `MP_CLIENT_SECRET`, `MP_PLATFORM_ACCESS_TOKEN`, `MP_PLATFORM_PUBLIC_KEY`, `MP_WEBHOOK_SECRET` (**required**), `MP_TOKEN_ENCRYPTION_KEY`, optional `MP_OAUTH_TEST_TOKEN`
+
+**Still needs live sandbox once MP secrets are filled:** end-to-end OAuth → Brick → OXXO webhook → refund under low seller balance.
 
 **Status:** Product decisions locked — implement **after** [event payment profiles](./EVENT_PAYMENT_PROFILES_PROPOSAL.md)  
 **Date:** 2026-07-17  

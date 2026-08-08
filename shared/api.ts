@@ -2000,10 +2000,32 @@ export interface OrganizerPayoutStatusResponse {
   feePresentation: FeePresentation;
   stripeReady?: boolean;
   mpReady?: boolean;
+  /** Publishable key for Connect.js embedded components. */
+  stripePublishableKey?: string;
+  /** Prefer in-app embedded onboarding over hosted Account Links. */
+  embeddedOnboarding?: boolean;
+  /** Live Connect dashboard kind from Stripe (none = white-label Triboo UI). */
+  connectDashboard?: "none" | "express" | "full" | "unknown";
+  /** Provisioning model from Stripe metadata / controller shape. */
+  connectModel?: string | null;
+  /** True when embedded Connect components are the preferred UX for this account. */
+  embeddedPreferred?: boolean;
 }
 
 export interface OrganizerPayoutOnboardResponse extends OrganizerPayoutStatusResponse {
-  url: string;
+  /** Hosted Account Link fallback URL when embedded session unavailable. */
+  url?: string | null;
+  /** AccountSession client secret for Connect embedded components. */
+  clientSecret?: string;
+}
+
+export interface OrganizerPayoutAccountSessionResponse {
+  clientSecret: string;
+  publishableKey: string;
+  url?: string | null;
+  stripeAccountId: string;
+  connectDashboard?: "none" | "express" | "full" | "unknown";
+  embeddedPreferred?: boolean;
 }
 
 export interface OrganizerPayoutLoginResponse {

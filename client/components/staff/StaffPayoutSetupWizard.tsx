@@ -14,7 +14,9 @@ import {
 import { useTranslation } from "react-i18next";
 import WizardProgress from "@/components/events/registration/WizardProgress";
 import StaffFeeCalculatorCard from "@/components/staff/StaffFeeCalculatorCard";
+import StaffStripeConnectEmbedded from "@/components/staff/StaffStripeConnectEmbedded";
 import { Button } from "@/components/ui/button";
+import { ConsentCheck } from "@/components/ui/consent-check";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -31,14 +33,13 @@ import {
   updateOrganizerPayoutProfile,
 } from "@/store/slices/staffPortalSlice";
 import type { OrganizerPayoutStatusResponse, PayoutChecklistItem } from "@shared/api";
-import {
-  DEFAULT_MP_SERVICE_FEE_PERCENT,
-} from "@shared/payoutRail";
 import { DEFAULT_SERVICE_FEE_PERCENT } from "@shared/checkoutBreakdown";
+import { DEFAULT_MP_SERVICE_FEE_PERCENT } from "@shared/payoutRail";
 
-type WizardStep = "compare" | "choose" | "terms" | "connect";
+type WizardStep = "overview" | "terms" | "connect";
+type PayoutRailChoice = "stripe" | "mercadopago";
 
-const STEPS: WizardStep[] = ["compare", "choose", "terms", "connect"];
+const STEPS: WizardStep[] = ["overview", "terms", "connect"];
 
 function ChecklistSection({
   title,
@@ -97,34 +98,52 @@ export default function StaffPayoutSetupWizard({
   const stripeFee = payoutStatus.stripeServiceFeePercent ?? DEFAULT_SERVICE_FEE_PERCENT;
   const mpFee = payoutStatus.mpServiceFeePercent ?? DEFAULT_MP_SERVICE_FEE_PERCENT;
   const payoutReady = payoutStatus.payoutReady;
+  const stripeReady = Boolean(payoutStatus.stripeReady);
+  const mpReady = Boolean(payoutStatus.mpReady);
   const tribooComplete = payoutStatus.tribooChecklist.complete;
+  const connectDashboard = payoutStatus.connectDashboard;
+  const embeddedPreferred = payoutStatus.embeddedPreferred !== false;
 
   const initialStep: WizardStep = payoutReady
     ? "connect"
-    : org.payout_rail && (org.stripe_account_id || org.mp_oauth_status === "ready")
+    : org.stripe_account_id ||
+        org.mp_oauth_status === "ready" ||
+        org.payout_terms_accepted_at
       ? "connect"
-      : org.payout_terms_accepted_at
-        ? "connect"
-        : "compare";
+      : "overview";
 
   const [step, setStep] = useState<WizardStep>(initialStep);
-  const [selectedRail, setSelectedRail] = useState<"stripe" | "mercadopago">(
+  const [selectedRail, setSelectedRail] = useState<PayoutRailChoice>(
     org.payout_rail === "mercadopago" && mpAvailable ? "mercadopago" : "stripe",
   );
   const [legalName, setLegalName] = useState(org.legal_name ?? "");
   const [billingEmail, setBillingEmail] = useState(org.billing_email ?? org.email ?? "");
   const [samplePriceMxn, setSamplePriceMxn] = useState(1000);
+  const [termsChecked, setTermsChecked] = useState(true);
   const [openingDashboard, setOpeningDashboard] = useState(false);
-  const [termsChecked, setTermsChecked] = useState(Boolean(org.payout_terms_accepted_at));
+  const [showEmbedded, setShowEmbedded] = useState(
+    () =>
+      Boolean(org.stripe_account_id) &&
+      embeddedPreferred &&
+      !(mpReady && !stripeReady) &&
+      (org.payout_rail !== "mercadopago" || !mpAvailable),
+  );
 
   useEffect(() => {
     setLegalName(org.legal_name ?? "");
     setBillingEmail(org.billing_email ?? org.email ?? "");
-    setTermsChecked(Boolean(org.payout_terms_accepted_at));
     if (org.payout_rail === "mercadopago" && mpAvailable) {
       setSelectedRail("mercadopago");
+    } else if (org.payout_rail === "stripe") {
+      setSelectedRail("stripe");
     }
-  }, [org, mpAvailable]);
+    const preferEmbedded = payoutStatus.embeddedPreferred !== false;
+    if (mpReady && !stripeReady) {
+      setShowEmbedded(false);
+    } else if (org.stripe_account_id && preferEmbedded) {
+      setShowEmbedded(true);
+    }
+  }, [org, mpAvailable, mpReady, stripeReady, payoutStatus.embeddedPreferred]);
 
   const stepIndex = STEPS.indexOf(step);
   const progressSteps = useMemo(
@@ -138,8 +157,16 @@ export default function StaffPayoutSetupWizard({
 
   const feePresentation = payoutStatus.feePresentation ?? org.fee_presentation ?? "pass_through";
   const absorbAllFees = feePresentation === "absorb_all";
-  const displayFee =
-    selectedRail === "mercadopago" ? mpFee : stripeFee;
+  const displayFee = selectedRail === "mercadopago" ? mpFee : stripeFee;
+  const termsContactValid =
+    legalName.trim().length > 0 &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(billingEmail.trim());
+  const termsStepValid = termsContactValid && termsChecked;
+  const showStripeEmbedded =
+    selectedRail === "stripe" &&
+    showEmbedded &&
+    tribooComplete &&
+    !(mpReady && !stripeReady);
 
   const goNext = () => {
     const i = STEPS.indexOf(step);
@@ -148,25 +175,6 @@ export default function StaffPayoutSetupWizard({
   const goBack = () => {
     const i = STEPS.indexOf(step);
     if (i > 0) setStep(STEPS[i - 1]!);
-  };
-
-  const handleChooseContinue = async () => {
-    if (selectedRail === "mercadopago" && !mpAvailable) {
-      toast({
-        variant: "destructive",
-        title: t("staffPortal.payouts.mpComingSoonBody"),
-      });
-      return;
-    }
-    const result = await dispatch(setOrganizerPayoutRail(selectedRail));
-    if (setOrganizerPayoutRail.fulfilled.match(result)) {
-      goNext();
-    } else if (setOrganizerPayoutRail.rejected.match(result)) {
-      toast({
-        variant: "destructive",
-        title: result.payload || t("staffPortal.errors.savePayoutProfile"),
-      });
-    }
   };
 
   const handleTermsContinue = async () => {
@@ -211,6 +219,21 @@ export default function StaffPayoutSetupWizard({
         return;
       }
     }
+
+    if (mpAvailable && selectedRail !== org.payout_rail) {
+      const railResult = await dispatch(setOrganizerPayoutRail(selectedRail));
+      if (setOrganizerPayoutRail.rejected.match(railResult)) {
+        toast({
+          variant: "destructive",
+          title: railResult.payload || t("staffPortal.errors.savePayoutRail"),
+        });
+        return;
+      }
+    }
+
+    if (selectedRail === "stripe" && embeddedPreferred) {
+      setShowEmbedded(true);
+    }
     goNext();
   };
 
@@ -231,24 +254,15 @@ export default function StaffPayoutSetupWizard({
     }
   };
 
-  const handleOnboard = async () => {
-    if (selectedRail === "mercadopago") {
-      const result = await dispatch(startMercadoPagoOauth());
-      if (startMercadoPagoOauth.fulfilled.match(result) && result.payload.url) {
-        window.location.href = result.payload.url;
-        return;
-      }
-      toast({
-        variant: "destructive",
-        title: startMercadoPagoOauth.rejected.match(result)
-          ? result.payload || t("staffPortal.errors.mpOauthStart")
-          : t("staffPortal.errors.mpOauthStart"),
-      });
-      return;
-    }
+  /** Hosted Account Link is preferred once embedded failed — avoid clientSecret retry loops. */
+  const handleHostedFallback = async () => {
     const result = await dispatch(onboardOrganizerPayouts());
     if (onboardOrganizerPayouts.fulfilled.match(result) && result.payload.url) {
       window.location.href = result.payload.url;
+      return;
+    }
+    if (onboardOrganizerPayouts.fulfilled.match(result) && result.payload.clientSecret) {
+      setShowEmbedded(true);
       return;
     }
     toast({
@@ -259,15 +273,69 @@ export default function StaffPayoutSetupWizard({
     });
   };
 
-  const handleOpenDashboard = async () => {
+  const handleMercadoPagoConnect = async () => {
+    if (!mpAvailable) {
+      toast({
+        variant: "destructive",
+        title: t("staffPortal.payouts.mpComingSoonBody"),
+      });
+      return;
+    }
+    await dispatch(setOrganizerPayoutRail("mercadopago"));
+    const result = await dispatch(startMercadoPagoOauth());
+    if (startMercadoPagoOauth.fulfilled.match(result) && result.payload.url) {
+      window.location.href = result.payload.url;
+      return;
+    }
+    toast({
+      variant: "destructive",
+      title: startMercadoPagoOauth.rejected.match(result)
+        ? result.payload || t("staffPortal.errors.mpOauthStart")
+        : t("staffPortal.errors.mpOauthStart"),
+    });
+  };
+
+  const handleExpressLogin = async () => {
     setOpeningDashboard(true);
     try {
+      await dispatch(syncOrganizerPayouts());
       const result = await dispatch(loginOrganizerPayoutDashboard());
       if (loginOrganizerPayoutDashboard.fulfilled.match(result) && result.payload.url) {
-        window.location.href = result.payload.url;
+        window.open(result.payload.url, "_blank", "noopener,noreferrer");
+        return;
+      }
+      if (loginOrganizerPayoutDashboard.rejected.match(result)) {
+        const message = result.payload || t("staffPortal.errors.openPayoutDashboard");
+        // Only fall back to hosted Account Link when Express login is intentionally blocked.
+        if (result.payload === "dashboard_internal") {
+          await handleHostedFallback();
+          return;
+        }
+        toast({
+          variant: "destructive",
+          title: message,
+        });
       }
     } finally {
       setOpeningDashboard(false);
+    }
+  };
+
+  const startEmbedded = () => {
+    if (!tribooComplete) {
+      toast({
+        variant: "destructive",
+        title: t("staffPortal.payouts.wizard.completeTermsFirst"),
+      });
+      setStep("terms");
+      return;
+    }
+    void dispatch(setOrganizerPayoutRail("stripe"));
+    setSelectedRail("stripe");
+    if (embeddedPreferred) {
+      setShowEmbedded(true);
+    } else {
+      void handleHostedFallback();
     }
   };
 
@@ -301,96 +369,61 @@ export default function StaffPayoutSetupWizard({
               ? t("staffPortal.payouts.statusReady")
               : t("staffPortal.payouts.statusNotReady")}
           </p>
-          <p className="text-xs text-muted-foreground mt-1">
-            {t(`staffPortal.payouts.connectStatus.${org.stripe_connect_status ?? "not_started"}`)}
+          {!payoutReady && !(mpReady && !stripeReady) ? (
+            <p className="text-xs text-muted-foreground mt-1">
+              {t("staffPortal.payouts.wizard.statusHintCompleteBelow")}
+            </p>
+          ) : null}
+          {mpReady && !stripeReady ? (
+            <p className="text-xs text-muted-foreground mt-1">
+              {t("staffPortal.payouts.mpReady")}
+            </p>
+          ) : null}
+          <p className="text-xs text-muted-foreground mt-2">
+            {t("staffPortal.payouts.wizard.autoTransferHint")}
+          </p>
+          <p className="text-[11px] text-muted-foreground mt-1.5 flex items-start gap-1.5 leading-relaxed">
+            <ShieldCheck
+              className={cn(
+                "w-3.5 h-3.5 shrink-0 mt-0.5",
+                payoutReady ? "text-accent" : "text-primary",
+              )}
+              aria-hidden
+            />
+            <span>{t("staffPortal.payouts.wizard.poweredByPartner")}</span>
+          </p>
+          <p className="text-[11px] text-muted-foreground mt-2">
+            {t("staffPortal.payouts.wizard.supportIfIssues", {
+              email: t("organizerSignup.helpEmail"),
+            })}
           </p>
         </div>
       </div>
 
-      {step === "compare" ? (
+      {step === "overview" ? (
         <div className="space-y-4 animate-in fade-in-0 slide-in-from-bottom-2 duration-300">
           <div className="card-sport p-5 sm:p-6 space-y-3">
             <h2 className="text-lg font-semibold flex items-center gap-2">
               <Sparkles className="w-5 h-5 text-primary" />
-              {t("staffPortal.payouts.wizard.compareTitle")}
+              {t("staffPortal.payouts.wizard.overviewTitle")}
             </h2>
             <p className="text-sm text-muted-foreground leading-relaxed">
-              {t("staffPortal.payouts.wizard.compareIntro")}
+              {t("staffPortal.payouts.wizard.overviewIntro")}
+            </p>
+            <ul className="text-sm text-muted-foreground space-y-2">
+              <li>• {t("staffPortal.payouts.wizard.stripeBullet1")}</li>
+              <li>• {t("staffPortal.payouts.wizard.stripeBullet2")}</li>
+              <li>• {t("staffPortal.payouts.wizard.autoTransferBullet")}</li>
+            </ul>
+            <p className="text-3xl font-bold tabular-nums text-primary pt-2">
+              {stripeFee}%
+              <span className="text-sm font-medium text-muted-foreground ml-1">
+                {t("staffPortal.payouts.wizard.platformFee")}
+              </span>
             </p>
           </div>
 
-          <div className="grid md:grid-cols-2 gap-4">
-            <div className="card-sport p-5 space-y-3 border-primary/30">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-semibold text-lg">{t("staffPortal.payouts.railStripe")}</h3>
-                <span className="rounded-md bg-accent/15 text-accent px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide">
-                  {t("staffPortal.payouts.wizard.recommended")}
-                </span>
-              </div>
-              <p className="text-3xl font-bold tabular-nums text-primary">
-                {stripeFee}%
-                <span className="text-sm font-medium text-muted-foreground ml-1">
-                  {t("staffPortal.payouts.wizard.platformFee")}
-                </span>
-              </p>
-              <ul className="text-sm text-muted-foreground space-y-2">
-                <li>• {t("staffPortal.payouts.wizard.stripeBullet1")}</li>
-                <li>• {t("staffPortal.payouts.wizard.stripeBullet2")}</li>
-                <li>• {t("staffPortal.payouts.wizard.stripeBullet3")}</li>
-              </ul>
-            </div>
-
-            <div className="card-sport p-5 space-y-3 relative overflow-hidden">
-              {!mpAvailable ? (
-                <span className="absolute top-3 right-3 rounded-md bg-secondary px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-secondary-foreground">
-                  {t("staffPortal.payouts.mpComingSoonBadge")}
-                </span>
-              ) : null}
-              <h3 className="font-semibold text-lg">{t("staffPortal.payouts.railMercadoPago")}</h3>
-              <p className="text-3xl font-bold tabular-nums">
-                {mpFee}%
-                <span className="text-sm font-medium text-muted-foreground ml-1">
-                  {t("staffPortal.payouts.wizard.platformFee")}
-                </span>
-              </p>
-              <ul className="text-sm text-muted-foreground space-y-2">
-                <li>• {t("staffPortal.payouts.wizard.mpBullet1")}</li>
-                <li>• {t("staffPortal.payouts.wizard.mpBullet2")}</li>
-                <li>• {t("staffPortal.payouts.wizard.mpBullet3")}</li>
-              </ul>
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-border bg-muted/30 p-4 space-y-2">
-            <p className="text-sm font-semibold">
-              {t("staffPortal.payouts.wizard.whyMoreExpensiveTitle")}
-            </p>
-            <p className="text-sm text-muted-foreground leading-relaxed">
-              {t("staffPortal.payouts.wizard.whyMoreExpensiveBody", {
-                stripeFee,
-                mpFee,
-              })}
-            </p>
-          </div>
-
-          <div className="flex justify-end">
-            <Button type="button" onClick={goNext}>
-              {t("staffPortal.payouts.wizard.continue")}
-              <ArrowRight className="w-4 h-4 ml-2" />
-            </Button>
-          </div>
-        </div>
-      ) : null}
-
-      {step === "choose" ? (
-        <div className="space-y-4 animate-in fade-in-0 slide-in-from-bottom-2 duration-300">
-          <div className="card-sport p-5 space-y-4">
-            <div>
-              <h2 className="font-semibold text-lg">{t("staffPortal.payouts.wizard.chooseTitle")}</h2>
-              <p className="text-sm text-muted-foreground mt-1">
-                {t("staffPortal.payouts.wizard.chooseHint")}
-              </p>
-            </div>
+          {mpAvailable ? (
             <div className="grid sm:grid-cols-2 gap-3">
               <button
                 type="button"
@@ -410,48 +443,27 @@ export default function StaffPayoutSetupWizard({
               </button>
               <button
                 type="button"
-                disabled={!mpAvailable}
-                onClick={() => mpAvailable && setSelectedRail("mercadopago")}
+                onClick={() => setSelectedRail("mercadopago")}
                 className={cn(
                   "rounded-xl border p-4 text-left transition-all",
-                  !mpAvailable && "opacity-60 cursor-not-allowed",
                   selectedRail === "mercadopago"
                     ? "border-primary bg-primary/10 ring-2 ring-primary/30"
                     : "border-border hover:border-primary/40",
                 )}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <p className="font-semibold">{t("staffPortal.payouts.railMercadoPago")}</p>
-                  {!mpAvailable ? (
-                    <span className="text-[10px] font-bold uppercase tracking-wide text-secondary-foreground bg-secondary px-2 py-0.5 rounded-md">
-                      {t("staffPortal.payouts.mpComingSoonBadge")}
-                    </span>
-                  ) : null}
-                </div>
+                <p className="font-semibold">{t("staffPortal.payouts.railMercadoPago")}</p>
                 <p className="text-2xl font-bold mt-2 tabular-nums">{mpFee}%</p>
                 <p className="text-xs text-muted-foreground mt-1">
                   {t("staffPortal.payouts.wizard.mpShort")}
                 </p>
               </button>
             </div>
-          </div>
+          ) : null}
 
-          <StaffFeeCalculatorCard
-            serviceFeePercent={displayFee}
-            feePresentation={feePresentation}
-            samplePriceMxn={samplePriceMxn}
-            samplePriceEditable
-            onSamplePriceChange={setSamplePriceMxn}
-          />
-
-          <div className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-between">
-            <Button type="button" variant="outline" onClick={goBack}>
-              <ArrowLeft className="w-4 h-4 mr-2" />
-              {t("staffPortal.payouts.wizard.back")}
-            </Button>
-            <Button type="button" onClick={() => void handleChooseContinue()}>
+          <div className="flex justify-end">
+            <Button type="button" onClick={goNext} className="gap-2">
               {t("staffPortal.payouts.wizard.continue")}
-              <ArrowRight className="w-4 h-4 ml-2" />
+              <ArrowRight className="w-4 h-4" />
             </Button>
           </div>
         </div>
@@ -460,12 +472,7 @@ export default function StaffPayoutSetupWizard({
       {step === "terms" ? (
         <div className="space-y-4 animate-in fade-in-0 slide-in-from-bottom-2 duration-300">
           <div className="card-sport p-5 space-y-4">
-            <div>
-              <h2 className="font-semibold text-lg">{t("staffPortal.payouts.wizard.termsTitle")}</h2>
-              <p className="text-sm text-muted-foreground mt-1">
-                {t("staffPortal.payouts.wizard.termsHint")}
-              </p>
-            </div>
+            <h2 className="font-semibold">{t("staffPortal.payouts.wizard.termsTitle")}</h2>
             <div className="grid sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="payout-legal-name">{t("staffPortal.payouts.fieldLegalName")}</Label>
@@ -473,7 +480,7 @@ export default function StaffPayoutSetupWizard({
                   id="payout-legal-name"
                   value={legalName}
                   onChange={(e) => setLegalName(e.target.value)}
-                  placeholder={t("staffPortal.payouts.wizard.legalNamePlaceholder")}
+                  autoComplete="organization"
                 />
               </div>
               <div className="space-y-2">
@@ -483,59 +490,57 @@ export default function StaffPayoutSetupWizard({
                   type="email"
                   value={billingEmail}
                   onChange={(e) => setBillingEmail(e.target.value)}
+                  autoComplete="email"
                 />
               </div>
             </div>
-            <p className="text-xs text-muted-foreground rounded-lg border border-border bg-muted/20 px-3 py-2">
-              {t("staffPortal.payouts.wizard.kycDeferredHint")}
-            </p>
 
-            <div className="flex items-start justify-between gap-4 rounded-xl border border-border p-4">
-              <div className="min-w-0 space-y-1">
-                <p className="text-sm font-semibold">{t("staffPortal.payouts.feePresentationTitle")}</p>
+            <ConsentCheck
+              id="payout-terms-accept"
+              checked={termsChecked}
+              onCheckedChange={setTermsChecked}
+            >
+              {t("staffPortal.payouts.wizard.termsCheckbox", { fee: displayFee })}
+            </ConsentCheck>
+
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2">
+              <div>
+                <p className="text-sm font-medium">{t("staffPortal.payouts.feePresentationTitle")}</p>
                 <p className="text-xs text-muted-foreground">
-                  {absorbAllFees
-                    ? t("staffPortal.payouts.feePresentationAbsorbActive")
-                    : t("staffPortal.payouts.feePresentationPassThroughActive")}
+                  {t("staffPortal.payouts.feePresentationHint")}
                 </p>
               </div>
-              <Switch
-                checked={absorbAllFees}
-                onCheckedChange={(checked) => void handleFeePresentationToggle(checked)}
-                disabled={savingPayoutProfile}
-              />
+              <Switch checked={absorbAllFees} onCheckedChange={handleFeePresentationToggle} />
             </div>
 
-            <label className="flex items-start gap-3 rounded-xl border border-border p-4 cursor-pointer">
-              <input
-                type="checkbox"
-                className="mt-1 accent-primary"
-                checked={termsChecked}
-                onChange={(e) => setTermsChecked(e.target.checked)}
-              />
-              <span className="text-sm text-muted-foreground leading-relaxed">
-                {absorbAllFees
-                  ? t("staffPortal.payouts.termsTextAbsorb")
-                  : t("staffPortal.payouts.termsTextPassThrough")}
-              </span>
-            </label>
+            <StaffFeeCalculatorCard
+              feePresentation={feePresentation}
+              serviceFeePercent={displayFee}
+              samplePriceMxn={samplePriceMxn}
+              samplePriceEditable
+              onSamplePriceChange={setSamplePriceMxn}
+            />
           </div>
 
-          <div className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-between">
-            <Button type="button" variant="outline" onClick={goBack}>
-              <ArrowLeft className="w-4 h-4 mr-2" />
+          <div className="flex items-center justify-between gap-3">
+            <Button type="button" variant="ghost" onClick={goBack} className="gap-2">
+              <ArrowLeft className="w-4 h-4" />
               {t("staffPortal.payouts.wizard.back")}
             </Button>
             <Button
               type="button"
               onClick={() => void handleTermsContinue()}
-              disabled={savingPayoutProfile || acceptingPayoutTerms}
+              disabled={
+                !termsStepValid || savingPayoutProfile || acceptingPayoutTerms
+              }
+              className="gap-2"
             >
               {savingPayoutProfile || acceptingPayoutTerms ? (
-                <Loader2 className="w-4 h-4 animate-spin mr-2" />
-              ) : null}
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <ArrowRight className="w-4 h-4" />
+              )}
               {t("staffPortal.payouts.wizard.continue")}
-              <ArrowRight className="w-4 h-4 ml-2" />
             </Button>
           </div>
         </div>
@@ -543,93 +548,168 @@ export default function StaffPayoutSetupWizard({
 
       {step === "connect" ? (
         <div className="space-y-4 animate-in fade-in-0 slide-in-from-bottom-2 duration-300">
-          <div className="card-sport p-5 space-y-4">
-            <div>
-              <h2 className="font-semibold text-lg">{t("staffPortal.payouts.wizard.connectTitle")}</h2>
-              <p className="text-sm text-muted-foreground mt-1">
-                {selectedRail === "mercadopago"
-                  ? t("staffPortal.payouts.wizard.connectHintMp")
-                  : t("staffPortal.payouts.wizard.connectHintStripe")}
-              </p>
-            </div>
+          <div className="grid md:grid-cols-2 gap-4">
+            <ChecklistSection
+              title={t("staffPortal.payouts.wizard.tribooChecklistTitle")}
+              hint={t("staffPortal.payouts.wizard.tribooChecklistHint")}
+              items={payoutStatus.tribooChecklist.items}
+              itemKeyPrefix="staffPortal.payouts.tribooItem"
+            />
+            {selectedRail === "mercadopago" && payoutStatus.mercadoPagoChecklist ? (
+              <ChecklistSection
+                title={t("staffPortal.payouts.railMercadoPago")}
+                hint={t("staffPortal.payouts.mpConnectHint")}
+                items={payoutStatus.mercadoPagoChecklist.items}
+                itemKeyPrefix="staffPortal.payouts.mpItem"
+              />
+            ) : (
+              <ChecklistSection
+                title={t("staffPortal.payouts.wizard.stripeChecklistTitle")}
+                hint={t("staffPortal.payouts.wizard.stripeChecklistHint")}
+                items={payoutStatus.stripeChecklist.items}
+                itemKeyPrefix="staffPortal.payouts.bankVerificationItem"
+              />
+            )}
+          </div>
 
-            {!tribooComplete ? (
-              <p className="text-sm text-destructive">
-                {t("staffPortal.payouts.completeTribooFirst")}
-              </p>
-            ) : null}
+          {payoutOnboardError ? (
+            <p className="text-sm text-destructive">{payoutOnboardError}</p>
+          ) : null}
 
-            {payoutOnboardError ? (
-              <p className="text-sm text-destructive">{payoutOnboardError}</p>
-            ) : null}
-
-            <div className="flex flex-col sm:flex-row gap-2">
-              <Button
-                className="flex-1"
-                onClick={() => void handleOnboard()}
-                disabled={!tribooComplete || onboardingPayouts || (selectedRail === "mercadopago" && !mpAvailable)}
-              >
-                {onboardingPayouts ? (
-                  <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                ) : (
-                  <ExternalLink className="w-4 h-4 mr-2" />
-                )}
-                {selectedRail === "mercadopago"
-                  ? t("staffPortal.payouts.mpConnectCta")
-                  : t("staffPortal.payouts.continueVerification")}
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => void dispatch(syncOrganizerPayouts())}
-                disabled={syncingPayouts}
-              >
-                {syncingPayouts ? (
-                  <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                ) : (
-                  <RefreshCw className="w-4 h-4 mr-2" />
-                )}
-                {t("staffPortal.payouts.syncStatus")}
-              </Button>
-              {org.stripe_account_id ? (
-                <Button
-                  variant="outline"
-                  onClick={() => void handleOpenDashboard()}
-                  disabled={openingDashboard}
-                >
-                  {openingDashboard ? (
-                    <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                  ) : (
-                    <ExternalLink className="w-4 h-4 mr-2" />
-                  )}
-                  {t("staffPortal.payouts.openDashboard")}
+          {mpReady && !stripeReady ? (
+            <div className="card-sport p-5 space-y-3 border-accent/30">
+              <div className="flex items-start gap-2">
+                <CheckCircle2 className="w-5 h-5 text-accent shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold">{t("staffPortal.payouts.mpConnected")}</p>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    {t("staffPortal.payouts.mpConnectHint")}
+                  </p>
+                </div>
+              </div>
+              {mpAvailable ? (
+                <Button type="button" variant="outline" onClick={() => void handleMercadoPagoConnect()}>
+                  {t("staffPortal.payouts.mpConnectCta")}
                 </Button>
               ) : null}
             </div>
-          </div>
-
-          <ChecklistSection
-            title={t("staffPortal.payouts.bankVerificationSectionTitle")}
-            hint={t("staffPortal.payouts.bankVerificationSectionHint")}
-            items={payoutStatus.stripeChecklist.items}
-            itemKeyPrefix="staffPortal.payouts.bankVerificationItem"
-          />
-
-          {mpAvailable && payoutStatus.mercadoPagoChecklist ? (
-            <ChecklistSection
-              title={t("staffPortal.payouts.mpSectionTitle")}
-              hint={t("staffPortal.payouts.mpSectionHint")}
-              items={payoutStatus.mercadoPagoChecklist.items}
-              itemKeyPrefix="staffPortal.payouts.mpItem"
-            />
           ) : null}
 
-          <div className="flex justify-between gap-2">
-            <Button type="button" variant="outline" onClick={goBack}>
-              <ArrowLeft className="w-4 h-4 mr-2" />
+          {selectedRail === "mercadopago" && mpAvailable && !mpReady ? (
+            <div className="card-sport p-5 space-y-3">
+              <p className="font-semibold">{t("staffPortal.payouts.mpConnectTitle")}</p>
+              <p className="text-sm text-muted-foreground">{t("staffPortal.payouts.mpConnectHint")}</p>
+              <Button
+                type="button"
+                onClick={() => void handleMercadoPagoConnect()}
+                disabled={!tribooComplete || onboardingPayouts}
+                className="gap-2"
+              >
+                {onboardingPayouts ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <ShieldCheck className="w-4 h-4" />
+                )}
+                {t("staffPortal.payouts.mpConnectCta")}
+              </Button>
+            </div>
+          ) : null}
+
+          {connectDashboard === "express" && org.stripe_account_id && stripeReady ? (
+            <div className="card-sport p-5 space-y-3">
+              <p className="text-sm text-muted-foreground">
+                {t("staffPortal.payouts.wizard.expressLegacyHint")}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  onClick={() => void handleExpressLogin()}
+                  disabled={openingDashboard}
+                  className="gap-2"
+                >
+                  {openingDashboard ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <ExternalLink className="w-4 h-4" />
+                  )}
+                  {t("staffPortal.payouts.wizard.openExpressDashboard")}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void handleHostedFallback()}
+                  disabled={onboardingPayouts}
+                >
+                  {t("staffPortal.payouts.embedded.openHostedFallback")}
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
+          {showStripeEmbedded ? (
+            <StaffStripeConnectEmbedded
+              publishableKey={payoutStatus.stripePublishableKey}
+              payoutReady={stripeReady}
+              onFallbackToHostedLink={() => void handleHostedFallback()}
+            />
+          ) : selectedRail === "stripe" && !(mpReady && !stripeReady) ? (
+            <div className="card-sport p-5 space-y-3">
+              <p className="text-sm text-muted-foreground">
+                {t("staffPortal.payouts.wizard.connectIntro")}
+              </p>
+              <Button
+                type="button"
+                onClick={startEmbedded}
+                disabled={!tribooComplete || onboardingPayouts}
+                className="gap-2"
+              >
+                {onboardingPayouts ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <ShieldCheck className="w-4 h-4" />
+                )}
+                {t("staffPortal.payouts.wizard.startEmbedded")}
+              </Button>
+            </div>
+          ) : null}
+
+          {mpAvailable && selectedRail === "stripe" && !mpReady ? (
+            <div className="rounded-xl border border-border bg-muted/20 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-muted-foreground">
+                {t("staffPortal.payouts.wizard.mpAlternativeHint")}
+              </p>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setSelectedRail("mercadopago");
+                  setShowEmbedded(false);
+                }}
+              >
+                {t("staffPortal.payouts.railMercadoPago")}
+              </Button>
+            </div>
+          ) : null}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="ghost" onClick={goBack} className="gap-2">
+              <ArrowLeft className="w-4 h-4" />
               {t("staffPortal.payouts.wizard.back")}
             </Button>
-            <Button type="button" variant="ghost" onClick={() => setStep("compare")}>
-              {t("staffPortal.payouts.wizard.restart")}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void dispatch(syncOrganizerPayouts())}
+              disabled={syncingPayouts}
+              className="gap-2"
+            >
+              {syncingPayouts ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <RefreshCw className="w-4 h-4" />
+              )}
+              {t("staffPortal.payouts.syncStatus")}
             </Button>
           </div>
         </div>

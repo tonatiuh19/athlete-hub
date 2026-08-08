@@ -8,3 +8,8 @@ export function getDateFnsLocale(language: string) {
 export function getNumberLocale(language: string) {
   return normalizeLocale(language) === "en" ? "en-US" : "es-MX";
 }
+
+/** Stripe Connect embedded components locale (must match their supported codes). */
+export function getStripeConnectLocale(language: string) {
+  return normalizeLocale(language) === "en" ? "en-US" : "es-MX";
+}

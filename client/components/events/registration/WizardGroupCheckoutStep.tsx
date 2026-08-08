@@ -1,8 +1,10 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Loader2, Receipt } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import MercadoPagoCheckout from "@/components/events/registration/MercadoPagoCheckout";
 import StripeCheckout from "@/components/events/registration/StripePaymentForm";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/hooks/use-toast";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   confirmGroupRegistration,
@@ -10,6 +12,7 @@ import {
   setGroupWizardStep,
 } from "@/store/slices/groupRegistrationCheckoutSlice";
 import { fetchPaymentConfig } from "@/store/slices/registrationCheckoutSlice";
+import api, { athleteAuthHeaders } from "@/lib/api";
 import { formatPriceMxn } from "@/utils/eventFormat";
 import { registrationCheckoutIsReady } from "@/utils/registrationCheckoutPayment";
 
@@ -23,6 +26,7 @@ export default function WizardGroupCheckoutStep({
   eventTitle,
 }: WizardGroupCheckoutStepProps) {
   const { t, i18n } = useTranslation();
+  const { toast } = useToast();
   const dispatch = useAppDispatch();
   const {
     checkout,
@@ -33,15 +37,32 @@ export default function WizardGroupCheckoutStep({
   const { paymentConfig, loadingConfig } = useAppSelector(
     (s) => s.registrationCheckout,
   );
+  const [mpPaying, setMpPaying] = useState(false);
+
+  useEffect(() => {
+    if (checkout?.provider !== "mercadopago") {
+      void dispatch(fetchPaymentConfig());
+    }
+  }, [checkout?.provider, dispatch]);
 
   const amountLabel = useMemo(
     () => formatPriceMxn(checkout?.amountCents ?? 0, i18n.language),
     [checkout?.amountCents, i18n.language],
   );
 
+  const showMp = Boolean(
+    checkout &&
+      checkout.amountCents > 0 &&
+      checkout.provider === "mercadopago" &&
+      checkout.mpPreferenceId &&
+      checkout.mpPublicKey &&
+      registrationCheckoutIsReady(checkout, checkout.amountCents, discountCode),
+  );
+
   const showStripe = Boolean(
     checkout &&
       checkout.amountCents > 0 &&
+      checkout.provider !== "mercadopago" &&
       checkout.clientSecret &&
       paymentConfig?.publishableKey &&
       registrationCheckoutIsReady(checkout, checkout.amountCents, discountCode),
@@ -71,6 +92,57 @@ export default function WizardGroupCheckoutStep({
 
   const handleStripeError = (message: string) => {
     dispatch(setGroupCheckoutError(message));
+  };
+
+  const handleMpCardPay = async (payload: {
+    token: string;
+    paymentMethodId: string;
+    installments: number;
+  }) => {
+    if (!checkout) return;
+    setMpPaying(true);
+    try {
+      const { data } = await api.post<{
+        success?: boolean;
+        pending?: boolean;
+        error?: string;
+      }>(
+        `/events/${slug}/register/mp/pay`,
+        {
+          paymentPublicUuid: checkout.paymentPublicUuid,
+          token: payload.token,
+          paymentMethodId: payload.paymentMethodId,
+          installments: payload.installments,
+        },
+        { headers: athleteAuthHeaders },
+      );
+      if (data.pending) {
+        dispatch(setGroupCheckoutError(t("registrationWizard.payment.mpPendingOxxo")));
+        toast({ title: t("registrationWizard.payment.mpPendingOxxo") });
+        return;
+      }
+      if (data.success) {
+        await dispatch(
+          confirmGroupRegistration({
+            slug,
+            paymentPublicUuid: checkout.paymentPublicUuid,
+          }),
+        );
+      } else {
+        dispatch(
+          setGroupCheckoutError(
+            data.error || t("registrationWizard.payment.failed"),
+          ),
+        );
+      }
+    } catch (err: unknown) {
+      const message =
+        (err as { response?: { data?: { error?: string } } })?.response?.data
+          ?.error || t("registrationWizard.payment.failed");
+      dispatch(setGroupCheckoutError(message));
+    } finally {
+      setMpPaying(false);
+    }
   };
 
   const handleFreeConfirm = async () => {
@@ -113,10 +185,24 @@ export default function WizardGroupCheckoutStep({
         </div>
       </div>
 
-      {loadingConfig && !paymentConfig ? (
+      {loadingConfig && !paymentConfig && !showMp ? (
         <div className="flex justify-center py-6">
           <Loader2 className="w-6 h-6 animate-spin text-primary" />
         </div>
+      ) : showMp && checkout.mpPreferenceId && checkout.mpPublicKey ? (
+        <MercadoPagoCheckout
+          publicKey={checkout.mpPublicKey}
+          preferenceId={checkout.mpPreferenceId}
+          initPoint={checkout.mpInitPoint}
+          amountCents={checkout.amountCents}
+          amountLabel={amountLabel}
+          loading={loadingConfirm || mpPaying}
+          onSubmitCard={handleMpCardPay}
+          onCashOrWalletPending={() =>
+            dispatch(setGroupCheckoutError(t("registrationWizard.payment.mpPendingOxxo")))
+          }
+          onError={(message) => dispatch(setGroupCheckoutError(message))}
+        />
       ) : showStripe ? (
         <StripeCheckout
           amountLabel={amountLabel}
@@ -149,8 +235,7 @@ export default function WizardGroupCheckoutStep({
       <Button
         type="button"
         variant="ghost"
-        className="w-full text-muted-foreground"
-        disabled={loadingConfirm}
+        className="w-full"
         onClick={() => dispatch(setGroupWizardStep("review"))}
       >
         {t("common.back")}

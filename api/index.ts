@@ -64,16 +64,17 @@ import {
   resolveOrganizerCheckoutDestination,
 } from "../server/stripeConnect.js";
 import {
+  applyMpPaymentWebhookStatus,
   createMarketplacePayment,
   createMarketplacePreference,
-  fetchMpPayment,
-  getSellerAccessToken,
+  handleMpConnectWebhook,
   isMercadoPagoConfigured,
-  loadOrganizerMp,
   mpPlatformPublicKey,
-  organizerMpReady,
-  recordMpWebhookEvent,
+  mpWebhookSecret,
+  claimMpWebhookEvent,
+  markMpWebhookProcessed,
   refundMercadoPagoPayment,
+  validateMpWebhookSignature,
 } from "../server/mercadoPago.js";
 import { resolveServiceFeePercentForRail } from "../shared/payoutRail.js";
 import { buildStripeRefundParams } from "../server/stripeRefunds.js";
@@ -2664,8 +2665,181 @@ async function processPaymentRefund(opts: {
           ],
         );
       }
+    } else {
+      // Group orders keep payments.registration_id NULL — reverse all order regs.
+      const [groupRegs] = await conn.query<RowDataPacket[]>(
+        `SELECT r.id, r.status, r.event_category_id, r.schedule_wave_id
+         FROM registrations r
+         JOIN registration_orders o ON o.id = r.order_id
+         WHERE o.payment_id = ? AND r.deleted_at IS NULL`,
+        [opts.paymentId],
+      );
+      for (const reg of groupRegs) {
+        if (reg.status === "confirmed") {
+          await conn.query<ResultSetHeader>(
+            "UPDATE event_categories SET sold_count = GREATEST(0, sold_count - 1) WHERE id = ?",
+            [reg.event_category_id],
+          );
+          if (reg.schedule_wave_id) {
+            await conn.query<ResultSetHeader>(
+              `UPDATE event_schedule_waves
+               SET registered_count = GREATEST(0, registered_count - 1)
+               WHERE id = ?`,
+              [reg.schedule_wave_id],
+            );
+          }
+        }
+        if (reg.status !== "refunded" && reg.status !== "cancelled") {
+          await conn.query<ResultSetHeader>(
+            "UPDATE registrations SET status = 'refunded' WHERE id = ?",
+            [reg.id],
+          );
+          await conn.query<ResultSetHeader>(
+            `INSERT INTO registration_status_history (
+               registration_id, from_status, to_status, actor_type, actor_id, reason
+             ) VALUES (?,?,?,?,?,?)`,
+            [
+              reg.id,
+              reg.status,
+              "refunded",
+              opts.requestedByType === "admin" ? "admin" : "organizer_member",
+              opts.requestedById,
+              opts.reason ?? "Group payment refunded",
+            ],
+          );
+        }
+      }
+      if (groupRegs.length > 0) {
+        await conn.query<ResultSetHeader>(
+          `UPDATE registration_orders SET status = 'refunded' WHERE payment_id = ?`,
+          [opts.paymentId],
+        );
+      }
     }
 
+    await conn.commit();
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+/**
+ * Mark an already-succeeded MP payment as refunded/charged-back without calling MP again
+ * (webhook already observed the terminal status on Mercado Pago).
+ */
+async function applyExternalMpPaymentReversal(opts: {
+  paymentId: number;
+  reason: string;
+  mpStatus: string;
+}): Promise<void> {
+  const [[pay]] = await pool.query<RowDataPacket[]>(
+    `SELECT id, registration_id, status, amount_cents, currency, provider
+     FROM payments WHERE id = ? LIMIT 1`,
+    [opts.paymentId],
+  );
+  if (!pay) return;
+  if (pay.status === "refunded" || pay.status === "partially_refunded") return;
+  if (pay.provider !== "mercadopago") return;
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const paymentStatus =
+      opts.mpStatus === "charged_back" ? "refunded" : "refunded";
+    await conn.query<ResultSetHeader>(
+      `INSERT INTO payment_refunds (
+         payment_id, amount_cents, currency, reason, status, provider,
+         mercadopago_refund_id, requested_by_type, requested_by_id, processed_at
+       ) VALUES (?,?,?,?,'succeeded','mercadopago',?,'system',NULL,NOW())`,
+      [
+        opts.paymentId,
+        Number(pay.amount_cents) || 0,
+        pay.currency || "MXN",
+        `mp_webhook:${opts.mpStatus}:${opts.reason}`.slice(0, 500),
+        null,
+      ],
+    );
+    await conn.query<ResultSetHeader>(
+      "UPDATE payments SET status = ? WHERE id = ?",
+      [paymentStatus, opts.paymentId],
+    );
+
+    if (pay.registration_id) {
+      const [[reg]] = await conn.query<RowDataPacket[]>(
+        `SELECT id, status, event_category_id, schedule_wave_id
+         FROM registrations WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+        [pay.registration_id],
+      );
+      if (reg && reg.status === "confirmed") {
+        await conn.query<ResultSetHeader>(
+          "UPDATE event_categories SET sold_count = GREATEST(0, sold_count - 1) WHERE id = ?",
+          [reg.event_category_id],
+        );
+        if (reg.schedule_wave_id) {
+          await conn.query<ResultSetHeader>(
+            `UPDATE event_schedule_waves
+             SET registered_count = GREATEST(0, registered_count - 1)
+             WHERE id = ?`,
+            [reg.schedule_wave_id],
+          );
+        }
+        await conn.query<ResultSetHeader>(
+          "UPDATE registrations SET status = 'refunded' WHERE id = ?",
+          [reg.id],
+        );
+        await conn.query<ResultSetHeader>(
+          `INSERT INTO registration_status_history (
+             registration_id, from_status, to_status, actor_type, actor_id, reason
+           ) VALUES (?,?,?,'system',NULL,?)`,
+          [reg.id, reg.status, "refunded", `Mercado Pago ${opts.mpStatus}`],
+        );
+      }
+    } else {
+      const [groupRegs] = await conn.query<RowDataPacket[]>(
+        `SELECT r.id, r.status, r.event_category_id, r.schedule_wave_id
+         FROM registrations r
+         JOIN registration_orders o ON o.id = r.order_id
+         WHERE o.payment_id = ? AND r.deleted_at IS NULL`,
+        [opts.paymentId],
+      );
+      for (const reg of groupRegs) {
+        if (reg.status === "confirmed") {
+          await conn.query<ResultSetHeader>(
+            "UPDATE event_categories SET sold_count = GREATEST(0, sold_count - 1) WHERE id = ?",
+            [reg.event_category_id],
+          );
+          if (reg.schedule_wave_id) {
+            await conn.query<ResultSetHeader>(
+              `UPDATE event_schedule_waves
+               SET registered_count = GREATEST(0, registered_count - 1)
+               WHERE id = ?`,
+              [reg.schedule_wave_id],
+            );
+          }
+        }
+        if (reg.status !== "refunded" && reg.status !== "cancelled") {
+          await conn.query<ResultSetHeader>(
+            "UPDATE registrations SET status = 'refunded' WHERE id = ?",
+            [reg.id],
+          );
+          await conn.query<ResultSetHeader>(
+            `INSERT INTO registration_status_history (
+               registration_id, from_status, to_status, actor_type, actor_id, reason
+             ) VALUES (?,?,?,'system',NULL,?)`,
+            [reg.id, reg.status, "refunded", `Mercado Pago ${opts.mpStatus}`],
+          );
+        }
+      }
+      if (groupRegs.length > 0) {
+        await conn.query<ResultSetHeader>(
+          `UPDATE registration_orders SET status = 'refunded' WHERE payment_id = ?`,
+          [opts.paymentId],
+        );
+      }
+    }
     await conn.commit();
   } catch (err) {
     await conn.rollback();
@@ -2966,8 +3140,8 @@ async function buildCheckoutResponseForPayment(
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT p.id, p.public_uuid, p.amount_cents, p.registration_amount_cents,
             p.service_fee_cents, p.currency, p.metadata_json, p.stripe_payment_intent_id,
-            p.provider, p.status, p.registration_id, p.event_id, p.organizer_id,
-            p.is_simulation,
+            p.mercadopago_preference_id, p.provider, p.status, p.registration_id,
+            p.event_id, p.organizer_id, p.is_simulation,
             e.title AS event_title, e.slug AS event_slug
      FROM payments p
      JOIN events e ON e.id = p.event_id
@@ -3025,6 +3199,22 @@ async function buildCheckoutResponseForPayment(
   }
 
   if (!["pending", "processing"].includes(pay.status as string)) return null;
+
+  // Mercado Pago resume — never create a Stripe PI for an MP payment row.
+  if (pay.provider === "mercadopago") {
+    if (!isMercadoPagoConfigured()) return null;
+    const preferenceId = String(pay.mercadopago_preference_id || "");
+    if (!preferenceId) return null;
+    return {
+      ...baseResponse(),
+      provider: "mercadopago",
+      clientSecret: null,
+      mpPreferenceId: preferenceId,
+      mpPublicKey: mpPlatformPublicKey(),
+      mpInitPoint: null,
+    };
+  }
+
   const isSim = Number(pay.is_simulation) === 1;
   const stripe = stripeClientForSimulation(isSim);
   if (!stripe) return null;
@@ -3078,12 +3268,10 @@ async function buildCheckoutResponseForPayment(
       if (connectMode.mode === "blocked") {
         return null;
       }
-      if (connectMode.mode === "destination") {
-        piParams = applyConnectToPaymentIntent(piParams, {
-          destinationAccountId: connectMode.stripeAccountId,
-          applicationFeeCents: Number(pay.service_fee_cents ?? 0),
-        });
-      }
+      piParams = applyConnectToPaymentIntent(piParams, {
+        destinationAccountId: connectMode.stripeAccountId,
+        applicationFeeCents: Number(pay.service_fee_cents ?? 0),
+      });
     }
     const pi = await stripe.paymentIntents.create(piParams, {
       idempotencyKey: `pi_${paymentPublicUuid}`,
@@ -3096,33 +3284,9 @@ async function buildCheckoutResponseForPayment(
   }
 
   return {
-    paymentPublicUuid,
+    ...baseResponse(),
+    provider: "stripe",
     clientSecret,
-    amountCents: Number(pay.amount_cents),
-    registrationAmountCents: Number(pay.registration_amount_cents),
-    serviceFeeCents: Number(pay.service_fee_cents),
-    currency: (pay.currency as string) || "MXN",
-    categoryName: meta.categoryName,
-    eventTitle: pay.event_title as string,
-    fieldValues: meta.fieldValues,
-    feePresentation: meta.feePresentation ?? meta.breakdown?.mode,
-    listPriceCents: meta.breakdown?.listPriceCents,
-    displayIvaCents: meta.breakdown?.displayIvaCents,
-    organizerFiscalNetCents: meta.breakdown?.organizerFiscalNetCents,
-    extrasSubtotalCents: meta.extrasSubtotalCents,
-    extras: meta.selectedExtras?.map((line) => ({
-      extraId: line.extraId,
-      name: line.name,
-      quantity: line.quantity,
-      unitPriceCents: line.unitPriceCents,
-      totalCents: line.totalCents,
-    })),
-    ...(meta.discountCode
-      ? {
-          discountCode: meta.discountCode,
-          discountAmountCents: meta.discountAmountCents,
-        }
-      : {}),
   };
 }
 
@@ -4211,112 +4375,112 @@ function buildApp() {
 
   app.post("/api/webhooks/mercadopago", express.json(), async (req, res) => {
     try {
-      const topic = String(req.query.topic || req.body?.type || "");
+      const topic = String(
+        req.query.topic || req.query.type || req.body?.type || "",
+      ).toLowerCase();
       const action = String(req.body?.action || "");
       const dataId = String(
-        req.query.id || req.body?.data?.id || req.body?.id || "",
+        req.query["data.id"] ||
+          req.query.id ||
+          req.body?.data?.id ||
+          req.body?.id ||
+          "",
       );
+
+      const secret = mpWebhookSecret();
+      if (secret) {
+        if (!dataId) {
+          console.warn("[mp] webhook missing data.id with secret configured");
+          return res.status(401).json({ error: "invalid signature" });
+        }
+        const ok = validateMpWebhookSignature({
+          xSignature: String(req.headers["x-signature"] || ""),
+          xRequestId: String(req.headers["x-request-id"] || ""),
+          dataId,
+          secret,
+        });
+        if (!ok) {
+          console.warn("[mp] webhook signature rejected");
+          return res.status(401).json({ error: "invalid signature" });
+        }
+      } else if (isMercadoPagoConfigured()) {
+        console.warn(
+          "[mp] MP_WEBHOOK_SECRET missing — accepting webhook without signature check",
+        );
+      }
+
       const eventKey = `${topic}:${dataId}:${action || "notify"}`;
-      const isNew = await recordMpWebhookEvent(
+      const claim = await claimMpWebhookEvent(
         pool,
         eventKey.slice(0, 128),
         topic || null,
         action || null,
         req.body,
       );
-      if (!isNew) {
+      if (claim === "done") {
         return res.status(200).json({ duplicate: true });
       }
 
-      if (!dataId || (!topic.includes("payment") && action && !action.includes("payment"))) {
-        // Still accept non-payment topics
-        if (!dataId) return res.status(200).json({ ok: true });
-      }
+      const body =
+        req.body && typeof req.body === "object"
+          ? (req.body as Record<string, unknown>)
+          : {};
+      const mpEventId = eventKey.slice(0, 128);
 
-      if (dataId && (topic.includes("payment") || !topic)) {
-        const [[pay]] = await pool.query<RowDataPacket[]>(
-          `SELECT id, public_uuid, athlete_id, organizer_id, amount_cents, status, registration_id
-           FROM payments
-           WHERE mercadopago_payment_id = ? OR public_uuid = ?
-           LIMIT 1`,
-          [dataId, dataId],
-        );
-
-        let paymentRow = pay;
-        if (!paymentRow) {
-          // Resolve via MP API using platform token then match external_reference
-          try {
-            const platformToken = process.env.MP_PLATFORM_ACCESS_TOKEN;
-            if (platformToken) {
-              const mpPayment = await fetchMpPayment(platformToken, dataId);
-              const ext = mpPayment.external_reference;
-              if (ext) {
-                const [[byExt]] = await pool.query<RowDataPacket[]>(
-                  `SELECT id, public_uuid, athlete_id, organizer_id, amount_cents, status, registration_id
-                   FROM payments WHERE public_uuid = ? LIMIT 1`,
-                  [ext],
-                );
-                paymentRow = byExt;
-                if (paymentRow && mpPayment.status === "approved") {
-                  await pool.query(
-                    `UPDATE payments SET mercadopago_payment_id = ?, status = 'succeeded' WHERE id = ?`,
-                    [mpPayment.id, paymentRow.id],
-                  );
-                }
-              }
-            }
-          } catch (err) {
-            console.error("[mp] webhook fetch payment", err);
-          }
+      try {
+        if (
+          topic.includes("mp-connect") ||
+          topic.includes("mp_connect") ||
+          action.toLowerCase().includes("application.")
+        ) {
+          await handleMpConnectWebhook(pool, body);
+          await markMpWebhookProcessed(pool, mpEventId);
+          return res.status(200).json({ ok: true });
         }
 
         if (
-          paymentRow &&
-          !paymentRow.registration_id &&
-          paymentRow.status !== "refunded"
+          topic.includes("claim") ||
+          topic.includes("chargeback") ||
+          action.toLowerCase().includes("chargeback")
         ) {
-          const [[fresh]] = await pool.query<RowDataPacket[]>(
-            `SELECT status, mercadopago_payment_id, amount_cents FROM payments WHERE id = ?`,
-            [paymentRow.id],
-          );
-          if (fresh?.status === "succeeded" || fresh?.mercadopago_payment_id) {
-            // Re-fetch MP status with seller token when possible
-            let approved = fresh.status === "succeeded";
-            if (!approved && fresh.mercadopago_payment_id) {
-              try {
-                const row = await loadOrganizerMp(
-                  pool,
-                  Number(paymentRow.organizer_id),
-                );
-                if (row && organizerMpReady(row)) {
-                  const token = await getSellerAccessToken(pool, row);
-                  const mpPayment = await fetchMpPayment(
-                    token,
-                    String(fresh.mercadopago_payment_id || dataId),
-                  );
-                  approved = mpPayment.status === "approved";
-                  if (approved) {
-                    await pool.query(
-                      `UPDATE payments SET status = 'succeeded', mercadopago_payment_id = ? WHERE id = ?`,
-                      [mpPayment.id, paymentRow.id],
-                    );
-                  }
-                }
-              } catch (err) {
-                console.error("[mp] webhook seller fetch", err);
-              }
-            }
-            if (approved) {
-              await confirmRegistrationPayment(
-                String(paymentRow.public_uuid),
-                Number(paymentRow.athlete_id),
-              );
+          if (dataId) {
+            const result = await applyMpPaymentWebhookStatus(pool, dataId, {
+              ...body,
+              action: action || "chargeback",
+            });
+            if (result.reverse) {
+              await applyExternalMpPaymentReversal(result.reverse);
             }
           }
+          await markMpWebhookProcessed(pool, mpEventId);
+          return res.status(200).json({ ok: true, topic: "dispute" });
         }
-      }
 
-      return res.status(200).json({ ok: true });
+        if (
+          dataId &&
+          (topic.includes("payment") ||
+            !topic ||
+            action.toLowerCase().includes("payment"))
+        ) {
+          const result = await applyMpPaymentWebhookStatus(pool, dataId, body);
+          if (result.confirm) {
+            await confirmRegistrationPayment(
+              result.confirm.paymentPublicUuid,
+              result.confirm.athleteId,
+            );
+          }
+          if (result.reverse) {
+            await applyExternalMpPaymentReversal(result.reverse);
+          }
+        }
+
+        await markMpWebhookProcessed(pool, mpEventId);
+        return res.status(200).json({ ok: true });
+      } catch (err) {
+        // Leave processed_at NULL so Mercado Pago redelivery can retry.
+        console.error("[mp] webhook process", err);
+        return res.status(500).json({ error: "webhook processing failed" });
+      }
     } catch (err) {
       console.error("[mp] webhook", err);
       return res.status(500).json({ error: "webhook failed" });
@@ -6700,15 +6864,36 @@ function registerMarketplaceRoutes(app: express.Express) {
           idempotencyKey,
         );
 
-        const feePercent = resolveServiceFeePercent(
-          event.service_fee_percent as number | string | null,
-          event.org_fee_percent as number | string | null,
-        );
         const feePresentation = resolveFeePresentation(
           event.fee_presentation as string | null,
           event.org_fee_presentation as string | null,
         );
         const maxPerOrder = Number(event.max_registrations_per_order) || 10;
+
+        let checkoutRail: "stripe" | "mercadopago" = "stripe";
+        let feePercent = resolveServiceFeePercent(
+          event.service_fee_percent as number | string | null,
+          event.org_fee_percent as number | string | null,
+        );
+        let payoutBlocked: { code: string } | null = null;
+        if (!isSimulation) {
+          const dest = await resolveOrganizerCheckoutDestination(
+            pool,
+            event.organizer_id as number,
+            getStripeClient(),
+          );
+          if (dest.ok === false) {
+            // Allow free checkout / field validation; only block when athlete must pay.
+            payoutBlocked = { code: dest.code };
+          } else {
+            checkoutRail = dest.rail;
+            feePercent = resolveServiceFeePercentForRail({
+              eventFee: event.service_fee_percent as number | string | null,
+              organizerFee: event.org_fee_percent as number | string | null,
+              rail: dest.rail,
+            });
+          }
+        }
 
         let discount:
           | {
@@ -6750,6 +6935,7 @@ function registerMarketplaceRoutes(app: express.Express) {
 
         const orderPublicUuid = newGroupPublicUuid();
         const { resolved, totals } = priced;
+
         const checkoutMetadata = {
           orderMode: "group" as const,
           orderPublicUuid,
@@ -6760,6 +6946,7 @@ function registerMarketplaceRoutes(app: express.Express) {
           categoryName: resolved.map((l) => l.categoryName).join(", "),
           feePresentation,
           breakdown: totals.orderBreakdown,
+          payout_rail: checkoutRail,
           ...(discount
             ? {
                 discountCodeId: discount.id,
@@ -6822,8 +7009,93 @@ function registerMarketplaceRoutes(app: express.Express) {
             orderPublicUuid,
             itemCount: resolved.length,
             lineItems: resolved,
+            provider: "mock",
           };
           return res.json(response);
+        }
+
+        if (payoutBlocked) {
+          return res.status(503).json({
+            error:
+              "Registration payments are temporarily unavailable for this event",
+            code: payoutBlocked.code,
+          });
+        }
+
+        if (checkoutRail === "mercadopago") {
+          if (!isMercadoPagoConfigured()) {
+            return res.status(503).json({
+              error: "Mercado Pago is not available",
+              code: "mp_not_configured",
+            });
+          }
+          try {
+            const athleteEmail = await athleteLoginEmail(athleteId);
+            const pref = await createMarketplacePreference({
+              pool,
+              organizerId: event.organizer_id as number,
+              title: String(event.title),
+              amountCents: totalCents,
+              marketplaceFeeCents: totals.serviceFeeCents,
+              externalReference: payUuid,
+              payerEmail: athleteEmail,
+            });
+            await pool.query<ResultSetHeader>(
+              `INSERT INTO payments (
+                public_uuid, idempotency_key, registration_id, athlete_id, organizer_id, event_id,
+                amount_cents, registration_amount_cents, service_fee_cents, currency, status, provider,
+                mercadopago_preference_id, metadata_json, is_simulation
+              ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+              [
+                payUuid,
+                idempotencyKey,
+                null,
+                athleteId,
+                event.organizer_id,
+                event.id,
+                totalCents,
+                totals.registrationAmountCents,
+                totals.serviceFeeCents,
+                currency,
+                "processing",
+                "mercadopago",
+                pref.preferenceId,
+                JSON.stringify({
+                  ...checkoutMetadata,
+                  is_simulation: isSimulation,
+                }),
+                isSimulation ? 1 : 0,
+              ],
+            );
+            return res.json({
+              paymentPublicUuid: payUuid,
+              clientSecret: null,
+              provider: "mercadopago",
+              mpPreferenceId: pref.preferenceId,
+              mpPublicKey: mpPlatformPublicKey(),
+              mpInitPoint: pref.initPoint,
+              amountCents: totalCents,
+              registrationAmountCents: totals.registrationAmountCents,
+              serviceFeeCents: totals.serviceFeeCents,
+              currency,
+              categoryName: checkoutMetadata.categoryName,
+              eventTitle: String(event.title),
+              feePresentation,
+              listPriceCents: totals.subtotalCents,
+              discountAmountCents: totals.discountAmountCents || undefined,
+              discountCode: discount?.code,
+              orderMode: "group",
+              orderPublicUuid,
+              itemCount: resolved.length,
+              lineItems: resolved,
+            } satisfies GroupCheckoutApiResponse);
+          } catch (err) {
+            console.error("[mp] group preference create failed", err);
+            return res.status(503).json({
+              error: "Could not initialize Mercado Pago checkout",
+              code: "payment_setup_failed",
+            });
+          }
         }
 
         if (
@@ -6858,12 +7130,17 @@ function registerMarketplaceRoutes(app: express.Express) {
             Number(event.organizer_id),
             getStripeClient(),
           );
-          if (connectMode.mode === "destination") {
-            piParams = applyConnectToPaymentIntent(piParams, {
-              destinationAccountId: connectMode.stripeAccountId,
-              applicationFeeCents: totals.serviceFeeCents,
+          if (connectMode.mode === "blocked") {
+            return res.status(503).json({
+              error:
+                "Registration payments are temporarily unavailable for this event",
+              code: connectMode.code,
             });
           }
+          piParams = applyConnectToPaymentIntent(piParams, {
+            destinationAccountId: connectMode.stripeAccountId,
+            applicationFeeCents: totals.serviceFeeCents,
+          });
         }
 
         const pi = await stripe.paymentIntents.create(piParams);
@@ -6913,6 +7190,7 @@ function registerMarketplaceRoutes(app: express.Express) {
           orderPublicUuid,
           itemCount: resolved.length,
           lineItems: resolved,
+          provider: "stripe",
         };
         return res.json(response);
       }

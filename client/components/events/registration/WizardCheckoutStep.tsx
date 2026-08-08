@@ -947,10 +947,14 @@ export default function WizardCheckoutStep({
               <MercadoPagoCheckout
                 publicKey={checkout.mpPublicKey}
                 preferenceId={checkout.mpPreferenceId}
+                initPoint={checkout.mpInitPoint}
                 amountCents={totalCents}
                 amountLabel={amountLabel}
                 loading={loadingConfirm}
                 onSubmitCard={handleMpCardPay}
+                onCashOrWalletPending={() =>
+                  dispatch(setCheckoutError(t("registrationWizard.payment.mpPendingOxxo")))
+                }
                 onError={(message) => dispatch(setPaymentFailure(message))}
               />
             ) : null}

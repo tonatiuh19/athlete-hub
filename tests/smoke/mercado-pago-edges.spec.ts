@@ -227,6 +227,7 @@ describe("Mercado Pago token crypto + readiness", () => {
     delete process.env.MP_CLIENT_ID;
     delete process.env.MP_CLIENT_SECRET;
     delete process.env.MP_PLATFORM_ACCESS_TOKEN;
+    delete process.env.MP_WEBHOOK_SECRET;
   });
 
   afterEach(() => {
@@ -234,6 +235,7 @@ describe("Mercado Pago token crypto + readiness", () => {
     process.env.MP_CLIENT_ID = prevMp.id;
     process.env.MP_CLIENT_SECRET = prevMp.secret;
     process.env.MP_PLATFORM_ACCESS_TOKEN = prevMp.token;
+    delete process.env.MP_WEBHOOK_SECRET;
   });
 
   it("encrypt/decrypt round-trips", () => {
@@ -246,11 +248,13 @@ describe("Mercado Pago token crypto + readiness", () => {
     expect(decryptSecret("v1:bad:bad:bad")).toBeNull();
   });
 
-  it("isMercadoPagoConfigured requires all three platform secrets", () => {
+  it("isMercadoPagoConfigured requires platform secrets and webhook secret", () => {
     expect(isMercadoPagoConfigured()).toBe(false);
     process.env.MP_CLIENT_ID = "app";
     process.env.MP_CLIENT_SECRET = "secret";
     process.env.MP_PLATFORM_ACCESS_TOKEN = "token";
+    expect(isMercadoPagoConfigured()).toBe(false);
+    process.env.MP_WEBHOOK_SECRET = "whsec";
     expect(isMercadoPagoConfigured()).toBe(true);
   });
 
@@ -273,8 +277,10 @@ describe("Mercado Pago token crypto + readiness", () => {
       payout_fee_acknowledged_at: new Date().toISOString(),
     };
     expect(organizerMpReady(base)).toBe(true);
+    expect(organizerMpReady({ ...base, rfc: null })).toBe(true);
     expect(organizerMpReady({ ...base, mp_oauth_status: "pending" })).toBe(false);
     expect(organizerMpReady({ ...base, legal_name: null })).toBe(false);
+    expect(organizerMpReady({ ...base, billing_email: null })).toBe(false);
     expect(organizerMpReady({ ...base, payout_terms_accepted_at: null })).toBe(
       false,
     );

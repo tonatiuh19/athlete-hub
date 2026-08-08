@@ -8,6 +8,12 @@ export type StripeConnectStatus =
 
 export type StripeConnectOnboardingMode = "self" | "admin";
 
+/** How the Connect account was provisioned for destination payouts. */
+export type StripeConnectAccountModel =
+  | "recipient_v2"
+  | "controller_none_transfers"
+  | "express_transfers";
+
 export type { FeePresentation } from "./checkoutBreakdown.js";
 import type { FeePresentation } from "./checkoutBreakdown.js";
 
@@ -66,7 +72,7 @@ export function buildTribooPayoutChecklist(
     },
     {
       key: "rfc",
-      // Collected by Stripe / Mercado Pago during provider onboarding.
+      // Collected by Stripe during provider onboarding when needed.
       complete: Boolean(profile.rfc?.trim()),
       required: false,
     },
@@ -92,6 +98,10 @@ export function buildTribooPayoutChecklist(
   };
 }
 
+/**
+ * Recipient / destination-charge checklist.
+ * Organizers receive transfers — they do NOT need card_payments / charges_enabled.
+ */
 export function buildStripePayoutChecklist(state: {
   stripe_account_id?: string | null;
   stripe_details_submitted: boolean;
@@ -125,12 +135,7 @@ export function buildStripePayoutChecklist(state: {
       required: true,
     },
     {
-      key: "charges_enabled",
-      complete: state.stripe_charges_enabled,
-      required: true,
-    },
-    {
-      key: "payouts_enabled",
+      key: "transfers_enabled",
       complete: state.stripe_payouts_enabled,
       required: true,
     },
@@ -144,7 +149,6 @@ export function buildStripePayoutChecklist(state: {
     items,
     complete:
       hasAccount &&
-      state.stripe_charges_enabled &&
       state.stripe_payouts_enabled &&
       due.length === 0,
   };
@@ -156,6 +160,11 @@ export function isTribooPayoutProfileComplete(
   return buildTribooPayoutChecklist(profile).complete;
 }
 
+/**
+ * Organizer can receive destination transfers when Triboo profile is complete,
+ * Connect status is ready, and payouts/transfers are enabled.
+ * charges_enabled is NOT required (recipient / transfers-only accounts).
+ */
 export function isOrganizerPayoutReady(state: {
   stripe_connect_status: StripeConnectStatus;
   stripe_account_id?: string | null;
@@ -167,12 +176,19 @@ export function isOrganizerPayoutReady(state: {
   if (!state.triboo_profile_complete) return false;
   if (state.stripe_connect_status !== "ready") return false;
   if (!state.stripe_account_id) return false;
-  if (!state.stripe_charges_enabled || !state.stripe_payouts_enabled)
-    return false;
+  if (!state.stripe_payouts_enabled) return false;
   if ((state.requirements_currently_due?.length ?? 0) > 0) return false;
   return true;
 }
 
+/**
+ * Derive Connect status for marketplace recipients.
+ * Ready = can receive payouts/transfers; card charging capability is irrelevant.
+ *
+ * Note: Stripe sets `requirements.disabled_reason` during normal onboarding
+ * (e.g. requirements.past_due). That is NOT a hard restriction — organizers
+ * should complete verification, not contact support.
+ */
 export function deriveStripeConnectStatusFromCapabilities(opts: {
   disabled: boolean;
   charges_enabled: boolean;
@@ -181,15 +197,39 @@ export function deriveStripeConnectStatusFromCapabilities(opts: {
   currently_due: string[];
   disabled_reason?: string | null;
   has_account: boolean;
+  /** When known, prefer transfers capability over legacy charges_enabled. */
+  transfers_active?: boolean | null;
 }): StripeConnectStatus {
   if (opts.disabled) return "disabled";
   if (!opts.has_account) return "not_started";
-  if (opts.disabled_reason) return "restricted";
-  if (
-    opts.charges_enabled &&
-    opts.payouts_enabled &&
-    opts.currently_due.length === 0
-  ) {
+
+  const reason = opts.disabled_reason?.trim() || "";
+  if (reason) {
+    // Hard / platform blocks — organizer cannot self-serve.
+    if (
+      reason.startsWith("rejected.") ||
+      reason === "listed" ||
+      reason === "platform_paused" ||
+      reason === "other"
+    ) {
+      return "restricted";
+    }
+    // Normal onboarding / review states — actionable in Triboo.
+    if (
+      reason.includes("pending_verification") ||
+      reason === "under_review"
+    ) {
+      return opts.currently_due.length > 0 ? "action_required" : "pending";
+    }
+    // requirements.past_due and similar → finish verification below.
+    return "action_required";
+  }
+
+  const canReceive =
+    opts.transfers_active === true ||
+    (opts.transfers_active == null && opts.payouts_enabled);
+
+  if (canReceive && opts.currently_due.length === 0 && opts.payouts_enabled) {
     return "ready";
   }
   if (opts.details_submitted || opts.currently_due.length > 0)

@@ -10,6 +10,7 @@ import AthleteWaiverResignDialog from "@/components/athlete/AthleteWaiverResignD
 import TransferRegistrationDialog from "@/components/athlete/TransferRegistrationDialog";
 import WaitlistOfferCountdown from "@/components/athlete/WaitlistOfferCountdown";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/hooks/use-toast";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   fetchAthleteOrderWallets,
@@ -25,6 +26,7 @@ import type { RegistrationItem, WaitlistEntry } from "@shared/api";
 
 export default function AthleteRegistrations() {
   const { t, i18n } = useTranslation();
+  const { toast } = useToast();
   const dispatch = useAppDispatch();
   const [searchParams, setSearchParams] = useSearchParams();
   const {
@@ -56,6 +58,31 @@ export default function AthleteRegistrations() {
 
   const qrParam = searchParams.get("qr");
   const walletParam = searchParams.get("wallet");
+  const mpReturn = searchParams.get("mp");
+
+  useEffect(() => {
+    if (!mpReturn) return;
+    if (mpReturn === "success") {
+      toast({ title: t("athletePortal.registrations.mpReturnSuccess") });
+      void dispatch(fetchAthleteRegistrations());
+      void dispatch(fetchAthleteOrderWallets());
+    } else if (mpReturn === "pending") {
+      toast({ title: t("athletePortal.registrations.mpReturnPending") });
+    } else if (mpReturn === "failure") {
+      toast({
+        variant: "destructive",
+        title: t("athletePortal.registrations.mpReturnFailure"),
+      });
+    }
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("mp");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [mpReturn, dispatch, setSearchParams, t, toast]);
 
   useEffect(() => {
     if (!qrParam || registrations.length === 0) return;

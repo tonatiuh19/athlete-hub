@@ -25,6 +25,16 @@ describe("payout rail", () => {
     ).toEqual({ ok: true, rail: "stripe", fallback: true });
   });
 
+  it("falls back from stripe to mercadopago when preferred stripe is not ready", () => {
+    expect(
+      resolveCheckoutRail({
+        preferred: "stripe",
+        stripeReady: false,
+        mpReady: true,
+      }),
+    ).toEqual({ ok: true, rail: "mercadopago", fallback: true });
+  });
+
   it("blocks when neither ready", () => {
     const r = resolveCheckoutRail({
       preferred: "stripe",

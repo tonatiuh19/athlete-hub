@@ -64,6 +64,33 @@ describe("HTTP smoke: Stripe Connect checkout gating", () => {
     expect(res.body.code).toBe("organizer_payouts_disabled");
   });
 
+  it("group checkout also blocks when Connect destination is unavailable", async () => {
+    const stripe = createMockStripeClient();
+    const { app, authHeader } = await mountRegistrationScenario(
+      seeds.paidConnectDisabled(),
+      { stripe },
+    );
+
+    const res = await request(app)
+      .post(`/api/events/${SCENARIO.slug}/register/checkout`)
+      .set("Authorization", authHeader)
+      .send({
+        idempotencyKey: "idem-group-connect-disabled",
+        lineItems: [
+          {
+            lineId: "self",
+            participantType: "self",
+            categoryId: SCENARIO.categoryId,
+            fieldValues: {},
+          },
+        ],
+      });
+
+    expect(res.status).toBe(503);
+    expect(res.body.code).toBe("organizer_payouts_disabled");
+    expect(stripe.paymentIntents?.create).not.toHaveBeenCalled?.();
+  });
+
   it("creates Connect destination charge when organizer is payout-ready", async () => {
     const stripe = createMockStripeClient({ accountId: "acct_test_ready" });
     const { app, authHeader } = await mountRegistrationScenario(

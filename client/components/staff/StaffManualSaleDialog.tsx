@@ -179,7 +179,8 @@ export default function StaffManualSaleDialog({ role, onCreated }: StaffManualSa
           <div className="space-y-2">
             <Label htmlFor="manual-sale-bib">{t("staffPortal.registrations.bibOptional")}</Label>
             <Input id="manual-sale-bib" {...formik.getFieldProps("bib_number")} />
-            {eventDetail?.event?.id === resolvedEventId &&
+            {resolvedEventId != null &&
+            eventDetail?.event?.id === resolvedEventId &&
             eventDetail.event.bib_mode !== "separate" ? (
               <p className="text-xs text-muted-foreground">
                 {t("staffPortal.eventEdit.bibMode.manualSaleAutoHint")}

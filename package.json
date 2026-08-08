@@ -21,6 +21,8 @@
     "@clerk/clerk-react": "^5.61.8",
     "@mercadopago/sdk-react": "^1.0.7",
     "@reduxjs/toolkit": "^2.3.0",
+    "@stripe/connect-js": "^3.4.6",
+    "@stripe/react-connect-js": "^3.4.4",
     "@stripe/react-stripe-js": "^6.5.0",
     "@stripe/stripe-js": "^9.7.0",
     "@tiptap/extension-color": "^3.26.0",

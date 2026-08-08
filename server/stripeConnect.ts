@@ -71,6 +71,7 @@ export interface StripeConnectDeps {
   requireAdmin: RequestHandler;
   requireOrganizer: RequestHandler;
   getStripeClient: () => Stripe | null;
+  getStripePublishableKey?: () => string;
   appUrl: string;
   getOrganizerMemberRole: (
     pool: Pool,
@@ -205,7 +206,7 @@ export function buildConnectStatusPayload(
   const effectiveRail = railResolution.ok ? railResolution.rail : preferredRail;
   const displayFeePercent = resolveServiceFeePercentForRail({
     organizerFee: state.service_fee_percent,
-    rail: preferredRail,
+    rail: railResolution.ok ? railResolution.rail : preferredRail,
   });
 
   const mpChecklist = buildMpChecklist({
@@ -264,12 +265,16 @@ export async function persistOrganizerConnectFromStripeAccount(
   organizerId: number,
   account: Stripe.Account,
   onboardingMode?: StripeConnectOnboardingMode | null,
+  opts?: { forceWhileDisabled?: boolean },
 ): Promise<void> {
   const [[existing]] = await pool.query<RowDataPacket[]>(
     "SELECT stripe_connect_status FROM organizers WHERE id = ? AND deleted_at IS NULL LIMIT 1",
     [organizerId],
   );
-  if (existing?.stripe_connect_status === "disabled") {
+  if (
+    existing?.stripe_connect_status === "disabled" &&
+    !opts?.forceWhileDisabled
+  ) {
     await pool.query<ResultSetHeader>(
       `UPDATE organizers SET stripe_connect_last_synced_at = NOW() WHERE id = ?`,
       [organizerId],
@@ -279,6 +284,13 @@ export async function persistOrganizerConnectFromStripeAccount(
 
   const currentlyDue = account.requirements?.currently_due ?? [];
   const disabledReason = account.requirements?.disabled_reason ?? null;
+  const transfersCap = account.capabilities?.transfers;
+  const transfersActive =
+    transfersCap === "active"
+      ? true
+      : transfersCap === "inactive" || transfersCap === "pending"
+        ? false
+        : null;
   const status = deriveStripeConnectStatusFromCapabilities({
     disabled: false,
     charges_enabled: Boolean(account.charges_enabled),
@@ -287,6 +299,7 @@ export async function persistOrganizerConnectFromStripeAccount(
     currently_due: currentlyDue,
     disabled_reason: disabledReason,
     has_account: true,
+    transfers_active: transfersActive,
   });
   const ready = status === "ready";
 
@@ -379,12 +392,19 @@ export async function syncOrganizerConnectFromStripe(
   pool: Pool,
   organizerId: number,
   stripe: Stripe,
+  opts?: { forceWhileDisabled?: boolean },
 ): Promise<OrganizerConnectRow | null> {
   const row = await loadOrganizerConnectRow(pool, organizerId);
   if (!row?.stripe_account_id) return row;
   try {
     const account = await stripe.accounts.retrieve(row.stripe_account_id);
-    await persistOrganizerConnectFromStripeAccount(pool, organizerId, account);
+    await persistOrganizerConnectFromStripeAccount(
+      pool,
+      organizerId,
+      account,
+      undefined,
+      { forceWhileDisabled: opts?.forceWhileDisabled },
+    );
     return loadOrganizerConnectRow(pool, organizerId);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -430,6 +450,207 @@ async function retrieveConnectAccountSafe(
   }
 }
 
+/**
+ * MX RFC: 12 chars = persona moral (company), 13 = persona física (individual).
+ */
+export function resolveMxEntityType(
+  rfc?: string | null,
+): "company" | "individual" {
+  const cleaned = rfc?.trim().toUpperCase() ?? "";
+  if (cleaned.length === 12) return "company";
+  return "individual";
+}
+
+export type ConnectDashboardKind = "none" | "express" | "full" | "unknown";
+
+/** Whether AccountSession may set disable_stripe_user_authentication. */
+export function accountAllowsDisableStripeAuth(
+  account: Stripe.Account,
+): boolean {
+  const reqCollection = account.controller?.requirement_collection;
+  if (reqCollection === "application") return true;
+  if (reqCollection === "stripe") return false;
+  const dash = account.controller?.stripe_dashboard?.type;
+  if (dash === "none") return true;
+  if (account.type === "express" || account.type === "standard") return false;
+  return false;
+}
+
+export function resolveConnectDashboardKind(
+  account: Stripe.Account,
+): ConnectDashboardKind {
+  const dash = account.controller?.stripe_dashboard?.type;
+  if (dash === "none" || dash === "express" || dash === "full") return dash;
+  if (account.type === "express") return "express";
+  if (account.type === "standard") return "full";
+  if (account.type === "custom") return "none";
+  return "unknown";
+}
+
+export function resolveConnectModelFromAccount(
+  account: Stripe.Account,
+): string | null {
+  const meta = account.metadata?.connect_model?.trim();
+  if (meta) return meta;
+  const dash = resolveConnectDashboardKind(account);
+  if (dash === "none") return "controller_none_transfers";
+  if (dash === "express" || account.type === "express") return "express_transfers";
+  return null;
+}
+
+export function isEmbeddedPreferredForAccount(account: Stripe.Account): boolean {
+  const dash = resolveConnectDashboardKind(account);
+  // AccountSession works for white-label and Express (without disable_stripe_user_authentication).
+  // Prefer in-app embedded over a cold redirect for both.
+  if (dash === "none" || dash === "express") return true;
+  if (account.type === "express" || account.type === "custom") return true;
+  return accountAllowsDisableStripeAuth(account);
+}
+
+/**
+ * Create a marketplace recipient Connect account.
+ * Prefers Accounts v2 recipient (dashboard: none), then v1 controller dashboard=none.
+ * If the platform profile does not allow collecting requirements yourself, falls back
+ * to Express transfers-only (embedded AccountSession still works; Express login for legacy).
+ * Never requests card_payments (longer KYC).
+ */
+async function createRecipientConnectAccount(
+  stripe: Stripe,
+  row: OrganizerConnectRow,
+): Promise<{
+  accountId: string;
+  model: "recipient_v2" | "controller_none_transfers" | "express_transfers";
+}> {
+  const legalName = row.legal_name?.trim() || undefined;
+  const billingEmail = row.billing_email?.trim().toLowerCase() || row.email;
+  const rfc = row.rfc?.trim().toUpperCase() || undefined;
+  const entityType = resolveMxEntityType(rfc);
+  const metadata = {
+    organizer_id: String(row.organizer_id),
+    triboo_platform: "athlete-hub",
+    connect_model: "recipient_v2",
+    connect_dashboard: "none",
+    entity_type: entityType,
+  };
+
+  try {
+    const v2Account = await stripe.v2.core.accounts.create({
+      contact_email: billingEmail,
+      display_name: legalName || billingEmail,
+      dashboard: "none",
+      identity: {
+        country: "mx",
+        entity_type: entityType,
+        ...(entityType === "company" && legalName
+          ? { business_details: { registered_name: legalName } }
+          : {}),
+      },
+      configuration: {
+        recipient: {
+          capabilities: {
+            stripe_balance: {
+              stripe_transfers: { requested: true },
+            },
+          },
+        },
+      },
+      defaults: {
+        currency: "mxn",
+        responsibilities: {
+          fees_collector: "application",
+          losses_collector: "application",
+        },
+        ...(legalName ? { profile: { doing_business_as: legalName } } : {}),
+      },
+      metadata,
+      include: [
+        "configuration.recipient",
+        "requirements",
+        "identity",
+        "defaults",
+      ],
+    });
+    console.info(
+      `[stripeConnect] created v2 recipient (dashboard=none, ${entityType}) ${v2Account.id} for organizer ${row.organizer_id}`,
+    );
+    return { accountId: v2Account.id, model: "recipient_v2" };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn(
+      `[stripeConnect] Accounts v2 recipient create failed; trying v1 controller dashboard=none: ${msg}`,
+    );
+  }
+
+  try {
+    const accountParams: Stripe.AccountCreateParams = {
+      country: "MX",
+      email: billingEmail,
+      business_type: entityType,
+      controller: {
+        fees: { payer: "application" },
+        losses: { payments: "application" },
+        requirement_collection: "application",
+        stripe_dashboard: { type: "none" },
+      },
+      capabilities: {
+        transfers: { requested: true },
+      },
+      business_profile: legalName ? { name: legalName } : undefined,
+      metadata: {
+        ...metadata,
+        connect_model: "controller_none_transfers",
+      },
+    };
+
+    if (entityType === "company" && rfc) {
+      accountParams.company = {
+        tax_id: rfc,
+        ...(legalName ? { name: legalName } : {}),
+      };
+    }
+
+    const account = await stripe.accounts.create(accountParams);
+    console.info(
+      `[stripeConnect] created v1 controller dashboard=none (${entityType}) ${account.id} for organizer ${row.organizer_id}`,
+    );
+    return { accountId: account.id, model: "controller_none_transfers" };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn(
+      `[stripeConnect] controller dashboard=none create failed (platform profile may need “collect requirements”); falling back to Express transfers-only: ${msg}`,
+    );
+  }
+
+  const expressParams: Stripe.AccountCreateParams = {
+    type: "express",
+    country: "MX",
+    email: billingEmail,
+    business_type: entityType,
+    capabilities: {
+      transfers: { requested: true },
+    },
+    business_profile: legalName ? { name: legalName } : undefined,
+    metadata: {
+      ...metadata,
+      connect_model: "express_transfers",
+      connect_dashboard: "express",
+    },
+  };
+
+  if (entityType === "company" && rfc) {
+    expressParams.company = {
+      tax_id: rfc,
+      ...(legalName ? { name: legalName } : {}),
+    };
+  }
+
+  const expressAccount = await stripe.accounts.create(expressParams);
+  console.info(
+    `[stripeConnect] created Express transfers-only (${entityType}) ${expressAccount.id} for organizer ${row.organizer_id}`,
+  );
+  return { accountId: expressAccount.id, model: "express_transfers" };
+}
+
 async function ensureStripeConnectAccount(
   pool: Pool,
   stripe: Stripe,
@@ -448,46 +669,100 @@ async function ensureStripeConnectAccount(
     if (row.stripe_account_id) return row.stripe_account_id;
   }
 
-  const legalName = row.legal_name?.trim();
-  const billingEmail = row.billing_email?.trim().toLowerCase();
-  const rfc = row.rfc?.trim().toUpperCase();
+  const { accountId, model } = await createRecipientConnectAccount(stripe, row);
 
-  const accountParams: Stripe.AccountCreateParams = {
-    type: "express",
-    country: "MX",
-    email: billingEmail || row.email,
-    capabilities: {
-      card_payments: { requested: true },
-      transfers: { requested: true },
-    },
-    metadata: {
-      organizer_id: String(row.organizer_id),
-      triboo_platform: "athlete-hub",
-    },
+  try {
+    await pool.query<ResultSetHeader>(
+      `UPDATE organizers SET
+         stripe_account_id = ?,
+         stripe_connect_status = 'pending',
+         stripe_connect_onboarding_mode = ?,
+         stripe_connect_last_synced_at = NOW()
+       WHERE id = ?`,
+      [accountId, mode, row.organizer_id],
+    );
+  } catch (err) {
+    // Avoid orphaned Connect accounts when the DB write fails after Stripe create.
+    try {
+      await stripe.accounts.del(accountId);
+      console.warn(
+        `[stripeConnect] rolled back orphan Connect account ${accountId} after DB link failure`,
+      );
+    } catch (delErr) {
+      const delMsg = delErr instanceof Error ? delErr.message : String(delErr);
+      console.error(
+        `[stripeConnect] failed to delete orphan Connect account ${accountId} (${model}): ${delMsg}`,
+      );
+    }
+    throw err;
+  }
+
+  return accountId;
+}
+
+export async function createOrganizerAccountSession(
+  stripe: Stripe,
+  accountId: string,
+): Promise<{
+  clientSecret: string;
+  dashboard: ConnectDashboardKind;
+  disableStripeAuth: boolean;
+}> {
+  const account = await stripe.accounts.retrieve(accountId);
+  const dashboard = resolveConnectDashboardKind(account);
+  let disableStripeAuth = accountAllowsDisableStripeAuth(account);
+
+  const buildComponents = (disableAuth: boolean) => {
+    const features = disableAuth
+      ? { disable_stripe_user_authentication: true as const }
+      : undefined;
+    return {
+      account_onboarding: { enabled: true, ...(features ? { features } : {}) },
+      notification_banner: {
+        enabled: true,
+        ...(features ? { features } : {}),
+      },
+      account_management: {
+        enabled: true,
+        ...(features ? { features } : {}),
+      },
+      payouts: { enabled: true, ...(features ? { features } : {}) },
+    };
   };
 
-  if (legalName) {
-    accountParams.business_profile = { name: legalName };
+  try {
+    const session = await stripe.accountSessions.create({
+      account: accountId,
+      components: buildComponents(disableStripeAuth),
+    });
+    if (!session.client_secret) {
+      throw new Error("AccountSession missing client_secret");
+    }
+    return {
+      clientSecret: session.client_secret,
+      dashboard,
+      disableStripeAuth,
+    };
+  } catch (err) {
+    if (!disableStripeAuth) throw err;
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn(
+      `[stripeConnect] AccountSession with disable_stripe_user_authentication failed; retrying without flag: ${msg}`,
+    );
+    disableStripeAuth = false;
+    const session = await stripe.accountSessions.create({
+      account: accountId,
+      components: buildComponents(false),
+    });
+    if (!session.client_secret) {
+      throw new Error("AccountSession missing client_secret");
+    }
+    return {
+      clientSecret: session.client_secret,
+      dashboard,
+      disableStripeAuth,
+    };
   }
-
-  if (rfc) {
-    accountParams.business_type = "company";
-    accountParams.company = { tax_id: rfc };
-  }
-
-  const account = await stripe.accounts.create(accountParams);
-
-  await pool.query<ResultSetHeader>(
-    `UPDATE organizers SET
-       stripe_account_id = ?,
-       stripe_connect_status = 'pending',
-       stripe_connect_onboarding_mode = ?,
-       stripe_connect_last_synced_at = NOW()
-     WHERE id = ?`,
-    [account.id, mode, row.organizer_id],
-  );
-
-  return account.id;
 }
 
 async function createAccountManagementLink(
@@ -616,13 +891,7 @@ export async function resolveOrganizerCheckoutDestination(
       message: "Organizer account is not active",
     };
   }
-  if (row.stripe_connect_status === "disabled") {
-    return {
-      ok: false,
-      code: "organizer_payouts_disabled",
-      message: "Organizer payouts are disabled",
-    };
-  }
+  // Admin Stripe disable does NOT kill Mercado Pago — dual-rail fallback still applies.
 
   if (stripe && row.stripe_account_id) {
     row =
@@ -631,6 +900,13 @@ export async function resolveOrganizerCheckoutDestination(
 
   const payload = buildConnectStatusPayload(row);
   if (!payload.payoutReady || !payload.effectiveRail) {
+    if (row.stripe_connect_status === "disabled" && !payload.mpReady) {
+      return {
+        ok: false,
+        code: "organizer_payouts_disabled",
+        message: "Organizer payouts are disabled",
+      };
+    }
     return {
       ok: false,
       code: "organizer_payouts_not_ready",
@@ -719,76 +995,65 @@ export async function assertOrganizerPayoutReadyForPaidEvent(
   organizerId: number,
   stripe?: Stripe | null,
 ): Promise<
-  | { ok: true; stripeAccountId: string }
+  | { ok: true; rail: "stripe"; stripeAccountId: string }
+  | { ok: true; rail: "mercadopago" }
   | { ok: false; code: string; message: string }
 > {
-  let row = await loadOrganizerConnectRow(pool, organizerId);
-  if (!row) {
+  const dest = await resolveOrganizerCheckoutDestination(
+    pool,
+    organizerId,
+    stripe,
+  );
+  if (dest.ok === false) {
     return {
       ok: false,
-      code: "organizer_not_found",
-      message: "Organizer not found",
+      code: dest.code,
+      message: dest.message,
     };
   }
-
-  if (row.status === "suspended" || row.status === "inactive") {
+  if (dest.rail === "stripe") {
+    if (!dest.stripeAccountId) {
+      return {
+        ok: false,
+        code: "organizer_payouts_not_ready",
+        message: "Organizer Stripe account is missing",
+      };
+    }
     return {
-      ok: false,
-      code: "organizer_suspended",
-      message: "Organizer account is not active",
+      ok: true,
+      rail: "stripe",
+      stripeAccountId: dest.stripeAccountId,
     };
   }
-  if (row.stripe_connect_status === "disabled") {
-    return {
-      ok: false,
-      code: "organizer_payouts_disabled",
-      message: "Organizer payouts are disabled",
-    };
-  }
-
-  if (stripe && row.stripe_account_id) {
-    row =
-      (await syncOrganizerConnectFromStripe(pool, organizerId, stripe)) ?? row;
-  }
-
-  const payload = buildConnectStatusPayload(row);
-  // Stripe Connect destination path — require Stripe ready specifically
-  if (!payload.stripeReady) {
-    return {
-      ok: false,
-      code: "organizer_payouts_not_ready",
-      message: "Organizer payout setup is not complete",
-    };
-  }
-  if (!row.stripe_account_id) {
-    return {
-      ok: false,
-      code: "organizer_payouts_not_ready",
-      message: "Organizer Stripe account is missing",
-    };
-  }
-  return { ok: true, stripeAccountId: row.stripe_account_id };
+  return { ok: true, rail: "mercadopago" };
 }
 
 export type CheckoutConnectResolution =
   | { mode: "destination"; stripeAccountId: string }
   | { mode: "blocked"; code: string; message: string };
 
-/** Destination Connect charges only when the organizer payout profile is ready. */
+/** Destination Connect charges only when the organizer Stripe payout profile is ready. */
 export async function resolveCheckoutConnectMode(
   pool: Pool,
   organizerId: number,
   stripe?: Stripe | null,
 ): Promise<CheckoutConnectResolution> {
-  const check = await assertOrganizerPayoutReadyForPaidEvent(
+  const dest = await resolveOrganizerCheckoutDestination(
     pool,
     organizerId,
     stripe,
   );
-  if (check.ok === true) {
-    return { mode: "destination", stripeAccountId: check.stripeAccountId };
+  if (dest.ok === false) {
+    return { mode: "blocked", code: dest.code, message: dest.message };
   }
-  return { mode: "blocked", code: check.code, message: check.message };
+  if (dest.rail !== "stripe" || !dest.stripeAccountId) {
+    return {
+      mode: "blocked",
+      code: "organizer_stripe_not_ready",
+      message: "Organizer Stripe payout setup is not complete",
+    };
+  }
+  return { mode: "destination", stripeAccountId: dest.stripeAccountId };
 }
 
 export function applyConnectToPaymentIntent(
@@ -840,6 +1105,7 @@ export async function handleStripeConnectDeauthorized(
 }
 
 function assertPayoutRole(role: string | null): boolean {
+  // Keep aligned with Mercado Pago canManagePayouts (no promoter — bank/payout ops).
   return Boolean(role && ["owner", "finance", "organizer"].includes(role));
 }
 
@@ -852,9 +1118,19 @@ export function registerStripeConnectRoutes(
     requireAdmin,
     requireOrganizer,
     getStripeClient,
+    getStripePublishableKey,
     appUrl,
     getOrganizerMemberRole,
   } = deps;
+
+  function publishableKey(): string {
+    return (
+      getStripePublishableKey?.()?.trim() ||
+      process.env.STRIPE_PUBLISHABLE_KEY?.trim() ||
+      process.env.VITE_STRIPE_PUBLISHABLE_KEY?.trim() ||
+      ""
+    );
+  }
 
   async function buildStatusResponse(organizerId: number) {
     let row = await loadOrganizerConnectRow(pool, organizerId);
@@ -868,6 +1144,9 @@ export function registerStripeConnectRoutes(
           disabled_reason: string | null;
         }
       | undefined;
+    let connectDashboard: ConnectDashboardKind | undefined;
+    let connectModel: string | null | undefined;
+    let embeddedPreferred: boolean | undefined;
     if (stripe && row.stripe_account_id) {
       row =
         (await syncOrganizerConnectFromStripe(pool, organizerId, stripe)) ??
@@ -885,13 +1164,140 @@ export function registerStripeConnectRoutes(
           eventually_due: account.requirements?.eventually_due ?? [],
           disabled_reason: account.requirements?.disabled_reason ?? null,
         };
+        connectDashboard = resolveConnectDashboardKind(account);
+        connectModel = resolveConnectModelFromAccount(account);
+        embeddedPreferred = isEmbeddedPreferredForAccount(account);
       } else {
         // Account may have been cleared as inaccessible — reload for payload.
         row = (await loadOrganizerConnectRow(pool, organizerId)) ?? row;
       }
     }
 
-    return buildConnectStatusPayload(row, requirements);
+    return {
+      ...buildConnectStatusPayload(row, requirements),
+      ...(connectDashboard ? { connectDashboard } : {}),
+      ...(connectModel !== undefined ? { connectModel } : {}),
+      ...(embeddedPreferred !== undefined ? { embeddedPreferred } : {}),
+    };
+  }
+
+  async function ensureAccountAndSession(
+    organizerId: number,
+    mode: StripeConnectOnboardingMode,
+    opts?: { skipTribooCheck?: boolean },
+  ): Promise<
+    | {
+        ok: true;
+        accountId: string;
+        clientSecret: string;
+        url: string | null;
+        dashboard: ConnectDashboardKind;
+        embeddedPreferred: boolean;
+        payload: NonNullable<Awaited<ReturnType<typeof buildStatusResponse>>>;
+      }
+    | { ok: false; status: number; body: Record<string, unknown> }
+  > {
+    const stripe = getStripeClient();
+    if (!stripe) {
+      return {
+        ok: false,
+        status: 503,
+        body: { error: "Payment service unavailable" },
+      };
+    }
+
+    const row = await loadOrganizerConnectRow(pool, organizerId);
+    if (!row) {
+      return {
+        ok: false,
+        status: 404,
+        body: { error: "Organizer not found" },
+      };
+    }
+
+    if (!opts?.skipTribooCheck) {
+      const tribooChecklist = buildTribooPayoutChecklist(row);
+      if (!tribooChecklist.complete) {
+        return {
+          ok: false,
+          status: 400,
+          body: {
+            error:
+              "Complete your Triboo payout profile before starting Stripe onboarding",
+            code: "triboo_profile_incomplete",
+          },
+        };
+      }
+    }
+
+    const accountId = await ensureStripeConnectAccount(
+      pool,
+      stripe,
+      row,
+      mode,
+    );
+
+    let clientSecret = "";
+    let dashboard: ConnectDashboardKind = "unknown";
+    let embeddedPreferred = false;
+    try {
+      const session = await createOrganizerAccountSession(stripe, accountId);
+      clientSecret = session.clientSecret;
+      dashboard = session.dashboard;
+      embeddedPreferred =
+        session.dashboard === "none" || session.disableStripeAuth;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(
+        `[stripeConnect] AccountSession create failed; falling back to Account Links: ${msg}`,
+      );
+      try {
+        const account = await stripe.accounts.retrieve(accountId);
+        dashboard = resolveConnectDashboardKind(account);
+        embeddedPreferred = isEmbeddedPreferredForAccount(account);
+      } catch {
+        /* ignore — Account Link fallback below */
+      }
+    }
+
+    let url: string | null = null;
+    try {
+      const account = await stripe.accounts.retrieve(accountId);
+      dashboard = resolveConnectDashboardKind(account);
+      embeddedPreferred = isEmbeddedPreferredForAccount(account);
+      url = await createAccountManagementLink(
+        stripe,
+        account,
+        accountId,
+        appUrl,
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(`[stripeConnect] Account Link fallback failed: ${msg}`);
+    }
+
+    if (!clientSecret && !url) {
+      throw new Error("Could not start Connect onboarding session or link");
+    }
+
+    const payload = await buildStatusResponse(organizerId);
+    if (!payload) {
+      return {
+        ok: false,
+        status: 404,
+        body: { error: "Organizer not found" },
+      };
+    }
+
+    return {
+      ok: true,
+      accountId,
+      clientSecret,
+      url,
+      dashboard,
+      embeddedPreferred,
+      payload,
+    };
   }
 
   registerMercadoPagoRoutes(
@@ -903,6 +1309,7 @@ export function registerStripeConnectRoutes(
       if (!status) throw new Error("Organizer not found");
       return status;
     },
+    getOrganizerMemberRole,
   );
 
   app.get(
@@ -927,7 +1334,11 @@ export function registerStripeConnectRoutes(
       const payload = await buildStatusResponse(organizerId);
       if (!payload)
         return res.status(404).json({ error: "Organizer not found" });
-      res.json(payload);
+      res.json({
+        ...payload,
+        stripePublishableKey: publishableKey() || undefined,
+        embeddedOnboarding: payload.embeddedPreferred !== false,
+      });
     },
   );
 
@@ -1055,39 +1466,65 @@ export function registerStripeConnectRoutes(
           .json({ error: "Insufficient permissions for payouts" });
       }
 
-      const stripe = getStripeClient();
-      if (!stripe) {
-        return res.status(503).json({ error: "Payment service unavailable" });
-      }
-
-      const row = await loadOrganizerConnectRow(pool, organizerId);
-      if (!row) return res.status(404).json({ error: "Organizer not found" });
-
-      const tribooChecklist = buildTribooPayoutChecklist(row);
-      if (!tribooChecklist.complete) {
-        return res.status(400).json({
-          error:
-            "Complete your Triboo payout profile before starting Stripe onboarding",
-          code: "triboo_profile_incomplete",
+      try {
+        const result = await ensureAccountAndSession(organizerId, "self");
+        if (result.ok === false) {
+          return res.status(result.status).json(result.body);
+        }
+        res.json({
+          ...result.payload,
+          url: result.url,
+          clientSecret: result.clientSecret || undefined,
+          stripePublishableKey: publishableKey() || undefined,
+          embeddedOnboarding: Boolean(result.clientSecret),
+          connectDashboard: result.dashboard,
+          embeddedPreferred: result.embeddedPreferred,
         });
+      } catch (err) {
+        respondStripeConnectRouteError(res, err);
+      }
+    },
+  );
+
+  app.post(
+    "/api/organizer/payouts/account-session",
+    requireOrganizer,
+    async (req: AuthedRequest, res) => {
+      const organizerId = req.auth!.organizerId;
+      if (!organizerId) {
+        return res.status(403).json({ error: "Organizer context missing" });
+      }
+      const memberRole = await getOrganizerMemberRole(
+        pool,
+        req.auth!.id,
+        organizerId,
+      );
+      if (!assertPayoutRole(memberRole)) {
+        return res
+          .status(403)
+          .json({ error: "Insufficient permissions for payouts" });
       }
 
       try {
-        const accountId = await ensureStripeConnectAccount(
-          pool,
-          stripe,
-          row,
-          "self",
-        );
-        const account = await stripe.accounts.retrieve(accountId);
-        const url = await createAccountManagementLink(
-          stripe,
-          account,
-          accountId,
-          appUrl,
-        );
-        const payload = await buildStatusResponse(organizerId);
-        res.json({ url, ...payload });
+        const result = await ensureAccountAndSession(organizerId, "self");
+        if (result.ok === false) {
+          return res.status(result.status).json(result.body);
+        }
+        if (!result.clientSecret) {
+          return res.status(502).json({
+            error: "Could not create embedded onboarding session",
+            code: "account_session_failed",
+            url: result.url,
+          });
+        }
+        res.json({
+          clientSecret: result.clientSecret,
+          publishableKey: publishableKey(),
+          url: result.url,
+          stripeAccountId: result.accountId,
+          connectDashboard: result.dashboard,
+          embeddedPreferred: result.embeddedPreferred,
+        });
       } catch (err) {
         respondStripeConnectRouteError(res, err);
       }
@@ -1123,11 +1560,26 @@ export function registerStripeConnectRoutes(
         return res.status(400).json({ error: "No payout account linked" });
       }
 
-      const url = await createExpressDashboardLoginLink(
-        stripe,
-        row.stripe_account_id,
-      );
-      res.json({ url });
+      // White-label accounts (dashboard=none) have no Express Dashboard.
+      // Keep payouts/account management inside Triboo via embedded components.
+      try {
+        const account = await stripe.accounts.retrieve(row.stripe_account_id);
+        const dashType = resolveConnectDashboardKind(account);
+        if (dashType === "none") {
+          return res.status(400).json({
+            error:
+              "Payouts are managed inside Triboo. Use the payouts panel on this page.",
+            code: "dashboard_internal",
+          });
+        }
+        const url = await createExpressDashboardLoginLink(
+          stripe,
+          row.stripe_account_id,
+        );
+        res.json({ url });
+      } catch (err) {
+        respondStripeConnectRouteError(res, err);
+      }
     },
   );
 
@@ -1151,18 +1603,15 @@ export function registerStripeConnectRoutes(
       }
 
       const stripe = getStripeClient();
-      if (!stripe) {
-        return res.status(503).json({ error: "Payment service unavailable" });
-      }
-
       const row = await loadOrganizerConnectRow(pool, organizerId);
-      if (!row?.stripe_account_id) {
-        return res
-          .status(400)
-          .json({ error: "No Stripe Connect account linked" });
+      if (!row) {
+        return res.status(404).json({ error: "Organizer not found" });
       }
 
-      await syncOrganizerConnectFromStripe(pool, organizerId, stripe);
+      // MP-only organizers may have no Connect account — still return live status.
+      if (stripe && row.stripe_account_id) {
+        await syncOrganizerConnectFromStripe(pool, organizerId, stripe);
+      }
       const payload = await buildStatusResponse(organizerId);
       res.json(payload);
     },
@@ -1192,30 +1641,22 @@ export function registerStripeConnectRoutes(
         return res.status(400).json({ error: "Invalid organizer id" });
       }
 
-      const stripe = getStripeClient();
-      if (!stripe) {
-        return res.status(503).json({ error: "Payment service unavailable" });
-      }
-
-      const row = await loadOrganizerConnectRow(pool, organizerId);
-      if (!row) return res.status(404).json({ error: "Organizer not found" });
-
       try {
-        const accountId = await ensureStripeConnectAccount(
-          pool,
-          stripe,
-          row,
-          "admin",
-        );
-        const account = await stripe.accounts.retrieve(accountId);
-        const url = await createAccountManagementLink(
-          stripe,
-          account,
-          accountId,
-          appUrl,
-        );
-        const payload = await buildStatusResponse(organizerId);
-        res.json({ url, ...payload });
+        const result = await ensureAccountAndSession(organizerId, "admin", {
+          skipTribooCheck: true,
+        });
+        if (result.ok === false) {
+          return res.status(result.status).json(result.body);
+        }
+        res.json({
+          ...result.payload,
+          url: result.url,
+          clientSecret: result.clientSecret || undefined,
+          stripePublishableKey: publishableKey() || undefined,
+          embeddedOnboarding: Boolean(result.clientSecret),
+          connectDashboard: result.dashboard,
+          embeddedPreferred: result.embeddedPreferred,
+        });
       } catch (err) {
         respondStripeConnectRouteError(res, err);
       }
@@ -1325,7 +1766,17 @@ export function registerStripeConnectRoutes(
       if (!row) return res.status(404).json({ error: "Organizer not found" });
 
       if (stripe && row.stripe_account_id) {
-        await syncOrganizerConnectFromStripe(pool, organizerId, stripe);
+        // Clear disabled so persist can write the live Connect status again.
+        await pool.query<ResultSetHeader>(
+          `UPDATE organizers SET
+             stripe_connect_status = 'pending',
+             stripe_onboarding_complete = 0
+           WHERE id = ? AND stripe_connect_status = 'disabled'`,
+          [organizerId],
+        );
+        await syncOrganizerConnectFromStripe(pool, organizerId, stripe, {
+          forceWhileDisabled: true,
+        });
       } else {
         await pool.query<ResultSetHeader>(
           `UPDATE organizers SET stripe_connect_status = 'not_started' WHERE id = ?`,

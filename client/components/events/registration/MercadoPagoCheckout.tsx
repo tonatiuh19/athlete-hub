@@ -9,12 +9,14 @@ interface MercadoPagoCheckoutProps {
   preferenceId: string;
   amountCents: number;
   amountLabel: string;
+  initPoint?: string | null;
   loading?: boolean;
   onSubmitCard: (payload: {
     token: string;
     paymentMethodId: string;
     installments: number;
   }) => Promise<void>;
+  onCashOrWalletPending?: () => void;
   onError: (message: string) => void;
 }
 
@@ -28,13 +30,16 @@ export default function MercadoPagoCheckout({
   preferenceId,
   amountCents,
   amountLabel,
+  initPoint,
   loading,
   onSubmitCard,
+  onCashOrWalletPending,
   onError,
 }: MercadoPagoCheckoutProps) {
   const { t } = useTranslation();
   const [ready, setReady] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [cashPending, setCashPending] = useState(false);
 
   useEffect(() => {
     try {
@@ -55,6 +60,29 @@ export default function MercadoPagoCheckout({
   }
 
   const amount = Math.max(0, amountCents) / 100;
+
+  if (cashPending) {
+    return (
+      <div className="rounded-xl border border-primary/25 bg-primary/5 p-5 space-y-3 text-center">
+        <p className="text-sm font-medium text-foreground">
+          {t("registrationWizard.payment.mpPendingOxxo")}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {t("registrationWizard.payment.mpPendingOxxoHint")}
+        </p>
+        {initPoint ? (
+          <a
+            href={initPoint}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex text-sm font-semibold text-primary underline-offset-2 hover:underline"
+          >
+            {t("registrationWizard.payment.mpOpenVoucher")}
+          </a>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-3">
@@ -83,18 +111,39 @@ export default function MercadoPagoCheckout({
           onSubmit={async ({ formData }) => {
             setSubmitting(true);
             try {
-              const token = String(
-                (formData as { token?: string }).token || "",
-              );
-              const paymentMethodId = String(
-                (formData as { payment_method_id?: string }).payment_method_id ||
-                  "",
-              );
-              const installments = Number(
-                (formData as { installments?: number }).installments || 1,
-              );
-              if (!token || !paymentMethodId) {
-                // Ticket / wallet flows may not return a card token — preference handles them.
+              const data = formData as {
+                token?: string;
+                payment_method_id?: string;
+                payment_type_id?: string;
+                installments?: number;
+              };
+              const token = String(data.token || "");
+              const paymentMethodId = String(data.payment_method_id || "");
+              const paymentTypeId = String(data.payment_type_id || "").toLowerCase();
+              const method = paymentMethodId.toLowerCase();
+              const installments = Number(data.installments || 1);
+              const isCashOrWallet =
+                paymentTypeId === "ticket" ||
+                paymentTypeId === "atm" ||
+                paymentTypeId === "bank_transfer" ||
+                method.includes("oxxo") ||
+                method.includes("paycash") ||
+                method === "account_money" ||
+                method === "consumer_credits";
+
+              if (!token) {
+                // Only treat as OXXO/wallet when the brick indicates a non-card method.
+                // Missing token on a card attempt is a failure, not a pending cash voucher.
+                if (isCashOrWallet) {
+                  setCashPending(true);
+                  onCashOrWalletPending?.();
+                  return;
+                }
+                onError(t("registrationWizard.payment.failed"));
+                return;
+              }
+              if (!paymentMethodId) {
+                onError(t("registrationWizard.payment.failed"));
                 return;
               }
               await onSubmitCard({ token, paymentMethodId, installments });

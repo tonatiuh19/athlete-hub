@@ -76,6 +76,17 @@ paths:
           description: Cleanup result
         "401":
           description: Unauthorized
+  /cron/cleanup-mp-pending:
+    post:
+      tags: [Payments]
+      summary: Expire unpaid Mercado Pago pending/processing payments older than TTL
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Cleanup result
+        "401":
+          description: Unauthorized
   /organizer/simulations:
     get:
       tags: [Simulation, Organizer]
@@ -3510,14 +3521,44 @@ paths:
   /organizer/payouts/onboard:
     post:
       tags: [Organizer]
-      summary: Create Stripe Account Link for Connect onboarding
+      summary: Start Stripe Connect recipient onboarding (AccountSession + Account Link fallback)
       security:
         - bearerAuth: []
       responses:
         "200":
-          description: Account link URL and status payload
+          description: Status payload with optional clientSecret (embedded) and/or url (hosted Account Link)
         "503":
           description: Stripe unavailable or Connect not enabled on platform account (code connect_not_enabled)
+
+  /organizer/payouts/account-session:
+    post:
+      tags: [Organizer]
+      summary: Create Stripe AccountSession for Connect embedded components
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: "{ clientSecret, publishableKey, url?, stripeAccountId, connectDashboard?, embeddedPreferred? }"
+        "400":
+          description: Triboo profile incomplete (code triboo_profile_incomplete)
+        "502":
+          description: AccountSession failed (code account_session_failed)
+        "503":
+          description: Stripe unavailable or Connect not enabled
+
+  /organizer/payouts/login:
+    post:
+      tags: [Organizer]
+      summary: Open Express Dashboard login link (legacy Express accounts only)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: "{ url }"
+        "400":
+          description: No account linked, or white-label dashboard=none (code dashboard_internal)
+        "503":
+          description: Stripe unavailable
 
   /organizer/payouts/sync:
     post:

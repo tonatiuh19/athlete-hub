@@ -64,6 +64,7 @@ import type {
   AdminOrganizerCreateRequest,
   AdminOrganizerUpdateRequest,
   OrganizerPayoutOnboardResponse,
+  OrganizerPayoutAccountSessionResponse,
   OrganizerPayoutProfileUpdateRequest,
   OrganizerPayoutStatusResponse,
   OrganizerSellerSalesSummaryResponse,
@@ -1392,6 +1393,26 @@ export const onboardOrganizerPayouts = createAsyncThunk<
   }
 });
 
+export const createOrganizerAccountSession = createAsyncThunk<
+  OrganizerPayoutAccountSessionResponse,
+  void,
+  { rejectValue: string }
+>("staffPortal/payoutAccountSession", async (_, { rejectWithValue }) => {
+  try {
+    const { data } = await api.post<OrganizerPayoutAccountSessionResponse>(
+      "/organizer/payouts/account-session",
+    );
+    return data;
+  } catch (e: unknown) {
+    return rejectWithValue(
+      rejectMessage(e, "staffPortal.errors.startPayoutVerification", {
+        connect_not_enabled: "staffPortal.errors.connectNotEnabled",
+        account_session_failed: "staffPortal.errors.startPayoutVerification",
+      }),
+    );
+  }
+});
+
 export const syncOrganizerPayouts = createAsyncThunk<
   OrganizerPayoutStatusResponse,
   void,
@@ -1442,6 +1463,10 @@ export const loginOrganizerPayoutDashboard = createAsyncThunk<
     const { data } = await api.post<{ url: string }>("/organizer/payouts/login");
     return data;
   } catch (e: unknown) {
+    const err = e as { response?: { data?: { code?: string } } };
+    if (err?.response?.data?.code === "dashboard_internal") {
+      return rejectWithValue("dashboard_internal");
+    }
     return rejectWithValue(rejectMessage(e, "staffPortal.errors.openPayoutDashboard"));
   }
 });

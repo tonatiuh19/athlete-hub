@@ -1,66 +1,52 @@
-# Stripe Connect MX — Triboo
+# Stripe Connect MX — Triboo (white-label)
 
 ## Overview
 
-Paid registrations use **Stripe Connect Express (Mexico)** with **destination charges** when the organizer is payout-ready.
+Paid registrations use **Stripe Connect** (Mexico) with **destination charges** when the organizer is payout-ready.
 
-If Connect onboarding is incomplete, **paid checkout is blocked** (`503 organizer_payouts_not_ready`). Athletes see a clear message on the event page; free ($0) categories are unaffected. Staff see payout alerts until Connect is complete.
+Organizers are **recipients** (receive transfers), not card merchants. New accounts use:
+
+- Accounts v2 **recipient** with `dashboard: "none"` (preferred), or
+- Accounts v1 **controller** with `stripe_dashboard.type: "none"` + `transfers` only
+
+Triboo owns the organizer UI (embedded Connect components). Organizers do **not** use the Express Dashboard.
 
 When Connect is active (destination charges):
 
-- Athlete pays inscription + platform service fee (IVA included in displayed amounts).
-- Organizer receives `registration_amount_cents` on their Connect account.
+- Athlete pays inscription + platform service fee.
+- Stripe **automatically** transfers `registration_amount_cents` to the organizer Connect balance.
 - Triboo retains `service_fee_cents` as `application_fee_amount`.
+- Organizer bank deposit (CLABE) follows the payout schedule.
 
-Free ($0) events skip Connect and use the existing mock checkout path.
+## White-label UX
 
-## Per-event destinations (promoter / beneficiario)
+1. Copy frames verification as **“connect your bank”** / payments partner — not a Stripe product tour.
+2. Embedded components: `account_onboarding`, `notification_banner`, `payouts`, `account_management`.
+3. AccountSessions set `disable_stripe_user_authentication` **only** when Stripe allows it (`requirement_collection: application` / `dashboard=none`). Express accounts omit the flag (with retry-without-flag on failure).
+4. No “Open Express Dashboard” CTA for `dashboard=none` accounts; **legacy Express** accounts keep Express login / hosted Account Link.
+5. Payouts, balance, and account settings stay on `/staff/payouts` for white-label accounts.
+6. Publish/paid-category gates accept **any ready rail** (Stripe or Mercado Pago); Stripe PaymentIntents still require Stripe destination readiness.
 
-Product proposal for reusable payment profiles per event (org capability-gated): see [EVENT_PAYMENT_PROFILES_PROPOSAL.md](./EVENT_PAYMENT_PROFILES_PROPOSAL.md). Not implemented until that proposal is built.
-
-## Mercado Pago (second rail)
-
-Org-level alternate checkout/payout rail (11% Stripe / 13% MP): see [MERCADO_PAGO_PROPOSAL.md](./MERCADO_PAGO_PROPOSAL.md). Build **after** event payment profiles.
+Stripe may still appear in legal ToS links inside the embedded form — that cannot be fully removed.
 
 ## Organizer flow
 
-1. Admin creates organizer with `service_fee_percent` (default 11%).
-2. Organizer completes **Triboo profile** + accepts terms at `/staff/payouts`.
-3. Organizer clicks **Continue with Stripe** → Stripe-hosted onboarding.
-4. Webhook `account.updated` syncs status to `organizers.stripe_connect_status`.
-5. When `payoutReady`, new paid publishes use destination charges; checkout on existing events also switches to Connect automatically.
+1. Overview → Triboo terms → Connect bank (embedded).
+2. Webhook `account.updated` syncs status.
+3. When `payoutReady`, paid events use destination charges.
 
-**Published event safeguards:** Adding or updating paid categories on a published event requires `payoutReady`. Event list/detail responses include `has_paid_categories` and `payments_available` for staff alerts.
+## APIs
 
-## Admin assisted onboarding
+| Endpoint | Purpose |
+|----------|---------|
+| `GET /api/organizer/payouts/status` | Status + checklists + publishable key |
+| `POST /api/organizer/payouts/onboard` | Ensure account + AccountSession |
+| `POST /api/organizer/payouts/account-session` | Fresh AccountSession `clientSecret` |
+| `POST /api/organizer/payouts/sync` | Live sync from Stripe |
+| `POST /api/organizer/payouts/login` | Legacy Express login only (blocked for dashboard=none) |
 
-Admins can start/resend Stripe links, sync status, link existing `acct_` IDs, or disable payouts.
-**Stripe KYC/bank steps cannot be skipped** — admin assists, does not bypass.
+## Testing
 
-## Testing (Stripe test mode)
+Clear any old Express-linked organizer rows before testing fully white-label accounts (dashboard type is immutable). Until the Stripe Connect platform profile enables “collect requirements yourself”, account creation falls back to **Express transfers-only** — embedded AccountSession still works.
 
-**Prerequisite:** Enable **Stripe Connect** on your platform Stripe account (test mode):
-[https://dashboard.stripe.com/test/connect](https://dashboard.stripe.com/test/connect) → Get started → Express accounts → Mexico.
-
-Without this, `/api/organizer/payouts/onboard` returns `503` with code `connect_not_enabled`.
-
-```bash
-STRIPE_SECRET_KEY=sk_test_...
-STRIPE_PUBLISHABLE_KEY=pk_test_...
-VITE_STRIPE_PUBLISHABLE_KEY=pk_test_...
-
-stripe listen --forward-to localhost:8080/api/webhooks/stripe
-```
-
-1. Create organizer with fee calculator in admin UI.
-2. Complete `/staff/payouts` as organizer owner.
-3. Publish paid event → checkout with card `4242 4242 4242 4242`.
-4. Verify Connect transfer + application fee in Stripe Dashboard (test mode).
-
-## Migration
-
-Apply `database/migrations/20260612_120000_stripe_connect_mx.sql` and update `schema.sql`.
-
-## Webhook idempotency
-
-Stripe events are recorded in `stripe_webhook_events` before processing. Duplicate `stripe_event_id` values return `200` with `{ duplicate: true }` without re-running handlers.
+Then complete `/staff/payouts` bank connect.

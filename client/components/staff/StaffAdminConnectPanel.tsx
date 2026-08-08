@@ -15,6 +15,7 @@ import {
   fetchAdminOrganizerConnect,
 } from "@/store/slices/staffPortalSlice";
 import { useEffect, useState } from "react";
+import { useToast } from "@/hooks/use-toast";
 
 interface StaffAdminConnectPanelProps {
   organizerId: number;
@@ -22,6 +23,7 @@ interface StaffAdminConnectPanelProps {
 
 export default function StaffAdminConnectPanel({ organizerId }: StaffAdminConnectPanelProps) {
   const { t } = useTranslation();
+  const { toast } = useToast();
   const dispatch = useAppDispatch();
   const {
     adminOrganizerConnect,
@@ -41,9 +43,22 @@ export default function StaffAdminConnectPanel({ organizerId }: StaffAdminConnec
 
   const openOnboard = async () => {
     const result = await dispatch(adminOnboardOrganizerConnect({ organizerId }));
-    if (adminOnboardOrganizerConnect.fulfilled.match(result) && result.payload.url) {
-      window.open(result.payload.url, "_blank", "noopener,noreferrer");
+    if (!adminOnboardOrganizerConnect.fulfilled.match(result)) {
+      toast({
+        variant: "destructive",
+        title: t("staffPortal.errors.startPayoutVerification"),
+      });
+      return;
     }
+    if (result.payload.url) {
+      window.open(result.payload.url, "_blank", "noopener,noreferrer");
+      return;
+    }
+    // Admins cannot use /staff/payouts (organizer session). Refresh panel; organizer completes in their portal.
+    toast({
+      title: t("staffPortal.payouts.adminEmbeddedCreated"),
+    });
+    void dispatch(fetchAdminOrganizerConnect({ organizerId }));
   };
 
   return (
