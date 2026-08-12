@@ -29,6 +29,7 @@ export type EventEditFormValues = {
   max_registrations: string;
   max_registrations_per_order: string;
   fee_presentation: "inherit" | FeePresentation;
+  msi_enabled: boolean;
   bib_mode: "folio" | "separate";
 };
 
@@ -73,6 +74,7 @@ export function buildEventEditFormValues(
     max_registrations_per_order:
       event?.max_registrations_per_order?.toString() ?? "10",
     fee_presentation: event?.fee_presentation ?? "inherit",
+    msi_enabled: Boolean(event?.msi_enabled),
     bib_mode: event?.bib_mode === "separate" ? "separate" : "folio",
   };
 }
@@ -116,6 +118,7 @@ export function buildStaffEventBody(
       : 10,
     fee_presentation:
       values.fee_presentation === "inherit" ? null : values.fee_presentation,
+    msi_enabled: Boolean(values.msi_enabled),
     bib_mode: values.bib_mode === "separate" ? "separate" : "folio",
     ...overrides,
   };

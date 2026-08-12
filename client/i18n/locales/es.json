@@ -1005,6 +1005,8 @@
       "feePresentationEffectivePassThrough": "Modo efectivo: pass-through (predeterminado del organizador). El atleta paga inscripción + comisión.",
       "feePresentationEffectiveAbsorb": "Modo efectivo: absorción (predeterminado del organizador). El precio de categoría es el total final del atleta.",
       "feePresentationSwitchConfirm": "Cambiar el modo de comisiones cambia el significado de tus precios de categoría. Los precios existentes no se ajustan automáticamente. ¿Continuar?",
+      "fieldMsiEnabled": "Ofrecer MSI (meses sin intereses)",
+      "fieldMsiEnabledHint": "Los atletas pueden pagar a 3, 6 o 9 meses sin intereses cuando el total sea al menos $1,000 MXN. La comisión Triboo solo sube si eligen MSI (+2% de margen; el % MSI del procesador se cubre sobre el cargo completo).",
       "categoryPriceInscription": "Precio de inscripción (MXN)",
       "categoryPriceSticker": "Precio público final (MXN)",
       "categoryPriceHintPassThrough": "El atleta paga este monto más la comisión de plataforma en el checkout.",
@@ -2763,6 +2765,7 @@
     "sortPopular": "Más populares",
     "featuredOnly": "Solo destacados",
     "featured": "Destacado",
+    "msiAvailable": "MSI",
     "fromPrice": "Desde {{price}}",
     "onMap": "{{count}} en el mapa",
     "sportCarouselLabel": "Filtrar por deporte"
@@ -2870,6 +2873,7 @@
     "backToEvents": "Volver a eventos",
     "attendeesRegistered": "inscritos",
     "waiverRequired": "Se requiere responsiva digital al inscribirse",
+    "msiAvailable": "MSI disponible — paga a 3, 6 o 9 meses sin intereses",
     "waiverNotConfigured": "Inscripción temporalmente no disponible",
     "waiverNotConfiguredHint": "Este evento requiere responsivas pero aún no están configuradas. Contacta al organizador.",
     "registrationClosed": "Las inscripciones para este evento ya cerraron.",
@@ -3147,6 +3151,13 @@
       "authenticationFailed": "La verificación de la tarjeta falló o fue cancelada.",
       "tryAgain": "Intenta de nuevo o usa otro método de pago.",
       "sessionExpired": "La sesión de checkout expiró"
+    },
+    "msi": {
+      "title": "Meses sin intereses",
+      "hint": "Paga de contado o en mensualidades sin intereses. Elegir MSI aumenta ligeramente la comisión Triboo.",
+      "payInFull": "De contado",
+      "months": "{{count}} meses",
+      "perMonth": "{{amount}}/mes"
     },
     "result": {
       "successTitle": "¡Estás inscrito!",

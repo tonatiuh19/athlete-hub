@@ -26,6 +26,12 @@ export type CheckoutPaymentMetadata = {
   discountCode?: string;
   discountAmountCents?: number;
   waitlistEntryId?: number;
+  /** Base Stripe/platform fee % before any MSI uplift (Y2). */
+  baseServiceFeePercent?: number;
+  /** Event offered MSI at checkout create time. */
+  msiEnabled?: boolean;
+  /** Selected MSI plan; null/undefined = one-shot (contado). */
+  msiPlanMonths?: 3 | 6 | 9 | null;
 };
 
 export type GroupCheckoutPaymentMetadata = CheckoutPaymentMetadata & {
@@ -106,6 +112,9 @@ function parseSharedCheckoutFields(data: Record<string, unknown>): {
   extrasSubtotalCents?: number;
   selectedExtras?: ResolvedExtraLine[];
   extraFieldAnswers?: ExtraFieldAnswersInput;
+  baseServiceFeePercent?: number;
+  msiEnabled?: boolean;
+  msiPlanMonths?: 3 | 6 | 9 | null;
 } {
   const waiverSignaturesRaw = data.waiverSignatures;
   let waiverSignatures: WaiverSignatureInput[] | undefined;
@@ -194,6 +203,26 @@ function parseSharedCheckoutFields(data: Record<string, unknown>): {
       })
       .filter(Boolean) as ExtraFieldAnswersInput;
   }
+  const baseServiceFeePercent =
+    data.baseServiceFeePercent != null &&
+    Number.isFinite(Number(data.baseServiceFeePercent))
+      ? Number(data.baseServiceFeePercent)
+      : undefined;
+  const msiEnabled =
+    data.msiEnabled === true || data.msiEnabled === 1 || data.msiEnabled === "1"
+      ? true
+      : data.msiEnabled === false || data.msiEnabled === 0 || data.msiEnabled === "0"
+        ? false
+        : undefined;
+  const rawPlan = data.msiPlanMonths;
+  const msiPlanMonths: 3 | 6 | 9 | null | undefined =
+    rawPlan === null
+      ? null
+      : rawPlan === 3 || rawPlan === 6 || rawPlan === 9
+        ? rawPlan
+        : rawPlan === "3" || rawPlan === "6" || rawPlan === "9"
+          ? (Number(rawPlan) as 3 | 6 | 9)
+          : undefined;
   return {
     waiverSignatures,
     waiverId,
@@ -212,5 +241,8 @@ function parseSharedCheckoutFields(data: Record<string, unknown>): {
     extrasSubtotalCents,
     selectedExtras,
     extraFieldAnswers,
+    baseServiceFeePercent,
+    msiEnabled,
+    msiPlanMonths,
   };
 }

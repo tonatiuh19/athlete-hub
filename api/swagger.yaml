@@ -1312,6 +1312,54 @@ paths:
         "409":
           description: Already registered, sold out, or waitlist available (code waitlist_available)
 
+  /events/{slug}/register/checkout/msi-plan:
+    post:
+      tags: [Marketplace]
+      summary: Apply or clear Mexico MSI plan before Stripe confirm
+      description: |
+        Updates the pending PaymentIntent amount, application_fee_amount (Y2 uplift),
+        and card installments plan. Only when the event has MSI enabled, checkout is
+        Stripe, and the one-shot athlete total is at least $1,000 MXN. Group checkout
+        is not supported yet. Pass planMonths null to return to contado (base fee).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [paymentPublicUuid]
+              properties:
+                paymentPublicUuid:
+                  type: string
+                planMonths:
+                  type: integer
+                  nullable: true
+                  enum: [3, 6, 9]
+                  description: null clears MSI (pay in full)
+      responses:
+        "200":
+          description: Updated checkout session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegistrationCheckoutResponse"
+        "400":
+          description: MSI unavailable or invalid plan
+        "401":
+          description: Unauthorized
+        "404":
+          description: Payment not found
+        "409":
+          description: Payment no longer editable
+
   /events/{slug}/discount/validate:
     post:
       tags: [Marketplace]
@@ -4758,6 +4806,19 @@ components:
                 type: integer
               totalCents:
                 type: integer
+        msiAvailable:
+          type: boolean
+          description: Stripe MSI available (event enabled, Stripe rail, athlete total ≥ $1,000 MXN)
+        msiAllowedPlans:
+          type: array
+          items:
+            type: integer
+            enum: [3, 6, 9]
+        msiPlanMonths:
+          type: integer
+          nullable: true
+          enum: [3, 6, 9]
+          description: Selected MSI plan; null means pay in full (contado)
     EventCategoryPricing:
       type: object
       properties:

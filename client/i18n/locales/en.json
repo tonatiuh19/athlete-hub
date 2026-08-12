@@ -1005,6 +1005,8 @@
       "feePresentationEffectivePassThrough": "Effective mode: pass-through (organizer default). Athletes pay inscription + service fee.",
       "feePresentationEffectiveAbsorb": "Effective mode: absorb-all (organizer default). Category price is the final athlete total.",
       "feePresentationSwitchConfirm": "Changing fee mode changes what your category prices mean. Existing prices are not adjusted automatically. Continue?",
+      "fieldMsiEnabled": "Offer MSI (meses sin intereses)",
+      "fieldMsiEnabledHint": "Athletes can pay in 3, 6, or 9 interest-free months when the total is at least $1,000 MXN. Triboo fee increases only if they choose MSI (+2% margin; processor MSI % funded on the full charge).",
       "categoryPriceInscription": "Inscription price (MXN)",
       "categoryPriceSticker": "Public sticker price (MXN)",
       "categoryPriceHintPassThrough": "Athletes pay this amount plus the platform service fee at checkout.",
@@ -2757,6 +2759,7 @@
     "sortPopular": "Most popular",
     "featuredOnly": "Featured only",
     "featured": "Featured",
+    "msiAvailable": "MSI",
     "fromPrice": "From {{price}}",
     "onMap": "{{count}} on map",
     "sportCarouselLabel": "Filter by sport"
@@ -2864,6 +2867,7 @@
     "backToEvents": "Back to events",
     "attendeesRegistered": "registered",
     "waiverRequired": "Digital waiver required at registration",
+    "msiAvailable": "MSI available — pay in 3, 6, or 9 interest-free months",
     "waiverNotConfigured": "Registration is temporarily unavailable",
     "waiverNotConfiguredHint": "This event requires waivers but none are configured yet. Please contact the organizer.",
     "registrationClosed": "Registration has closed for this event.",
@@ -3141,6 +3145,13 @@
       "authenticationFailed": "Card verification failed or was canceled.",
       "tryAgain": "Please try again or use a different payment method.",
       "sessionExpired": "Checkout session expired"
+    },
+    "msi": {
+      "title": "Meses sin intereses",
+      "hint": "Pay in full or split into interest-free months. Choosing MSI slightly increases the Triboo service fee.",
+      "payInFull": "Pay in full",
+      "months": "{{count}} months",
+      "perMonth": "{{amount}}/mo"
     },
     "result": {
       "successTitle": "You're in!",

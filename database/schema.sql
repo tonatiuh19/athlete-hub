@@ -673,6 +673,7 @@ CREATE TABLE `events` (
   `banner_image_url` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `service_fee_percent` decimal(5,2) DEFAULT NULL COMMENT 'Override organizer default; null = use organizer default',
   `fee_presentation` enum('pass_through','absorb_all') COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'NULL = inherit organizer.fee_presentation',
+  `msi_enabled` tinyint(1) NOT NULL DEFAULT '0' COMMENT 'When 1, Stripe checkout can offer MSI 3/6/9; Triboo fee uplifts only if athlete selects a plan',
   `allows_transfers` tinyint(1) NOT NULL DEFAULT '0',
   `transfer_fee_cents` int unsigned NOT NULL DEFAULT '0',
   `requires_waiver` tinyint(1) NOT NULL DEFAULT '1',

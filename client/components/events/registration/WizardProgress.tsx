@@ -33,29 +33,32 @@ export default function WizardProgress({
 
   return (
     <div className={cn("space-y-5", className)} aria-label={stepOfLabel}>
-      <div className="min-w-0 space-y-1">
-        <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground tabular-nums">
+      <div className="min-w-0 space-y-1 text-center">
+        <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground tabular-nums">
           {stepOfLabel}
         </p>
         <p
           key={current?.key ?? safeIndex}
-          className="text-xl sm:text-2xl font-bold tracking-tight text-foreground leading-tight animate-in fade-in-0 slide-in-from-bottom-1 duration-300"
+          className="text-2xl sm:text-2xl font-bold tracking-tight text-foreground leading-tight animate-in fade-in-0 slide-in-from-bottom-1 duration-300"
         >
           {current?.label}
         </p>
         {nextStepHint ? (
           <p
             key={`next-${current?.key ?? safeIndex}`}
-            className="text-xs text-muted-foreground animate-in fade-in-0 duration-300"
+            className="text-sm sm:text-xs text-muted-foreground animate-in fade-in-0 duration-300"
           >
             {nextStepHint}
           </p>
         ) : null}
       </div>
 
-      <nav aria-label={stepOfLabel}>
-        <ol className="relative grid w-full" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}>
-          {/* Track behind nodes */}
+      <nav aria-label={stepOfLabel} className="w-full">
+        <ol
+          className="relative mx-auto grid w-full max-w-md"
+          style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}
+        >
+          {/* Track behind nodes — inset to node centers so the bar looks balanced */}
           <div
             className="pointer-events-none absolute top-4 h-0.5 -translate-y-1/2 rounded-full bg-border sm:top-[1.125rem]"
             style={{
@@ -76,7 +79,7 @@ export default function WizardProgress({
             return (
               <li
                 key={step.key}
-                className="relative z-[1] flex flex-col items-center gap-2 text-center"
+                className="relative z-[1] flex flex-col items-center gap-2 text-center px-0.5"
               >
                 <div
                   className={cn(
@@ -99,7 +102,7 @@ export default function WizardProgress({
                 </div>
                 <span
                   className={cn(
-                    "max-w-[5.5rem] text-[10px] sm:text-[11px] font-medium leading-snug transition-colors duration-300",
+                    "max-w-[5.5rem] text-[11px] sm:text-[11px] font-medium leading-snug transition-colors duration-300",
                     active && "text-foreground",
                     done && "text-accent",
                     !done && !active && "text-muted-foreground",

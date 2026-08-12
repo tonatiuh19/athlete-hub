@@ -35,6 +35,15 @@ Stripe may still appear in legal ToS links inside the embedded form — that can
 2. Webhook `account.updated` syncs status.
 3. When `payoutReady`, paid events use destination charges.
 
+## Event MSI (meses sin intereses)
+
+Optional per-event flag `events.msi_enabled` (Event Edit, only when Stripe payouts are ready):
+
+- Athlete Stripe checkout with one-shot total ≥ **$1,000 MXN** can choose contado / **3 / 6 / 9**.
+- Contado keeps the **base** Triboo fee; MSI applies **Y2** uplift (`shared/msi.ts`) so Stripe’s MSI % on the full charge is funded inside `application_fee_amount`, plus **+2%** Triboo margin.
+- `POST /api/events/:slug/register/checkout/msi-plan` updates the PaymentIntent amount, fee, and installment plan before confirm.
+- Mercado Pago installments and group checkout MSI are out of scope for this release.
+
 ## APIs
 
 | Endpoint | Purpose |
@@ -45,8 +54,9 @@ Stripe may still appear in legal ToS links inside the embedded form — that can
 | `POST /api/organizer/payouts/sync` | Live sync from Stripe |
 | `POST /api/organizer/payouts/login` | Legacy Express login only (blocked for dashboard=none) |
 
-## Testing
+## Sync / recovery
 
-Clear any old Express-linked organizer rows before testing fully white-label accounts (dashboard type is immutable). Until the Stripe Connect platform profile enables “collect requirements yourself”, account creation falls back to **Express transfers-only** — embedded AccountSession still works.
-
-Then complete `/staff/payouts` bank connect.
+Live Connect sync (`syncOrganizerConnectFromStripe`) **never deletes** `stripe_account_id`.
+If Stripe retrieve fails with an unrecoverable error, status becomes `restricted` and the
+acct_* link is kept so staff can recover without forcing a second onboarding.
+Explicit deauthorize still keeps the account id and sets `restricted`.

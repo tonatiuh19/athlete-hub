@@ -23,17 +23,22 @@ export default function StaffPaidEventPayoutAlert({
   return (
     <div
       className={cn(
-        "rounded-xl border border-destructive/30 bg-destructive/5 flex gap-3",
-        compact ? "px-3 py-2 items-center" : "p-4 items-start",
+        "rounded-xl border border-destructive/30 bg-destructive/5 flex gap-3 w-full min-w-0 max-w-full",
+        compact ? "px-3 py-2 items-start" : "p-4 items-start",
         className,
       )}
       role="alert"
     >
       <AlertTriangle
-        className={cn("text-destructive shrink-0", compact ? "w-4 h-4" : "w-5 h-5 mt-0.5")}
+        className={cn("text-destructive shrink-0", compact ? "w-4 h-4 mt-0.5" : "w-5 h-5 mt-0.5")}
       />
-      <div className="flex-1 min-w-0 space-y-2">
-        <p className={cn("text-destructive", compact ? "text-xs" : "text-sm")}>
+      <div className="flex-1 min-w-0 space-y-2 overflow-hidden">
+        <p
+          className={cn(
+            "text-destructive whitespace-normal break-words",
+            compact ? "text-xs leading-snug" : "text-sm",
+          )}
+        >
           {isAdmin
             ? t("staffPortal.payouts.paymentsUnavailableBannerAdmin")
             : t("staffPortal.payouts.paymentsUnavailableBanner")}

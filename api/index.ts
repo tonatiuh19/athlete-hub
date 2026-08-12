@@ -77,6 +77,13 @@ import {
   validateMpWebhookSignature,
 } from "../server/mercadoPago.js";
 import { resolveServiceFeePercentForRail } from "../shared/payoutRail.js";
+import {
+  athleteTotalQualifiesForMsi,
+  computeCheckoutBreakdownForMsiPlan,
+  isMsiPlanMonths,
+  MSI_ALLOWED_PLAN_MONTHS,
+  type MsiPlanMonths,
+} from "../shared/msi.js";
 import { buildStripeRefundParams } from "../server/stripeRefunds.js";
 import {
   claimStripeWebhookEvent,
@@ -1978,7 +1985,7 @@ async function loadEventRowForCheckout(
   if (token) {
     const [rows] = await pool.query<RowDataPacket[]>(
       `SELECT e.id, e.title, e.slug, e.status, e.organizer_id, e.service_fee_percent,
-              e.fee_presentation, e.start_date, e.end_date, e.requires_waiver, e.registration_opens_at,
+              e.fee_presentation, e.msi_enabled, e.start_date, e.end_date, e.requires_waiver, e.registration_opens_at,
               e.registration_closes_at, e.max_registrations_per_order, e.is_simulation,
               e.simulation_access_token, e.simulation_expires_at, e.bib_mode,
               o.stripe_account_id, o.stripe_onboarding_complete, o.stripe_connect_status,
@@ -1999,7 +2006,7 @@ async function loadEventRowForCheckout(
 
   const [eventRows] = await pool.query<RowDataPacket[]>(
     `SELECT e.id, e.title, e.slug, e.status, e.organizer_id, e.service_fee_percent,
-            e.fee_presentation, e.start_date, e.end_date, e.requires_waiver, e.registration_opens_at,
+            e.fee_presentation, e.msi_enabled, e.start_date, e.end_date, e.requires_waiver, e.registration_opens_at,
             e.registration_closes_at, e.max_registrations_per_order, e.is_simulation,
             e.simulation_access_token, e.simulation_expires_at, e.bib_mode,
             o.stripe_account_id, o.stripe_onboarding_complete, o.stripe_connect_status,
@@ -2033,6 +2040,8 @@ function buildRegistrationPaymentIntentParams(opts: {
   metadata: Stripe.MetadataParam;
   eventTitle?: string;
   customerId?: string | null;
+  /** When set, force a fixed MSI plan on the PaymentIntent (custom Triboo selector). */
+  msiPlanMonths?: 3 | 6 | 9 | null;
 }): Stripe.PaymentIntentCreateParams {
   const params: Stripe.PaymentIntentCreateParams = {
     amount: opts.amount,
@@ -2049,7 +2058,85 @@ function buildRegistrationPaymentIntentParams(opts: {
   if (opts.customerId) {
     params.customer = opts.customerId;
   }
+  if (opts.msiPlanMonths === 3 || opts.msiPlanMonths === 6 || opts.msiPlanMonths === 9) {
+    params.payment_method_options = {
+      card: {
+        installments: {
+          enabled: true,
+          plan: {
+            count: opts.msiPlanMonths,
+            interval: "month",
+            type: "fixed_count",
+          },
+        },
+      },
+    };
+  } else if (opts.msiPlanMonths === null) {
+    // Explicit one-shot while event allows MSI — do not offer Element plans.
+    params.payment_method_options = {
+      card: {
+        installments: { enabled: false },
+      },
+    };
+  }
   return params;
+}
+
+function eventRowMsiEnabled(event: RowDataPacket): boolean {
+  return Number(event.msi_enabled) === 1;
+}
+
+function resolveCheckoutMsiAvailable(opts: {
+  eventMsiEnabled: boolean;
+  provider: string;
+  baseAthleteTotalCents: number;
+  isGroup?: boolean;
+}): boolean {
+  if (opts.isGroup) return false;
+  if (!opts.eventMsiEnabled) return false;
+  if (opts.provider !== "stripe") return false;
+  return athleteTotalQualifiesForMsi(opts.baseAthleteTotalCents);
+}
+
+function msiFieldsForCheckoutResponse(opts: {
+  msiAvailable: boolean;
+  planMonths: MsiPlanMonths | null;
+}): Pick<
+  import("../shared/api.js").RegistrationCheckoutResponse,
+  "msiAvailable" | "msiAllowedPlans" | "msiPlanMonths"
+> {
+  return {
+    msiAvailable: opts.msiAvailable,
+    msiAllowedPlans: opts.msiAvailable ? [...MSI_ALLOWED_PLAN_MONTHS] : [],
+    msiPlanMonths: opts.planMonths,
+  };
+}
+
+function stripeInstallmentUpdateParams(
+  planMonths: MsiPlanMonths | null,
+): Stripe.PaymentIntentUpdateParams["payment_method_options"] {
+  if (planMonths === 3 || planMonths === 6 || planMonths === 9) {
+    return {
+      card: {
+        installments: {
+          enabled: true,
+          plan: {
+            count: planMonths,
+            interval: "month",
+            type: "fixed_count",
+          },
+        },
+      },
+    };
+  }
+  return {
+    card: {
+      installments: {
+        enabled: false,
+        plan: null,
+      },
+    },
+  };
 }
 
 if (isStripeConfigured()) {
@@ -2874,7 +2961,27 @@ async function ensureStripeCustomer(athleteId: number): Promise<string | null> {
   const athlete = rows[0];
 
   const existing = athlete.stripe_customer_id as string | null;
-  if (existing) return existing;
+  if (existing) {
+    try {
+      const customer = await getStripeClient()!.customers.retrieve(existing);
+      if (!("deleted" in customer && customer.deleted)) {
+        return existing;
+      }
+    } catch (err) {
+      const code =
+        err && typeof err === "object" && "code" in err
+          ? String((err as { code?: unknown }).code ?? "")
+          : "";
+      // Stale ID from a prior Stripe account / deleted customer — recreate.
+      if (code !== "resource_missing") {
+        console.error("[stripe] customer retrieve failed; recreating:", err);
+      }
+    }
+    await pool.query<ResultSetHeader>(
+      `UPDATE athletes SET stripe_customer_id = NULL WHERE id = ? AND stripe_customer_id = ?`,
+      [athleteId, existing],
+    );
+  }
 
   const email =
     (athlete.email as string | null) ||
@@ -3096,6 +3203,13 @@ function parseElevationProfile(
   }
 }
 
+function isMysqlDuplicateEntry(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const code = "code" in err ? String((err as { code?: unknown }).code ?? "") : "";
+  const errno = "errno" in err ? Number((err as { errno?: unknown }).errno) : NaN;
+  return code === "ER_DUP_ENTRY" || errno === 1062;
+}
+
 async function cancelStalePendingEventPayments(
   athleteId: number,
   eventId: number,
@@ -3142,7 +3256,7 @@ async function buildCheckoutResponseForPayment(
             p.service_fee_cents, p.currency, p.metadata_json, p.stripe_payment_intent_id,
             p.mercadopago_preference_id, p.provider, p.status, p.registration_id,
             p.event_id, p.organizer_id, p.is_simulation,
-            e.title AS event_title, e.slug AS event_slug
+            e.title AS event_title, e.slug AS event_slug, e.msi_enabled
      FROM payments p
      JOIN events e ON e.id = p.event_id
      WHERE p.public_uuid = ? AND p.athlete_id = ? LIMIT 1`,
@@ -3158,6 +3272,40 @@ async function buildCheckoutResponseForPayment(
       : pay.metadata_json,
   );
   if (!meta) return null;
+
+  const feePresentation: FeePresentation =
+    meta.feePresentation === "absorb_all" || meta.feePresentation === "pass_through"
+      ? meta.feePresentation
+      : meta.breakdown?.mode === "absorb_all"
+        ? "absorb_all"
+        : "pass_through";
+  const listPriceCents = Number(
+    meta.breakdown?.listPriceCents ??
+      meta.categoryListPriceCents ??
+      pay.registration_amount_cents ??
+      0,
+  );
+  const baseServiceFeePercent = Number(
+    meta.baseServiceFeePercent ?? meta.breakdown?.serviceFeePercent ?? 0,
+  );
+  const baseBreakdown = computeCheckoutBreakdown({
+    listPriceCents,
+    serviceFeePercent: baseServiceFeePercent,
+    feePresentation,
+  });
+  const selectedPlan = isMsiPlanMonths(meta.msiPlanMonths)
+    ? meta.msiPlanMonths
+    : null;
+  const providerForMsi = String(pay.provider || "stripe");
+  const msiAvailable = resolveCheckoutMsiAvailable({
+    eventMsiEnabled:
+      meta.msiEnabled === true || eventRowMsiEnabled(pay as RowDataPacket),
+    provider: providerForMsi === "mock" ? "stripe" : providerForMsi,
+    baseAthleteTotalCents: baseBreakdown.athleteTotalCents,
+    isGroup: Boolean(
+      (meta as { orderMode?: string }).orderMode === "group",
+    ),
+  });
 
   const baseResponse = (): RegistrationCheckoutResponse => ({
     paymentPublicUuid,
@@ -3187,6 +3335,10 @@ async function buildCheckoutResponseForPayment(
           discountAmountCents: meta.discountAmountCents,
         }
       : {}),
+    ...msiFieldsForCheckoutResponse({
+      msiAvailable,
+      planMonths: selectedPlan,
+    }),
   });
 
   // $0 / mock: resume returns checkout so the athlete can explicitly confirm.
@@ -5742,7 +5894,7 @@ function registerMarketplaceRoutes(app: express.Express) {
   const publishedEventSelect = `
       SELECT e.id, e.public_uuid, e.slug, e.title, e.short_description, e.start_date, e.end_date,
              e.location_city, e.location_state, e.location_country, e.location_lat, e.location_lng,
-             e.featured, e.hero_image_url, ${EVENT_REGISTRATION_COUNT_SQL} AS registration_count,
+             e.featured, e.hero_image_url, e.msi_enabled, ${EVENT_REGISTRATION_COUNT_SQL} AS registration_count,
              e.registration_closes_at,
              st.slug AS sport_slug, st.name AS sport_name,
              o.name AS organizer_name, o.slug AS organizer_slug,
@@ -6959,37 +7111,228 @@ function registerMarketplaceRoutes(app: express.Express) {
           deviceInfo: String(req.headers["user-agent"] ?? "").slice(0, 255),
         };
 
-        const payUuid = newPublicUuid();
+        let payUuid = newPublicUuid();
         const currency = "MXN";
         const totalCents = totals.totalCents;
+        let reusingGroupPayment = false;
 
-        if (totalCents === 0) {
-          await pool.query<ResultSetHeader>(
-            `INSERT INTO payments (
-              public_uuid, idempotency_key, registration_id, athlete_id, organizer_id, event_id,
-              amount_cents, registration_amount_cents, service_fee_cents, currency, status, provider,
-              metadata_json, paid_at, is_simulation
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,NOW(),?)`,
-            [
-              payUuid,
-              idempotencyKey,
-              null,
+        const [existingGroupPay] = await pool.query<RowDataPacket[]>(
+          `SELECT public_uuid, status, stripe_payment_intent_id, mercadopago_preference_id,
+                  metadata_json, amount_cents, provider
+           FROM payments
+           WHERE idempotency_key = ? AND athlete_id = ? AND registration_id IS NULL
+           LIMIT 1`,
+          [idempotencyKey, athleteId],
+        );
+        if (existingGroupPay.length > 0) {
+          const existing = existingGroupPay[0];
+          const existingUuid = String(existing.public_uuid);
+          const existingStatus = String(existing.status ?? "");
+          let existingMeta: Record<string, unknown> = {};
+          try {
+            const raw =
+              typeof existing.metadata_json === "string"
+                ? existing.metadata_json
+                : JSON.stringify(existing.metadata_json ?? {});
+            existingMeta = JSON.parse(raw) as Record<string, unknown>;
+          } catch {
+            existingMeta = {};
+          }
+
+          if (
+            ["pending", "processing", "succeeded"].includes(existingStatus) &&
+            Number(existing.amount_cents) === totalCents
+          ) {
+            if (totalCents === 0 || existing.provider === "mock") {
+              return res.json({
+                paymentPublicUuid: existingUuid,
+                clientSecret: null,
+                amountCents: 0,
+                registrationAmountCents: totals.registrationAmountCents,
+                serviceFeeCents: totals.serviceFeeCents,
+                currency,
+                categoryName: checkoutMetadata.categoryName,
+                eventTitle: String(event.title),
+                feePresentation,
+                listPriceCents: totals.subtotalCents,
+                discountAmountCents: totals.discountAmountCents || undefined,
+                discountCode: discount?.code,
+                orderMode: "group",
+                orderPublicUuid: String(
+                  existingMeta.orderPublicUuid ?? orderPublicUuid,
+                ),
+                itemCount: resolved.length,
+                lineItems: resolved,
+                provider: "mock",
+              } satisfies GroupCheckoutApiResponse);
+            }
+            if (
+              existing.provider === "mercadopago" &&
+              existing.mercadopago_preference_id
+            ) {
+              return res.json({
+                paymentPublicUuid: existingUuid,
+                clientSecret: null,
+                provider: "mercadopago",
+                mpPreferenceId: String(existing.mercadopago_preference_id),
+                mpPublicKey: mpPlatformPublicKey(),
+                mpInitPoint: null,
+                amountCents: totalCents,
+                registrationAmountCents: totals.registrationAmountCents,
+                serviceFeeCents: totals.serviceFeeCents,
+                currency,
+                categoryName: checkoutMetadata.categoryName,
+                eventTitle: String(event.title),
+                feePresentation,
+                listPriceCents: totals.subtotalCents,
+                discountAmountCents: totals.discountAmountCents || undefined,
+                discountCode: discount?.code,
+                orderMode: "group",
+                orderPublicUuid: String(
+                  existingMeta.orderPublicUuid ?? orderPublicUuid,
+                ),
+                itemCount: resolved.length,
+                lineItems: resolved,
+              } satisfies GroupCheckoutApiResponse);
+            }
+            if (
+              existing.stripe_payment_intent_id &&
+              stripeClientForSimulation(isSimulation)
+            ) {
+              try {
+                const pi = await stripeClientForSimulation(
+                  isSimulation,
+                )!.paymentIntents.retrieve(
+                  String(existing.stripe_payment_intent_id),
+                );
+                if (
+                  pi.client_secret &&
+                  !["canceled", "succeeded"].includes(pi.status)
+                ) {
+                  return res.json({
+                    paymentPublicUuid: existingUuid,
+                    clientSecret: pi.client_secret,
+                    amountCents: totalCents,
+                    registrationAmountCents: totals.registrationAmountCents,
+                    serviceFeeCents: totals.serviceFeeCents,
+                    currency,
+                    categoryName: checkoutMetadata.categoryName,
+                    eventTitle: String(event.title),
+                    feePresentation,
+                    listPriceCents: totals.subtotalCents,
+                    discountAmountCents:
+                      totals.discountAmountCents || undefined,
+                    discountCode: discount?.code,
+                    orderMode: "group",
+                    orderPublicUuid: String(
+                      existingMeta.orderPublicUuid ?? orderPublicUuid,
+                    ),
+                    itemCount: resolved.length,
+                    lineItems: resolved,
+                    provider: "stripe",
+                  } satisfies GroupCheckoutApiResponse);
+                }
+              } catch (err) {
+                console.error("[checkout] group resume PI retrieve failed:", err);
+              }
+            }
+            const resumed = await buildCheckoutResponseForPayment(
+              existingUuid,
               athleteId,
-              event.organizer_id,
-              event.id,
-              0,
-              totals.registrationAmountCents,
-              totals.serviceFeeCents,
-              currency,
-              "succeeded",
-              "mock",
+            );
+            if (resumed?.clientSecret) {
+              return res.json({
+                ...resumed,
+                orderMode: "group",
+                orderPublicUuid: String(
+                  existingMeta.orderPublicUuid ?? orderPublicUuid,
+                ),
+                itemCount: resolved.length,
+                lineItems: resolved,
+                discountAmountCents: totals.discountAmountCents || undefined,
+                discountCode: discount?.code,
+                listPriceCents: totals.subtotalCents,
+              } satisfies GroupCheckoutApiResponse);
+            }
+          }
+
+          // Failed/canceled or unusable pending — revive this row instead of INSERT.
+          payUuid = existingUuid;
+          reusingGroupPayment = true;
+          await pool.query<ResultSetHeader>(
+            `UPDATE payments SET
+               status = 'pending',
+               failure_code = NULL,
+               failure_message = NULL,
+               stripe_payment_intent_id = NULL,
+               mercadopago_payment_id = NULL,
+               mercadopago_preference_id = NULL,
+               metadata_json = ?,
+               amount_cents = ?,
+               registration_amount_cents = ?,
+               service_fee_cents = ?,
+               provider = ?
+             WHERE public_uuid = ? AND registration_id IS NULL`,
+            [
               JSON.stringify({
                 ...checkoutMetadata,
                 is_simulation: isSimulation,
               }),
-              isSimulation ? 1 : 0,
+              totalCents,
+              totals.registrationAmountCents,
+              totals.serviceFeeCents,
+              checkoutRail === "mercadopago" ? "mercadopago" : totalCents === 0 ? "mock" : "stripe",
+              payUuid,
             ],
           );
+        }
+
+        if (totalCents === 0) {
+          if (reusingGroupPayment) {
+            await pool.query<ResultSetHeader>(
+              `UPDATE payments SET
+                 provider = 'mock', status = 'succeeded', paid_at = COALESCE(paid_at, NOW()),
+                 amount_cents = 0, registration_amount_cents = ?, service_fee_cents = ?,
+                 metadata_json = ?
+               WHERE public_uuid = ?`,
+              [
+                totals.registrationAmountCents,
+                totals.serviceFeeCents,
+                JSON.stringify({
+                  ...checkoutMetadata,
+                  is_simulation: isSimulation,
+                }),
+                payUuid,
+              ],
+            );
+          } else {
+            await pool.query<ResultSetHeader>(
+              `INSERT INTO payments (
+                public_uuid, idempotency_key, registration_id, athlete_id, organizer_id, event_id,
+                amount_cents, registration_amount_cents, service_fee_cents, currency, status, provider,
+                metadata_json, paid_at, is_simulation
+              ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,NOW(),?)`,
+              [
+                payUuid,
+                idempotencyKey,
+                null,
+                athleteId,
+                event.organizer_id,
+                event.id,
+                0,
+                totals.registrationAmountCents,
+                totals.serviceFeeCents,
+                currency,
+                "succeeded",
+                "mock",
+                JSON.stringify({
+                  ...checkoutMetadata,
+                  is_simulation: isSimulation,
+                }),
+                isSimulation ? 1 : 0,
+              ],
+            );
+          }
           if (isSimulation)
             await bumpSimulationActivity(pool, Number(event.id));
           const response: GroupCheckoutApiResponse = {
@@ -7040,33 +7383,54 @@ function registerMarketplaceRoutes(app: express.Express) {
               externalReference: payUuid,
               payerEmail: athleteEmail,
             });
-            await pool.query<ResultSetHeader>(
-              `INSERT INTO payments (
-                public_uuid, idempotency_key, registration_id, athlete_id, organizer_id, event_id,
-                amount_cents, registration_amount_cents, service_fee_cents, currency, status, provider,
-                mercadopago_preference_id, metadata_json, is_simulation
-              ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-              [
-                payUuid,
-                idempotencyKey,
-                null,
-                athleteId,
-                event.organizer_id,
-                event.id,
-                totalCents,
-                totals.registrationAmountCents,
-                totals.serviceFeeCents,
-                currency,
-                "processing",
-                "mercadopago",
-                pref.preferenceId,
-                JSON.stringify({
-                  ...checkoutMetadata,
-                  is_simulation: isSimulation,
-                }),
-                isSimulation ? 1 : 0,
-              ],
-            );
+            if (reusingGroupPayment) {
+              await pool.query<ResultSetHeader>(
+                `UPDATE payments SET
+                   mercadopago_preference_id = ?, status = 'processing', provider = 'mercadopago',
+                   amount_cents = ?, registration_amount_cents = ?, service_fee_cents = ?,
+                   metadata_json = ?
+                 WHERE public_uuid = ?`,
+                [
+                  pref.preferenceId,
+                  totalCents,
+                  totals.registrationAmountCents,
+                  totals.serviceFeeCents,
+                  JSON.stringify({
+                    ...checkoutMetadata,
+                    is_simulation: isSimulation,
+                  }),
+                  payUuid,
+                ],
+              );
+            } else {
+              await pool.query<ResultSetHeader>(
+                `INSERT INTO payments (
+                  public_uuid, idempotency_key, registration_id, athlete_id, organizer_id, event_id,
+                  amount_cents, registration_amount_cents, service_fee_cents, currency, status, provider,
+                  mercadopago_preference_id, metadata_json, is_simulation
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                [
+                  payUuid,
+                  idempotencyKey,
+                  null,
+                  athleteId,
+                  event.organizer_id,
+                  event.id,
+                  totalCents,
+                  totals.registrationAmountCents,
+                  totals.serviceFeeCents,
+                  currency,
+                  "processing",
+                  "mercadopago",
+                  pref.preferenceId,
+                  JSON.stringify({
+                    ...checkoutMetadata,
+                    is_simulation: isSimulation,
+                  }),
+                  isSimulation ? 1 : 0,
+                ],
+              );
+            }
             return res.json({
               paymentPublicUuid: payUuid,
               clientSecret: null,
@@ -7091,6 +7455,16 @@ function registerMarketplaceRoutes(app: express.Express) {
             } satisfies GroupCheckoutApiResponse);
           } catch (err) {
             console.error("[mp] group preference create failed", err);
+            if (reusingGroupPayment) {
+              await pool.query(
+                `UPDATE payments SET status = 'failed', failure_code = 'mp_pref_failed',
+                 failure_message = ? WHERE public_uuid = ?`,
+                [
+                  err instanceof Error ? err.message.slice(0, 500) : "MP preference failed",
+                  payUuid,
+                ],
+              );
+            }
             return res.status(503).json({
               error: "Could not initialize Mercado Pago checkout",
               code: "payment_setup_failed",
@@ -7143,34 +7517,99 @@ function registerMarketplaceRoutes(app: express.Express) {
           });
         }
 
-        const pi = await stripe.paymentIntents.create(piParams);
-        await pool.query<ResultSetHeader>(
-          `INSERT INTO payments (
-            public_uuid, idempotency_key, registration_id, athlete_id, organizer_id, event_id,
-            amount_cents, registration_amount_cents, service_fee_cents, currency, status, provider,
-            stripe_payment_intent_id, metadata_json, is_simulation
-          ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-          [
+        let pi: Stripe.PaymentIntent;
+        try {
+          pi = await stripe.paymentIntents.create(piParams, {
+            idempotencyKey: `pi_${payUuid}`,
+          });
+        } catch (err) {
+          const message =
+            err instanceof Error ? err.message : "Payment intent creation failed";
+          if (reusingGroupPayment) {
+            await pool.query<ResultSetHeader>(
+              `UPDATE payments SET status = 'failed', failure_code = 'pi_create_failed',
+               failure_message = ? WHERE public_uuid = ?`,
+              [message.slice(0, 500), payUuid],
+            );
+          }
+          return res.status(503).json({
+            error: "Could not initialize payment. Please try again.",
+            code: "payment_setup_failed",
+          });
+        }
+
+        try {
+          if (reusingGroupPayment) {
+            await pool.query<ResultSetHeader>(
+              `UPDATE payments SET
+                 stripe_payment_intent_id = ?, status = 'processing', provider = 'stripe',
+                 amount_cents = ?, registration_amount_cents = ?, service_fee_cents = ?,
+                 metadata_json = ?
+               WHERE public_uuid = ?`,
+              [
+                pi.id,
+                totalCents,
+                totals.registrationAmountCents,
+                totals.serviceFeeCents,
+                JSON.stringify({
+                  ...checkoutMetadata,
+                  is_simulation: isSimulation,
+                }),
+                payUuid,
+              ],
+            );
+          } else {
+            await pool.query<ResultSetHeader>(
+              `INSERT INTO payments (
+                public_uuid, idempotency_key, registration_id, athlete_id, organizer_id, event_id,
+                amount_cents, registration_amount_cents, service_fee_cents, currency, status, provider,
+                stripe_payment_intent_id, metadata_json, is_simulation
+              ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+              [
+                payUuid,
+                idempotencyKey,
+                null,
+                athleteId,
+                event.organizer_id,
+                event.id,
+                totalCents,
+                totals.registrationAmountCents,
+                totals.serviceFeeCents,
+                currency,
+                "pending",
+                "stripe",
+                pi.id,
+                JSON.stringify({
+                  ...checkoutMetadata,
+                  is_simulation: isSimulation,
+                }),
+                isSimulation ? 1 : 0,
+              ],
+            );
+          }
+        } catch (err) {
+          if (!isMysqlDuplicateEntry(err)) throw err;
+          const resumed = await buildCheckoutResponseForPayment(
             payUuid,
-            idempotencyKey,
-            null,
             athleteId,
-            event.organizer_id,
-            event.id,
-            totalCents,
-            totals.registrationAmountCents,
-            totals.serviceFeeCents,
-            currency,
-            "pending",
-            "stripe",
-            pi.id,
-            JSON.stringify({
-              ...checkoutMetadata,
-              is_simulation: isSimulation,
-            }),
-            isSimulation ? 1 : 0,
-          ],
-        );
+          );
+          if (resumed?.clientSecret) {
+            return res.json({
+              ...resumed,
+              orderMode: "group",
+              orderPublicUuid,
+              itemCount: resolved.length,
+              lineItems: resolved,
+              discountAmountCents: totals.discountAmountCents || undefined,
+              discountCode: discount?.code,
+              listPriceCents: totals.subtotalCents,
+            } satisfies GroupCheckoutApiResponse);
+          }
+          return res.status(503).json({
+            error: "Could not initialize payment. Please try again.",
+            code: "payment_setup_failed",
+          });
+        }
         if (isSimulation) await bumpSimulationActivity(pool, Number(event.id));
 
         const response: GroupCheckoutApiResponse = {
@@ -7532,6 +7971,16 @@ function registerMarketplaceRoutes(app: express.Express) {
       const registrationAmountCents = breakdown.stripeOrganizerTransferCents;
       const serviceFeeCents = breakdown.serviceFeeCents;
       const totalCents = breakdown.athleteTotalCents;
+      const eventOffersMsi = eventRowMsiEnabled(event);
+      const msiAvailableAtCheckout = resolveCheckoutMsiAvailable({
+        eventMsiEnabled: eventOffersMsi,
+        provider: checkoutRail,
+        baseAthleteTotalCents: totalCents,
+      });
+      const msiCheckoutFields = msiFieldsForCheckoutResponse({
+        msiAvailable: msiAvailableAtCheckout,
+        planMonths: null,
+      });
 
       checkoutTrace("pricing", {
         eventId: event.id,
@@ -7542,6 +7991,7 @@ function registerMarketplaceRoutes(app: express.Express) {
         serviceFeeCents,
         feePresentation,
         discountApplied: Boolean(discountCodeId),
+        msiAvailable: msiAvailableAtCheckout,
       });
 
       const checkoutMetadata: CheckoutPaymentMetadata = {
@@ -7553,6 +8003,9 @@ function registerMarketplaceRoutes(app: express.Express) {
         categoryListPriceCents,
         extrasSubtotalCents,
         selectedExtras: extrasResult.lines,
+        baseServiceFeePercent: feePercent,
+        msiEnabled: eventOffersMsi,
+        msiPlanMonths: null,
         ...(extraFieldAnswers?.length ? { extraFieldAnswers } : {}),
         ...(waitlistEntryId && Number.isFinite(waitlistEntryId)
           ? { waitlistEntryId }
@@ -7574,65 +8027,90 @@ function registerMarketplaceRoutes(app: express.Express) {
       const metadataJson = JSON.stringify(checkoutMetadata);
 
       const [existingPay] = await pool.query<RowDataPacket[]>(
-        `SELECT public_uuid FROM payments
+        `SELECT public_uuid, status, stripe_payment_intent_id, amount_cents, service_fee_cents
+         FROM payments
          WHERE idempotency_key = ? AND athlete_id = ? AND registration_id IS NULL
-           AND status IN ('pending', 'processing', 'succeeded') LIMIT 1`,
+         LIMIT 1`,
         [idempotencyKey, athleteId],
       );
       if (existingPay.length > 0) {
         const existingUuid = existingPay[0].public_uuid as string;
+        const existingStatus = String(existingPay[0].status ?? "");
         checkoutTrace("existing-payment", {
           paymentPublicUuid: existingUuid,
           totalCents,
+          status: existingStatus,
         });
 
-        const [[existingRow]] = await pool.query<RowDataPacket[]>(
-          `SELECT stripe_payment_intent_id, amount_cents, service_fee_cents
-           FROM payments WHERE public_uuid = ? LIMIT 1`,
-          [existingUuid],
-        );
-        const priorAmountCents = Number(existingRow?.amount_cents ?? 0);
+        const priorAmountCents = Number(existingPay[0].amount_cents ?? 0);
         const priorServiceFeeCents = Number(
-          existingRow?.service_fee_cents ?? 0,
+          existingPay[0].service_fee_cents ?? 0,
         );
 
-        await pool.query<ResultSetHeader>(
-          `UPDATE payments SET metadata_json = ?, amount_cents = ?,
-           registration_amount_cents = ?, service_fee_cents = ?
-           WHERE public_uuid = ?`,
-          [
-            metadataJson,
-            totalCents,
-            registrationAmountCents,
-            serviceFeeCents,
-            existingUuid,
-          ],
-        );
+        // Revive failed/canceled rows so the same browser idempotency key can retry.
+        if (existingStatus === "failed" || existingStatus === "canceled") {
+          await pool.query<ResultSetHeader>(
+            `UPDATE payments SET
+               status = 'pending',
+               failure_code = NULL,
+               failure_message = NULL,
+               stripe_payment_intent_id = NULL,
+               mercadopago_payment_id = NULL,
+               mercadopago_preference_id = NULL,
+               metadata_json = ?,
+               amount_cents = ?,
+               registration_amount_cents = ?,
+               service_fee_cents = ?,
+               provider = ?
+             WHERE public_uuid = ? AND registration_id IS NULL`,
+            [
+              metadataJson,
+              totalCents,
+              registrationAmountCents,
+              serviceFeeCents,
+              checkoutRail === "mercadopago" ? "mercadopago" : "stripe",
+              existingUuid,
+            ],
+          );
+        } else {
+          await pool.query<ResultSetHeader>(
+            `UPDATE payments SET metadata_json = ?, amount_cents = ?,
+             registration_amount_cents = ?, service_fee_cents = ?
+             WHERE public_uuid = ?`,
+            [
+              metadataJson,
+              totalCents,
+              registrationAmountCents,
+              serviceFeeCents,
+              existingUuid,
+            ],
+          );
 
-        if (
-          existingRow?.stripe_payment_intent_id &&
-          stripeClientForSimulation(isSimulation) &&
-          totalCents > 0 &&
-          (priorAmountCents !== totalCents ||
-            priorServiceFeeCents !== serviceFeeCents)
-        ) {
-          try {
-            await stripeClientForSimulation(
-              isSimulation,
-            )!.paymentIntents.update(
-              String(existingRow.stripe_payment_intent_id),
-              isSimulation
-                ? { amount: totalCents }
-                : {
-                    amount: totalCents,
-                    application_fee_amount: serviceFeeCents,
-                  },
-            );
-          } catch (err) {
-            console.error(
-              "[checkout] payment intent amount update failed:",
-              err,
-            );
+          if (
+            existingPay[0].stripe_payment_intent_id &&
+            stripeClientForSimulation(isSimulation) &&
+            totalCents > 0 &&
+            (priorAmountCents !== totalCents ||
+              priorServiceFeeCents !== serviceFeeCents)
+          ) {
+            try {
+              await stripeClientForSimulation(
+                isSimulation,
+              )!.paymentIntents.update(
+                String(existingPay[0].stripe_payment_intent_id),
+                isSimulation
+                  ? { amount: totalCents }
+                  : {
+                      amount: totalCents,
+                      application_fee_amount: serviceFeeCents,
+                    },
+              );
+            } catch (err) {
+              console.error(
+                "[checkout] payment intent amount update failed:",
+                err,
+              );
+            }
           }
         }
 
@@ -7640,8 +8118,8 @@ function registerMarketplaceRoutes(app: express.Express) {
           checkoutTrace("free-checkout-resume", {
             paymentPublicUuid: existingUuid,
           });
-          const priorPiId = existingRow?.stripe_payment_intent_id
-            ? String(existingRow.stripe_payment_intent_id)
+          const priorPiId = existingPay[0].stripe_payment_intent_id
+            ? String(existingPay[0].stripe_payment_intent_id)
             : null;
           if (priorPiId && stripeClientForSimulation(isSimulation)) {
             try {
@@ -7686,6 +8164,7 @@ function registerMarketplaceRoutes(app: express.Express) {
             feePresentation,
             listPriceCents,
             ...extrasCheckoutPayload,
+            ...msiCheckoutFields,
             ...(discountCode ? { discountCode, discountAmountCents } : {}),
           });
         }
@@ -7702,7 +8181,9 @@ function registerMarketplaceRoutes(app: express.Express) {
           !isStripeReadyForSimulation(isSimulation) ||
           !stripeClientForSimulation(isSimulation)
         ) {
-          return res.status(503).json({ error: "Payment service unavailable" });
+          if (checkoutRail !== "mercadopago") {
+            return res.status(503).json({ error: "Payment service unavailable" });
+          }
         }
 
         const resumed = await buildCheckoutResponseForPayment(
@@ -7717,8 +8198,20 @@ function registerMarketplaceRoutes(app: express.Express) {
             ...resumed,
             fieldValues,
             ...extrasCheckoutPayload,
+            ...msiCheckoutFields,
           });
         }
+
+        // Never fall through to INSERT — same idempotency_key would 500.
+        checkoutTraceError(
+          "checkout-resume-failed",
+          new Error("Could not resume existing payment"),
+          { paymentPublicUuid: existingUuid },
+        );
+        return res.status(503).json({
+          error: "Could not initialize payment. Please try again.",
+          code: "payment_setup_failed",
+        });
       }
 
       const payUuid = newPublicUuid();
@@ -7765,6 +8258,7 @@ function registerMarketplaceRoutes(app: express.Express) {
           feePresentation,
           listPriceCents,
           ...extrasCheckoutPayload,
+          ...msiCheckoutFields,
           ...(discountCode ? { discountCode, discountAmountCents } : {}),
         });
       }
@@ -7829,29 +8323,82 @@ function registerMarketplaceRoutes(app: express.Express) {
         is_simulation: isSimulation,
         payout_rail: checkoutRail,
       };
-      const [payResult] = await pool.query<ResultSetHeader>(
-        `INSERT INTO payments (
-          public_uuid, idempotency_key, registration_id, athlete_id, organizer_id, event_id,
-          amount_cents, registration_amount_cents, service_fee_cents, currency, status, provider, metadata_json, is_simulation
-        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        [
-          payUuid,
-          idempotencyKey,
-          null,
-          athleteId,
-          event.organizer_id,
-          event.id,
-          totalCents,
-          registrationAmountCents,
-          serviceFeeCents,
-          category.currency || "MXN",
-          "pending",
-          checkoutRail === "mercadopago" ? "mercadopago" : "stripe",
-          JSON.stringify(checkoutMetadataWithConnect),
-          isSimulation ? 1 : 0,
-        ],
-      );
-      const paymentId = payResult.insertId;
+      let paymentId: number;
+      try {
+        const [payResult] = await pool.query<ResultSetHeader>(
+          `INSERT INTO payments (
+            public_uuid, idempotency_key, registration_id, athlete_id, organizer_id, event_id,
+            amount_cents, registration_amount_cents, service_fee_cents, currency, status, provider, metadata_json, is_simulation
+          ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          [
+            payUuid,
+            idempotencyKey,
+            null,
+            athleteId,
+            event.organizer_id,
+            event.id,
+            totalCents,
+            registrationAmountCents,
+            serviceFeeCents,
+            category.currency || "MXN",
+            "pending",
+            checkoutRail === "mercadopago" ? "mercadopago" : "stripe",
+            JSON.stringify(checkoutMetadataWithConnect),
+            isSimulation ? 1 : 0,
+          ],
+        );
+        paymentId = payResult.insertId;
+      } catch (err) {
+        if (!isMysqlDuplicateEntry(err)) throw err;
+        checkoutTrace("payment-insert-duplicate", { idempotencyKey });
+        const [dupRows] = await pool.query<RowDataPacket[]>(
+          `SELECT public_uuid FROM payments
+           WHERE idempotency_key = ? AND athlete_id = ? AND registration_id IS NULL
+           LIMIT 1`,
+          [idempotencyKey, athleteId],
+        );
+        const dupUuid = dupRows[0]?.public_uuid
+          ? String(dupRows[0].public_uuid)
+          : "";
+        if (dupUuid) {
+          await pool.query<ResultSetHeader>(
+            `UPDATE payments SET
+               status = 'pending',
+               failure_code = NULL,
+               failure_message = NULL,
+               metadata_json = ?,
+               amount_cents = ?,
+               registration_amount_cents = ?,
+               service_fee_cents = ?,
+               provider = ?
+             WHERE public_uuid = ? AND registration_id IS NULL`,
+            [
+              JSON.stringify(checkoutMetadataWithConnect),
+              totalCents,
+              registrationAmountCents,
+              serviceFeeCents,
+              checkoutRail === "mercadopago" ? "mercadopago" : "stripe",
+              dupUuid,
+            ],
+          );
+          const resumed = await buildCheckoutResponseForPayment(
+            dupUuid,
+            athleteId,
+          );
+          if (resumed) {
+            return res.json({
+              ...resumed,
+              fieldValues,
+              ...extrasCheckoutPayload,
+              ...msiCheckoutFields,
+            });
+          }
+        }
+        return res.status(503).json({
+          error: "Could not initialize payment. Please try again.",
+          code: "payment_setup_failed",
+        });
+      }
 
       if (checkoutRail === "mercadopago") {
         try {
@@ -7887,6 +8434,7 @@ function registerMarketplaceRoutes(app: express.Express) {
             displayIvaCents: breakdown.displayIvaCents,
             organizerFiscalNetCents: breakdown.organizerFiscalNetCents,
             ...extrasCheckoutPayload,
+            ...msiCheckoutFields,
             ...(discountCode ? { discountCode, discountAmountCents } : {}),
           });
         } catch (err) {
@@ -7928,6 +8476,7 @@ function registerMarketplaceRoutes(app: express.Express) {
         },
         eventTitle: String(event.title),
         customerId: stripeCustomerId,
+        ...(msiAvailableAtCheckout ? { msiPlanMonths: null } : {}),
       });
 
       if (totalCents > 0 && connectDestinationAccountId && !isSimulation) {
@@ -7993,8 +8542,205 @@ function registerMarketplaceRoutes(app: express.Express) {
         displayIvaCents: breakdown.displayIvaCents,
         organizerFiscalNetCents: breakdown.organizerFiscalNetCents,
         ...extrasCheckoutPayload,
+        ...msiCheckoutFields,
         ...(discountCode ? { discountCode, discountAmountCents } : {}),
       });
+    }),
+  );
+
+  app.post(
+    "/api/events/:slug/register/checkout/msi-plan",
+    requireAthlete,
+    asyncHandler(async (req: AuthedRequest, res) => {
+      const slug = String(req.params.slug);
+      const athleteId = req.auth!.id;
+      const paymentPublicUuid = String(req.body?.paymentPublicUuid || "").trim();
+      const rawPlan = req.body?.planMonths;
+      let planMonths: MsiPlanMonths | null = null;
+      if (rawPlan !== null && rawPlan !== undefined && rawPlan !== "" && rawPlan !== 0) {
+        const n = Number(rawPlan);
+        if (!isMsiPlanMonths(n)) {
+          return res.status(400).json({
+            error: "planMonths must be null, 3, 6, or 9",
+            code: "invalid_msi_plan",
+          });
+        }
+        planMonths = n;
+      }
+
+      if (!paymentPublicUuid) {
+        return res.status(400).json({ error: "paymentPublicUuid required" });
+      }
+
+      const [payRows] = await pool.query<RowDataPacket[]>(
+        `SELECT p.id, p.public_uuid, p.status, p.provider, p.stripe_payment_intent_id,
+                p.amount_cents, p.registration_amount_cents, p.service_fee_cents,
+                p.currency, p.metadata_json, p.organizer_id, p.event_id, p.is_simulation,
+                e.slug AS event_slug, e.msi_enabled, e.title AS event_title,
+                e.service_fee_percent, e.fee_presentation,
+                o.service_fee_percent AS org_fee_percent,
+                o.fee_presentation AS org_fee_presentation
+         FROM payments p
+         JOIN events e ON e.id = p.event_id
+         JOIN organizers o ON o.id = p.organizer_id
+         WHERE p.public_uuid = ? AND p.athlete_id = ? AND p.registration_id IS NULL
+         LIMIT 1`,
+        [paymentPublicUuid, athleteId],
+      );
+      if (payRows.length === 0) {
+        return res.status(404).json({ error: "Payment not found" });
+      }
+      const pay = payRows[0];
+      if (String(pay.event_slug) !== slug) {
+        return res.status(404).json({ error: "Payment not found" });
+      }
+      if (!["pending", "processing"].includes(String(pay.status))) {
+        return res.status(409).json({
+          error: "Payment is no longer editable",
+          code: "payment_not_editable",
+        });
+      }
+      if (String(pay.provider) !== "stripe") {
+        return res.status(400).json({
+          error: "MSI is only available for Stripe checkout",
+          code: "msi_stripe_only",
+        });
+      }
+
+      const meta = parseCheckoutPaymentMetadata(
+        typeof pay.metadata_json === "string"
+          ? JSON.parse(pay.metadata_json as string)
+          : pay.metadata_json,
+      );
+      if (!meta) {
+        return res.status(400).json({ error: "Invalid payment metadata" });
+      }
+      if ((meta as { orderMode?: string }).orderMode === "group") {
+        return res.status(400).json({
+          error: "MSI is not available for group checkout yet",
+          code: "msi_group_unsupported",
+        });
+      }
+
+      const feePresentation: FeePresentation =
+        meta.feePresentation === "absorb_all" ||
+        meta.feePresentation === "pass_through"
+          ? meta.feePresentation
+          : resolveFeePresentation(
+              pay.fee_presentation as string | null,
+              pay.org_fee_presentation as string | null,
+            );
+      const listPriceCents = Number(
+        meta.breakdown?.listPriceCents ??
+          meta.categoryListPriceCents ??
+          pay.registration_amount_cents ??
+          0,
+      );
+      const baseServiceFeePercent = Number(
+        meta.baseServiceFeePercent ??
+          resolveServiceFeePercent(
+            pay.service_fee_percent as number | string | null,
+            pay.org_fee_percent as number | string | null,
+          ),
+      );
+
+      const baseBreakdown = computeCheckoutBreakdown({
+        listPriceCents,
+        serviceFeePercent: baseServiceFeePercent,
+        feePresentation,
+      });
+      const msiAvailable = resolveCheckoutMsiAvailable({
+        eventMsiEnabled:
+          meta.msiEnabled === true || eventRowMsiEnabled(pay),
+        provider: "stripe",
+        baseAthleteTotalCents: baseBreakdown.athleteTotalCents,
+      });
+      if (!msiAvailable) {
+        return res.status(400).json({
+          error: "MSI is not available for this checkout",
+          code: "msi_unavailable",
+        });
+      }
+
+      const nextBreakdown = computeCheckoutBreakdownForMsiPlan({
+        listPriceCents,
+        baseServiceFeePercent,
+        feePresentation,
+        planMonths,
+      });
+      const breakdownError = validateCheckoutBreakdown(nextBreakdown);
+      if (breakdownError) {
+        return res.status(400).json({ error: breakdownError });
+      }
+
+      const registrationAmountCents = nextBreakdown.stripeOrganizerTransferCents;
+      const serviceFeeCents = nextBreakdown.serviceFeeCents;
+      const totalCents = nextBreakdown.athleteTotalCents;
+      const isSimulation = Number(pay.is_simulation) === 1;
+
+      const nextMeta: CheckoutPaymentMetadata = {
+        ...meta,
+        feePresentation,
+        breakdown: breakdownToSnapshot(nextBreakdown),
+        baseServiceFeePercent,
+        msiEnabled: true,
+        msiPlanMonths: planMonths,
+      };
+
+      await pool.query<ResultSetHeader>(
+        `UPDATE payments SET
+           metadata_json = ?,
+           amount_cents = ?,
+           registration_amount_cents = ?,
+           service_fee_cents = ?
+         WHERE public_uuid = ? AND athlete_id = ? AND registration_id IS NULL`,
+        [
+          JSON.stringify(nextMeta),
+          totalCents,
+          registrationAmountCents,
+          serviceFeeCents,
+          paymentPublicUuid,
+          athleteId,
+        ],
+      );
+
+      const piId = pay.stripe_payment_intent_id
+        ? String(pay.stripe_payment_intent_id)
+        : "";
+      const stripe = stripeClientForSimulation(isSimulation);
+      if (piId && stripe) {
+        try {
+          const updateParams: Stripe.PaymentIntentUpdateParams = {
+            amount: totalCents,
+            payment_method_options: stripeInstallmentUpdateParams(planMonths),
+            metadata: {
+              msi_plan_months: planMonths == null ? "" : String(planMonths),
+            },
+          };
+          if (!isSimulation) {
+            updateParams.application_fee_amount = serviceFeeCents;
+          }
+          await stripe.paymentIntents.update(piId, updateParams);
+        } catch (err) {
+          console.error("[checkout] MSI plan PaymentIntent update failed:", err);
+          return res.status(502).json({
+            error: "Could not update installment plan. Please try again.",
+            code: "msi_plan_update_failed",
+          });
+        }
+      }
+
+      const resumed = await buildCheckoutResponseForPayment(
+        paymentPublicUuid,
+        athleteId,
+      );
+      if (!resumed) {
+        return res.status(503).json({
+          error: "Could not reload checkout after MSI plan update",
+          code: "payment_setup_failed",
+        });
+      }
+      return res.json(resumed);
     }),
   );
 

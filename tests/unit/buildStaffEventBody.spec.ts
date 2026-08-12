@@ -33,6 +33,7 @@ const baseFormValues = {
   max_registrations: "",
   max_registrations_per_order: "10",
   fee_presentation: "pass_through" as const,
+  msi_enabled: false,
   bib_mode: "folio" as const,
 };
 

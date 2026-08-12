@@ -119,6 +119,14 @@ export default function EventDetail() {
     return normalizeEventCourse({ ...raw });
   }, [eventDetail?.course]);
 
+  const hasCourseMap = Boolean(displayCourse);
+
+  useEffect(() => {
+    if (activeTab === "course" && !hasCourseMap) {
+      setActiveTab("overview");
+    }
+  }, [activeTab, hasCourseMap]);
+
   const waiverMisconfigured = isWaiverMisconfigured(eventDetail);
 
   const startRegistration = useCallback(
@@ -493,6 +501,11 @@ export default function EventDetail() {
           <span className="text-primary text-xs font-bold uppercase tracking-widest mb-2">
             {event.sport_name}
           </span>
+          {Number(event.msi_enabled) === 1 ? (
+            <p className="inline-flex items-center gap-1.5 text-xs text-accent mb-2 font-semibold">
+              {t("eventDetail.msiAvailable")}
+            </p>
+          ) : null}
           {event.requires_waiver ? (
             <p className="inline-flex items-center gap-1.5 text-xs text-white/80 mb-2">
               <ShieldCheck className="w-3.5 h-3.5 text-primary" />
@@ -651,9 +664,11 @@ export default function EventDetail() {
             <TabsTrigger value="overview">
               {t("eventDetail.tabOverview")}
             </TabsTrigger>
-            <TabsTrigger value="course">
-              {t("eventDetail.tabCourse")}
-            </TabsTrigger>
+            {hasCourseMap ? (
+              <TabsTrigger value="course">
+                {t("eventDetail.tabCourse")}
+              </TabsTrigger>
+            ) : null}
             {(canRegister || canGroupRegister) && (
               <TabsTrigger value="pricing">
                 {t("eventDetail.tabPricing")}
@@ -835,9 +850,8 @@ export default function EventDetail() {
             </div>
           </TabsContent>
 
+          {hasCourseMap && displayCourse ? (
           <TabsContent value="course" className="space-y-6">
-            {displayCourse ? (
-              <>
                 <div className="grid sm:grid-cols-3 gap-4">
                   {displayCourse.distanceKm != null && (
                     <div className="p-4 rounded-xl border border-border bg-card/60">
@@ -931,13 +945,8 @@ export default function EventDetail() {
                     );
                   })}
                 </div>
-              </>
-            ) : (
-              <p className="text-muted-foreground py-12 text-center">
-                {t("eventDetail.noCourse")}
-              </p>
-            )}
           </TabsContent>
+          ) : null}
 
           {(media?.length ?? 0) > 0 ? (
             <TabsContent value="media">
@@ -1042,7 +1051,7 @@ export default function EventDetail() {
                   return (
                     <div
                       key={cat.id}
-                      className={`p-5 rounded-xl border bg-card/60 transition-colors ${
+                      className={`flex h-full flex-col p-5 rounded-xl border bg-card/60 transition-colors ${
                         isRecommended
                           ? "border-accent/50 ring-1 ring-accent/30"
                           : !eligibility.eligible && token
@@ -1051,7 +1060,7 @@ export default function EventDetail() {
                       }`}
                     >
                       <div className="flex justify-between items-start gap-3 mb-3">
-                        <div>
+                        <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
                             <h3 className="font-bold text-foreground">{cat.name}</h3>
                             {isRecommended ? (
@@ -1061,11 +1070,6 @@ export default function EventDetail() {
                               </span>
                             ) : null}
                           </div>
-                          {cat.distance_km != null && (
-                            <p className="text-xs text-muted-foreground">
-                              {cat.distance_km} km
-                            </p>
-                          )}
                           {eligibilityParts.length > 0 ? (
                             <p className="text-xs text-muted-foreground mt-1">
                               {eligibilityParts.join(" · ")}
@@ -1073,16 +1077,17 @@ export default function EventDetail() {
                           ) : null}
                         </div>
                         {cat.difficulty && (
-                          <span className="text-[10px] uppercase px-2 py-0.5 rounded border border-border text-muted-foreground">
+                          <span className="text-[10px] uppercase px-2 py-0.5 rounded border border-border text-muted-foreground shrink-0">
                             {cat.difficulty}
                           </span>
                         )}
                       </div>
-                      {cat.description && (
+                      {cat.description?.trim() ? (
                         <p className="text-sm text-muted-foreground mb-4 line-clamp-2">
                           {cat.description}
                         </p>
-                      )}
+                      ) : null}
+                      <div className="mt-auto">
                       <div className="flex justify-between items-center text-sm border-t border-border pt-3">
                         <span className="text-muted-foreground">
                           {absorbAllPricing
@@ -1167,6 +1172,7 @@ export default function EventDetail() {
                             : t("eventDetail.selectCategory")}
                         </Button>
                       )}
+                      </div>
                     </div>
                   );
                 })}

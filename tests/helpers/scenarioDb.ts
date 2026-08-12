@@ -1083,24 +1083,25 @@ export class RegistrationScenarioDb {
       return [header(0, 1), []];
     }
 
-    // clearOrganizerStripeConnectAccount — literals, only id param
+    // markOrganizerStripeConnectRestricted — keep acct_*, only restrict status
     if (
       q.startsWith("update organizers set") &&
-      q.includes("stripe_account_id = null") &&
-      q.includes("stripe_connect_status = 'not_started'")
+      q.includes("stripe_connect_status = 'restricted'") &&
+      q.includes("stripe_account_id is not null") &&
+      !q.includes("stripe_account_id = null")
     ) {
       const organizerId = Number(params[0]);
       if (organizerId === SCENARIO.organizerId) {
-        if (this.organizer.stripe_connect_status !== "disabled") {
-          this.organizer.stripe_account_id = null;
+        if (
+          this.organizer.stripe_account_id &&
+          this.organizer.stripe_connect_status !== "disabled"
+        ) {
           this.organizer.stripe_onboarding_complete = 0;
-          this.organizer.stripe_connect_status = "not_started";
+          this.organizer.stripe_connect_status = "restricted";
           this.organizer.stripe_charges_enabled = 0;
           this.organizer.stripe_payouts_enabled = 0;
-          this.organizer.stripe_details_submitted = 0;
-          this.organizer.stripe_connect_onboarded_at = null;
-          this.organizer.stripe_connect_last_synced_at = null;
-          this.organizer.stripe_connect_onboarding_mode = null;
+          this.organizer.stripe_connect_last_synced_at =
+            new Date().toISOString();
         }
       }
       return [header(0, 1), []];
@@ -1530,10 +1531,22 @@ export class RegistrationScenarioDb {
         (p) =>
           p.idempotency_key === key &&
           p.athlete_id === athleteId &&
-          p.registration_id == null &&
-          ["pending", "processing", "succeeded"].includes(p.status),
+          p.registration_id == null,
       );
-      return [hit ? [{ public_uuid: hit.public_uuid }] : [], []];
+      if (!hit) return [[], []];
+      // Resume lookup returns status + amounts; older callers only need public_uuid.
+      return [
+        [
+          {
+            public_uuid: hit.public_uuid,
+            status: hit.status,
+            stripe_payment_intent_id: hit.stripe_payment_intent_id,
+            amount_cents: hit.amount_cents,
+            service_fee_cents: hit.service_fee_cents,
+          },
+        ],
+        [],
+      ];
     }
 
     if (q.startsWith("update payments set metadata_json")) {
@@ -1548,6 +1561,32 @@ export class RegistrationScenarioDb {
         pay.amount_cents = amountCents;
         pay.registration_amount_cents = registrationAmountCents;
         pay.service_fee_cents = serviceFeeCents;
+      }
+      return [header(0, pay ? 1 : 0), []];
+    }
+
+    // Revive failed/canceled payment for same idempotency key
+    if (
+      q.startsWith("update payments set") &&
+      q.includes("status = 'pending'") &&
+      q.includes("failure_code = null") &&
+      q.includes("where public_uuid")
+    ) {
+      const metadata = String(params[0]);
+      const amountCents = Number(params[1]);
+      const registrationAmountCents = Number(params[2]);
+      const serviceFeeCents = Number(params[3]);
+      const provider = String(params[4]);
+      const uuid = String(params[5]);
+      const pay = this.findPaymentByUuid(uuid);
+      if (pay) {
+        pay.status = "pending";
+        pay.stripe_payment_intent_id = null;
+        pay.metadata_json = metadata;
+        pay.amount_cents = amountCents;
+        pay.registration_amount_cents = registrationAmountCents;
+        pay.service_fee_cents = serviceFeeCents;
+        pay.provider = provider;
       }
       return [header(0, pay ? 1 : 0), []];
     }
@@ -1620,10 +1659,22 @@ export class RegistrationScenarioDb {
         metadataIdx = 12;
         simIdx = 13;
       }
+      const idempotencyKey = String(params[1]);
+      if (
+        idempotencyKey &&
+        this.payments.some((p) => p.idempotency_key === idempotencyKey)
+      ) {
+        const err = new Error(
+          `Duplicate entry '${idempotencyKey}' for key 'payments.uk_payments_idempotency'`,
+        ) as Error & { code?: string; errno?: number };
+        err.code = "ER_DUP_ENTRY";
+        err.errno = 1062;
+        throw err;
+      }
       const pay: PaymentRow = {
         id: this.nextPaymentId++,
         public_uuid: String(params[0]),
-        idempotency_key: String(params[1]),
+        idempotency_key: idempotencyKey,
         registration_id: params[2] as number | null,
         athlete_id: Number(params[3]),
         organizer_id: Number(params[4]),

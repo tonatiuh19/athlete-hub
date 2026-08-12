@@ -1,0 +1,22 @@
+---
+description: Mandatory deep review, gap analysis, and comprehensive testing before finishing any task
+alwaysApply: true
+---
+
+# Deep review & verification (mandatory)
+
+**NO EXCEPTIONS.** Before ending any coding turn that changes behavior, UI, API, data, or config — and when claiming work is done — run this checklist. Do not treat a change as finished until it passes.
+
+## Before you stop
+
+1. **Deep review** — Re-read the diff and related call sites. Hunt for remaining gaps, regressions, race conditions, mobile/desktop UX holes, i18n misses, auth/permission edges, and anything the happy path skips.
+2. **Breaking changes** — Explicitly check for API/contract, schema, Redux shape, route, and deploy/packaging breaks. Prefer non-breaking fixes; if a break is required, call it out clearly before shipping.
+3. **Tests** — Run the relevant automated tests (unit/smoke/integration as appropriate). Include **edge cases** (empty/null/zero, unpaid/paused payouts, missing map/course, unauthenticated, mobile layout, stale assets, failed Stripe sync, etc.). If tests are missing for the change, add them.
+4. **Missed work** — List anything still open (prod deploy, migrations, copy, sibling wizards, docs). Fix what’s in scope; surface what’s not.
+5. **Evidence** — In the final reply, briefly state what you reviewed, what you ran, and any residual risk. Do not say “done” without that verification.
+
+## Anti-patterns (forbidden)
+
+- Shipping UI/API changes with only a visual glance and no test run when a test target exists
+- Leaving known gaps (“we can fix later”) undocumented in the reply
+- Assuming “should work” for ESM imports, Vercel packaging, Connect/payout gates, or i18n without checking both locales when strings change

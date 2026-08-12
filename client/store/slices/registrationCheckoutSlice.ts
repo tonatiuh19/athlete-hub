@@ -49,6 +49,7 @@ interface RegistrationCheckoutState {
   pending3dsClientSecret: string | null;
   pendingCheckout: PendingCheckoutItem | null;
   loadingPendingCheckout: boolean;
+  loadingMsiPlan: boolean;
 }
 
 const initialState: RegistrationCheckoutState = {
@@ -81,6 +82,7 @@ const initialState: RegistrationCheckoutState = {
   pending3dsClientSecret: null,
   pendingCheckout: null,
   loadingPendingCheckout: false,
+  loadingMsiPlan: false,
 };
 
 const athleteRequest = { headers: athleteAuthHeaders };
@@ -198,6 +200,33 @@ export const createRegistrationCheckout = createAsyncThunk<
     const code = err?.response?.data?.code;
     const message = err?.response?.data?.error || "Checkout failed";
     return rejectWithValue({ code, message });
+  }
+});
+
+export const applyCheckoutMsiPlan = createAsyncThunk<
+  RegistrationCheckoutResponse,
+  {
+    slug: string;
+    paymentPublicUuid: string;
+    planMonths: 3 | 6 | 9 | null;
+  },
+  { rejectValue: string }
+>("registrationCheckout/applyMsiPlan", async (payload, { rejectWithValue }) => {
+  try {
+    const { data } = await api.post<RegistrationCheckoutResponse>(
+      `/events/${payload.slug}/register/checkout/msi-plan`,
+      {
+        paymentPublicUuid: payload.paymentPublicUuid,
+        planMonths: payload.planMonths,
+      },
+      athleteRequest,
+    );
+    return data;
+  } catch (e: unknown) {
+    const err = e as { response?: { data?: { error?: string } } };
+    return rejectWithValue(
+      err?.response?.data?.error || "Could not update installment plan",
+    );
   }
 });
 
@@ -410,6 +439,7 @@ const slice = createSlice({
       state.failureMessage = null;
       state.error = null;
       state.pending3dsClientSecret = null;
+      state.loadingMsiPlan = false;
     },
   },
   extraReducers: (b) => {
@@ -478,6 +508,22 @@ const slice = createSlice({
         typeof payload === "string"
           ? payload
           : payload?.message ?? "Checkout failed";
+    });
+
+    b.addCase(applyCheckoutMsiPlan.pending, (s) => {
+      s.loadingMsiPlan = true;
+      s.error = null;
+    });
+    b.addCase(applyCheckoutMsiPlan.fulfilled, (s, a) => {
+      s.loadingMsiPlan = false;
+      s.checkout = {
+        ...a.payload,
+        fieldValues: s.checkout?.fieldValues ?? a.payload.fieldValues,
+      };
+    });
+    b.addCase(applyCheckoutMsiPlan.rejected, (s, a) => {
+      s.loadingMsiPlan = false;
+      s.error = a.payload || "Could not update installment plan";
     });
 
     b.addCase(confirmRegistration.pending, (s) => {

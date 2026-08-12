@@ -185,7 +185,7 @@ export default function WizardAuthStep({ onAuthed }: WizardAuthStepProps) {
         <ShieldCheck className="w-5 h-5 text-primary shrink-0 mt-0.5" />
         <div>
           <p className="text-sm font-semibold text-foreground">{t("registrationWizard.auth.title")}</p>
-          <p className="text-xs text-muted-foreground mt-1">
+          <p className="text-sm sm:text-xs text-muted-foreground mt-1">
             {phase === "register"
               ? t("registrationWizard.auth.registerSubtitlePassword")
               : phase === "login"
@@ -195,10 +195,10 @@ export default function WizardAuthStep({ onAuthed }: WizardAuthStepProps) {
         </div>
       </div>
 
-      <ul className="grid gap-2">
+      <ul className="grid gap-2.5">
         {perks.map((perk) => (
-          <li key={perk} className="text-xs text-muted-foreground flex items-center gap-2">
-            <span className="w-1 h-1 rounded-full bg-cyan" />
+          <li key={perk} className="text-sm sm:text-xs text-muted-foreground flex items-center gap-2">
+            <span className="w-1.5 h-1.5 rounded-full bg-cyan shrink-0" />
             {perk}
           </li>
         ))}

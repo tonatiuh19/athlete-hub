@@ -17,6 +17,7 @@ import WizardExtrasStep from "@/components/events/registration/WizardExtrasStep"
 import WizardRegistrationFieldsForm from "@/components/events/registration/WizardRegistrationFieldsForm";
 import WizardGroupCheckoutStep from "@/components/events/registration/WizardGroupCheckoutStep";
 import WizardGroupResultStep from "@/components/events/registration/WizardGroupResultStep";
+import { REGISTRATION_WIZARD_DIALOG_CONTENT_CLASS, REGISTRATION_WIZARD_HEADER_CLASS, REGISTRATION_WIZARD_TITLE_CLASS } from "@/utils/registrationWizardDialog";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   closeGroupRegistrationWizard,
@@ -297,24 +298,26 @@ export default function GroupRegistrationWizard() {
       open={open}
       onOpenChange={(v) => !v && dispatch(closeGroupRegistrationWizard())}
     >
-      <DialogContent className="max-w-lg w-[calc(100%-1rem)] max-h-[min(92vh,720px)] overflow-y-auto p-0 gap-0 bg-background border-border">
-        <DialogHeader className="px-5 pt-5 pb-3 border-b border-border">
-          <DialogTitle className="flex items-center gap-2 text-base">
-            <Users className="w-5 h-5 text-primary" />
-            {t("groupRegistration.title")}
-          </DialogTitle>
-          {step === "participant" && (
-            <p className="text-xs text-muted-foreground">
-              {t("groupRegistration.participantProgress", {
-                current: currentParticipantIndex + 1,
-                total: participants.length,
-              })}
-              {currentParticipantLabel ? ` · ${currentParticipantLabel}` : ""}
-            </p>
-          )}
+      <DialogContent className={REGISTRATION_WIZARD_DIALOG_CONTENT_CLASS}>
+        <DialogHeader className={REGISTRATION_WIZARD_HEADER_CLASS}>
+          <div className={REGISTRATION_WIZARD_TITLE_CLASS}>
+            <DialogTitle className="flex items-center gap-2 text-lg sm:text-base">
+              <Users className="w-5 h-5 text-primary" />
+              {t("groupRegistration.title")}
+            </DialogTitle>
+            {step === "participant" && (
+              <p className="text-sm sm:text-xs text-muted-foreground">
+                {t("groupRegistration.participantProgress", {
+                  current: currentParticipantIndex + 1,
+                  total: participants.length,
+                })}
+                {currentParticipantLabel ? ` · ${currentParticipantLabel}` : ""}
+              </p>
+            )}
+          </div>
         </DialogHeader>
 
-        <div className="p-5">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5">
           {waiverMisconfigured && step !== "result" ? (
             <div className="py-6 text-center space-y-3">
               <p className="text-sm text-destructive">{t("eventDetail.waiverNotConfigured")}</p>

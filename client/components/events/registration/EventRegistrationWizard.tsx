@@ -32,6 +32,7 @@ import {
   fetchAthleteWaitlist,
 } from "@/store/slices/athletePortalSlice";
 import WizardProgress from "@/components/events/registration/WizardProgress";
+import { REGISTRATION_WIZARD_DIALOG_CONTENT_CLASS, REGISTRATION_WIZARD_HEADER_CLASS, REGISTRATION_WIZARD_TITLE_CLASS } from "@/utils/registrationWizardDialog";
 import {
   eventRequiresWaiver,
   getRegistrationWaivers,
@@ -375,15 +376,15 @@ export default function EventRegistrationWizard() {
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && handleClose()}>
-      <DialogContent className="max-w-lg w-[min(calc(100vw-2rem),32rem)] max-h-[min(92dvh,720px)] overflow-hidden overflow-x-hidden bg-background border-border p-0 gap-0 flex flex-col">
-        <DialogHeader className="sticky top-0 z-10 shrink-0 p-4 pb-3 pr-12 space-y-3 border-b border-border bg-background/95 backdrop-blur-sm supports-[backdrop-filter]:bg-background/90">
-          <div className="min-w-0 text-left">
-            <DialogTitle className="text-base font-bold text-foreground truncate">
+      <DialogContent className={REGISTRATION_WIZARD_DIALOG_CONTENT_CLASS}>
+        <DialogHeader className={REGISTRATION_WIZARD_HEADER_CLASS}>
+          <div className={REGISTRATION_WIZARD_TITLE_CLASS}>
+            <DialogTitle className="text-lg sm:text-base font-bold text-foreground truncate">
               {waitlistClaimMode
                 ? t("registrationWizard.claimTitle")
                 : t("registrationWizard.title")}
             </DialogTitle>
-            <p className="text-xs text-muted-foreground truncate">{category.name}</p>
+            <p className="text-sm sm:text-xs text-muted-foreground truncate">{category.name}</p>
           </div>
 
           {step !== "result" && !waiverMisconfigured ? (
@@ -398,7 +399,7 @@ export default function EventRegistrationWizard() {
 
         <div
           ref={wizardBodyRef}
-          className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 pt-4"
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 pt-4"
         >
           {waiverMisconfigured && step !== "result" ? (
             <div className="py-6 text-center space-y-3">

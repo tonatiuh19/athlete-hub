@@ -65,6 +65,8 @@ export interface EventListItem {
   organizer_name: string;
   organizer_slug: string;
   from_price_cents?: number | null;
+  /** When true, Stripe checkout may offer MSI 3/6/9 (subject to min total). */
+  msi_enabled?: boolean | number;
 }
 
 export interface EventsListResponse {
@@ -246,6 +248,8 @@ export interface EventDetailEvent {
   venue_lat?: number | string | null;
   venue_lng?: number | string | null;
   status: string;
+  /** When true, Stripe checkout may offer MSI 3/6/9 (subject to min total). */
+  msi_enabled?: boolean | number;
 }
 
 export type SponsorTier = "title" | "gold" | "silver" | "bronze" | "partner";
@@ -839,6 +843,11 @@ export interface RegistrationCheckoutResponse {
   mpPreferenceId?: string | null;
   mpPublicKey?: string | null;
   mpInitPoint?: string | null;
+  /** Stripe MSI available for this checkout (event on + Stripe rail + total ≥ $1,000). */
+  msiAvailable?: boolean;
+  msiAllowedPlans?: Array<3 | 6 | 9>;
+  /** null = pay in full (contado); 3/6/9 = selected MSI plan. */
+  msiPlanMonths?: 3 | 6 | 9 | null;
 }
 
 export interface RegistrationResumeResponse {
@@ -1422,6 +1431,8 @@ export interface StaffEventDetail {
   requires_waiver?: boolean | number;
   fee_presentation?: FeePresentation | null;
   organizer_fee_presentation?: FeePresentation;
+  /** Stripe MSI opt-in for this event (organizer; requires Stripe payouts ready). */
+  msi_enabled?: boolean | number;
   service_fee_percent?: number | string | null;
   organizer_service_fee_percent?: number | string | null;
   submitted_for_approval_at?: string | null;
@@ -1585,6 +1596,8 @@ export interface StaffEventUpsertRequest {
   bib_mode?: "folio" | "separate";
   /** null = inherit organizer default */
   fee_presentation?: FeePresentation | null;
+  /** Offer Mexico MSI (3/6/9) on Stripe checkout; fee uplifts only when plan selected. */
+  msi_enabled?: boolean;
   /** Auto-unlist from marketplace after the event day ends. Default true. */
   auto_deactivate_after_event?: boolean;
 }

@@ -360,24 +360,25 @@ export function isUnrecoverableStripeConnectAccountError(
   );
 }
 
-/** Wipe Connect linkage so the organizer must complete Stripe onboarding again. */
-export async function clearOrganizerStripeConnectAccount(
+/**
+ * Mark Connect as restricted without deleting the acct_* link.
+ * Never NULL out stripe_account_id on sync/retrieve failures — that permanently
+ * orphans a live Stripe account and forces organizers to re-onboard.
+ */
+export async function markOrganizerStripeConnectRestricted(
   pool: Pool,
   organizerId: number,
 ): Promise<void> {
   await pool.query<ResultSetHeader>(
     `UPDATE organizers SET
-       stripe_account_id = NULL,
        stripe_onboarding_complete = 0,
-       stripe_connect_status = 'not_started',
+       stripe_connect_status = 'restricted',
        stripe_charges_enabled = 0,
        stripe_payouts_enabled = 0,
-       stripe_details_submitted = 0,
-       stripe_connect_onboarded_at = NULL,
-       stripe_connect_last_synced_at = NULL,
-       stripe_connect_onboarding_mode = NULL
+       stripe_connect_last_synced_at = NOW()
      WHERE id = ?
        AND deleted_at IS NULL
+       AND stripe_account_id IS NOT NULL
        AND COALESCE(stripe_connect_status, 'not_started') <> 'disabled'`,
     [organizerId],
   );
@@ -385,8 +386,8 @@ export async function clearOrganizerStripeConnectAccount(
 
 /**
  * Best-effort live sync. Transient Stripe failures keep the last known DB row
- * (no 500). Unrecoverable platform/account mismatch clears Connect so staff
- * are asked to onboard again under the current Stripe keys.
+ * (no 500). Unrecoverable retrieve errors keep the acct_* link and only mark
+ * status restricted so staff can recover without re-creating Connect.
  */
 export async function syncOrganizerConnectFromStripe(
   pool: Pool,
@@ -417,9 +418,9 @@ export async function syncOrganizerConnectFromStripe(
       isUnrecoverableStripeConnectAccountError(err)
     ) {
       console.warn(
-        `[stripeConnect] clearing inaccessible Connect account for organizer ${organizerId} (${row.stripe_account_id})`,
+        `[stripeConnect] marking Connect restricted (keeping ${row.stripe_account_id}) for organizer ${organizerId}`,
       );
-      await clearOrganizerStripeConnectAccount(pool, organizerId);
+      await markOrganizerStripeConnectRestricted(pool, organizerId);
       return loadOrganizerConnectRow(pool, organizerId);
     }
     return row;
@@ -429,7 +430,6 @@ export async function syncOrganizerConnectFromStripe(
 async function retrieveConnectAccountSafe(
   stripe: Stripe,
   accountId: string,
-  opts?: { pool?: Pool; organizerId?: number },
 ): Promise<Stripe.Account | null> {
   try {
     return await stripe.accounts.retrieve(accountId);
@@ -439,13 +439,6 @@ async function retrieveConnectAccountSafe(
       `[stripeConnect] accounts.retrieve failed (${accountId}):`,
       msg,
     );
-    if (
-      opts?.pool &&
-      opts.organizerId != null &&
-      isUnrecoverableStripeConnectAccountError(err)
-    ) {
-      await clearOrganizerStripeConnectAccount(opts.pool, opts.organizerId);
-    }
     return null;
   }
 }
@@ -658,15 +651,10 @@ async function ensureStripeConnectAccount(
   mode: StripeConnectOnboardingMode,
 ): Promise<string> {
   if (row.stripe_account_id) {
-    const existing = await retrieveConnectAccountSafe(
-      stripe,
-      row.stripe_account_id,
-      { pool, organizerId: row.organizer_id },
-    );
-    if (existing) return row.stripe_account_id;
-    // Stale / wrong-platform account was cleared — create a fresh one below.
-    row = (await loadOrganizerConnectRow(pool, row.organizer_id)) ?? row;
-    if (row.stripe_account_id) return row.stripe_account_id;
+    // Prefer verifying the existing account, but never drop the link or create
+    // a second Connect account when retrieve fails (orphans the live acct_*).
+    await retrieveConnectAccountSafe(stripe, row.stripe_account_id);
+    return row.stripe_account_id;
   }
 
   const { accountId, model } = await createRecipientConnectAccount(stripe, row);
@@ -1156,7 +1144,6 @@ export function registerStripeConnectRoutes(
       const account = await retrieveConnectAccountSafe(
         stripe,
         row.stripe_account_id,
-        { pool, organizerId },
       );
       if (account) {
         requirements = {
@@ -1167,9 +1154,6 @@ export function registerStripeConnectRoutes(
         connectDashboard = resolveConnectDashboardKind(account);
         connectModel = resolveConnectModelFromAccount(account);
         embeddedPreferred = isEmbeddedPreferredForAccount(account);
-      } else {
-        // Account may have been cleared as inaccessible — reload for payload.
-        row = (await loadOrganizerConnectRow(pool, organizerId)) ?? row;
       }
     }
 

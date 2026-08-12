@@ -8,13 +8,24 @@ type CategoryLike = {
   difficulty?: string | null;
 };
 
+/** Treat null/undefined/0 as “not provided” so empty organizer distance stays hidden. */
+export function hasCategoryDistanceKm(
+  distanceKm: number | null | undefined,
+): distanceKm is number {
+  return (
+    typeof distanceKm === "number" &&
+    Number.isFinite(distanceKm) &&
+    distanceKm > 0
+  );
+}
+
 export function formatCategoryEligibility(
   category: CategoryLike,
   t: TFunction,
 ): string[] {
   const parts: string[] = [];
 
-  if (category.distance_km != null) {
+  if (hasCategoryDistanceKm(category.distance_km)) {
     parts.push(`${category.distance_km} km`);
   }
 
@@ -33,9 +44,13 @@ export function formatCategoryEligibility(
         }),
       );
     } else if (category.min_age != null) {
-      parts.push(t("staffPortal.eventEdit.categoryAgeMin", { min: category.min_age }));
+      parts.push(
+        t("staffPortal.eventEdit.categoryAgeMin", { min: category.min_age }),
+      );
     } else if (category.max_age != null) {
-      parts.push(t("staffPortal.eventEdit.categoryAgeMax", { max: category.max_age }));
+      parts.push(
+        t("staffPortal.eventEdit.categoryAgeMax", { max: category.max_age }),
+      );
     }
   }
 

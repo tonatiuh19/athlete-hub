@@ -856,6 +856,10 @@ export default function StaffEventEdit() {
     ? adminOrganizerConnect?.payoutReady
     : payoutStatus?.payoutReady;
 
+  const eventOrganizerStripeReady = isAdmin
+    ? Boolean(adminOrganizerConnect?.stripeReady)
+    : Boolean(payoutStatus?.stripeReady);
+
   const loadingPayoutGate = hasPaidCategories
     ? isAdmin
       ? loadingAdminOrganizerConnect && !adminOrganizerConnect
@@ -1680,6 +1684,25 @@ export default function StaffEventEdit() {
                         </p>
                       ) : null}
                     </div>
+
+                    {eventOrganizerStripeReady ? (
+                      <label className="sm:col-span-2 flex items-start gap-3 rounded-lg border border-border/60 p-3 cursor-pointer">
+                        <Checkbox
+                          checked={formik.values.msi_enabled}
+                          onCheckedChange={(v) =>
+                            formik.setFieldValue("msi_enabled", v === true)
+                          }
+                        />
+                        <span className="text-sm leading-snug">
+                          <span className="font-medium block">
+                            {t("staffPortal.eventEdit.fieldMsiEnabled")}
+                          </span>
+                          <span className="text-muted-foreground text-xs">
+                            {t("staffPortal.eventEdit.fieldMsiEnabledHint")}
+                          </span>
+                        </span>
+                      </label>
+                    ) : null}
 
                     <label className="sm:col-span-2 flex items-start gap-3 rounded-lg border border-border/60 p-3 cursor-pointer">
                       <Checkbox

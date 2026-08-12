@@ -20,6 +20,7 @@ import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   confirmRegistration,
   createRegistrationCheckout,
+  applyCheckoutMsiPlan,
   joinEventWaitlist,
   resetCheckoutSession,
   setCheckoutError,
@@ -40,6 +41,9 @@ import { resolveAppliedDiscountCode } from "@/utils/registrationCheckoutDiscount
 import { registrationCheckoutIsReady } from "@/utils/registrationCheckoutPayment";
 import { buildRegistrationFieldsYupSchema } from "@/utils/registrationFieldsFormik";
 import LegalConsentNotice from "@/components/legal/LegalConsentNotice";
+import CheckoutMsiPlanSelector from "@/components/events/registration/CheckoutMsiPlanSelector";
+import { computeCheckoutBreakdownForMsiPlan } from "@shared/msi";
+import type { MsiPlanMonths } from "@shared/msi";
 import {
   prerequisiteGapFromCheckoutError,
   type RegistrationPrerequisiteGap,
@@ -254,6 +258,7 @@ export default function WizardCheckoutStep({
     selectedExtras,
     extraFieldAnswers,
     simulationToken,
+    loadingMsiPlan,
   } = useAppSelector((s) => s.registrationCheckout);
   const athleteEmail = useAppSelector((s) => s.athleteAuth.user?.email);
 
@@ -324,6 +329,50 @@ export default function WizardCheckoutStep({
     combinedCheckoutPreview.serviceFeeCents ??
     category.service_fee_cents ??
     Math.round(category.price_cents * (serviceFeePercent / 100));
+
+  const msiMonthlyPreview = useMemo(() => {
+    if (!checkout?.msiAvailable) return undefined;
+    const list = Number(checkout.listPriceCents ?? combinedCheckoutPreview.listPriceCents);
+    const out: Partial<Record<MsiPlanMonths, number>> = {};
+    for (const plan of checkout.msiAllowedPlans ?? [3, 6, 9]) {
+      const bd = computeCheckoutBreakdownForMsiPlan({
+        listPriceCents: list,
+        baseServiceFeePercent: serviceFeePercent,
+        feePresentation,
+        planMonths: plan,
+      });
+      out[plan] = Math.ceil(bd.athleteTotalCents / plan);
+    }
+    return out;
+  }, [
+    checkout?.msiAvailable,
+    checkout?.msiAllowedPlans,
+    checkout?.listPriceCents,
+    combinedCheckoutPreview.listPriceCents,
+    serviceFeePercent,
+    feePresentation,
+  ]);
+
+  const handleMsiPlanSelect = useCallback(
+    async (plan: MsiPlanMonths | null) => {
+      if (!checkout?.paymentPublicUuid || !checkout.msiAvailable) return;
+      if ((checkout.msiPlanMonths ?? null) === plan) return;
+      await dispatch(
+        applyCheckoutMsiPlan({
+          slug,
+          paymentPublicUuid: checkout.paymentPublicUuid,
+          planMonths: plan,
+        }),
+      );
+    },
+    [
+      checkout?.paymentPublicUuid,
+      checkout?.msiAvailable,
+      checkout?.msiPlanMonths,
+      dispatch,
+      slug,
+    ],
+  );
 
   const handleCheckout = useCallback(
     async (values: Record<string, string | boolean>) => {
@@ -571,7 +620,7 @@ export default function WizardCheckoutStep({
     (f) => f.field_type === "file" && f.is_required,
   );
 
-  const paymentLocked = loadingCheckout || loadingConfirm;
+  const paymentLocked = loadingCheckout || loadingConfirm || loadingMsiPlan;
 
   const preparingPayment =
     uiPhase === "payment" &&
@@ -871,6 +920,17 @@ export default function WizardCheckoutStep({
               preview={discountPreview}
             />
 
+            {checkout?.msiAvailable && showStripe ? (
+              <CheckoutMsiPlanSelector
+                allowedPlans={checkout.msiAllowedPlans}
+                selectedPlan={checkout.msiPlanMonths ?? null}
+                monthlyPreviewCents={msiMonthlyPreview}
+                loading={loadingMsiPlan}
+                disabled={paymentLocked || loadingConfirm}
+                onSelect={(plan) => void handleMsiPlanSelect(plan)}
+              />
+            ) : null}
+
             {renderCheckoutError()}
             {renderWaitlistOffer()}
 
@@ -961,10 +1021,11 @@ export default function WizardCheckoutStep({
 
             {showStripe && checkout && paymentConfig ? (
               <StripeCheckout
+                key={`${checkout.clientSecret}-${checkout.amountCents}-${checkout.msiPlanMonths ?? "contado"}`}
                 clientSecret={checkout.clientSecret!}
                 publishableKey={paymentConfig.publishableKey}
                 amountLabel={amountLabel}
-                loading={loadingConfirm}
+                loading={loadingConfirm || loadingMsiPlan}
                 actionClientSecret={pending3dsClientSecret}
                 onStripeSuccess={handleStripeSuccess}
                 onStripeError={handleStripeError}

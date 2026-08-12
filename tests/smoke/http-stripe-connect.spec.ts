@@ -228,6 +228,76 @@ describe("HTTP smoke: Stripe Connect checkout gating", () => {
     const failed = db.payments.find((p) => p.idempotency_key === "idem-pi-fail");
     expect(failed?.status).toBe("failed");
   });
+
+  it("retries checkout after PI failure with same idempotency key", async () => {
+    const stripe = createMockStripeClient();
+    vi.mocked(stripe.paymentIntents.create).mockRejectedValueOnce(
+      new Error("Stripe API unavailable"),
+    );
+    const { app, authHeader, db } = await mountRegistrationScenario(
+      seeds.paidConnectReady(),
+      { stripe },
+    );
+
+    const first = await request(app)
+      .post(`/api/events/${SCENARIO.slug}/register/checkout`)
+      .set("Authorization", authHeader)
+      .send({
+        categoryId: SCENARIO.categoryId,
+        fieldValues: {},
+        idempotencyKey: "idem-pi-retry",
+      });
+    expect(first.status).toBe(503);
+
+    const second = await request(app)
+      .post(`/api/events/${SCENARIO.slug}/register/checkout`)
+      .set("Authorization", authHeader)
+      .send({
+        categoryId: SCENARIO.categoryId,
+        fieldValues: {},
+        idempotencyKey: "idem-pi-retry",
+      });
+
+    expect(second.status).toBe(200);
+    expect(second.body.clientSecret).toBeTruthy();
+    expect(db.payments.filter((p) => p.idempotency_key === "idem-pi-retry")).toHaveLength(
+      1,
+    );
+    expect(
+      db.payments.find((p) => p.idempotency_key === "idem-pi-retry")?.status,
+    ).toBe("processing");
+  });
+
+  it("recreates Stripe customer when stored customer id is missing", async () => {
+    const stripe = createMockStripeClient();
+    const missing = Object.assign(new Error("No such customer: 'cus_stale'"), {
+      code: "resource_missing",
+    });
+    vi.mocked(stripe.customers.retrieve).mockRejectedValueOnce(missing);
+    vi.mocked(stripe.customers.create).mockResolvedValueOnce({
+      id: "cus_recreated",
+    } as unknown as Stripe.Response<Stripe.Customer>);
+
+    const { app, authHeader, db } = await mountRegistrationScenario(
+      seeds.paidConnectReady(),
+      { stripe },
+    );
+    db.athleteStripeCustomerId = "cus_stale";
+
+    const res = await request(app)
+      .post(`/api/events/${SCENARIO.slug}/register/checkout`)
+      .set("Authorization", authHeader)
+      .send({
+        categoryId: SCENARIO.categoryId,
+        fieldValues: {},
+        idempotencyKey: "idem-stale-customer",
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body.clientSecret).toBeTruthy();
+    expect(stripe.customers.create).toHaveBeenCalled();
+    expect(db.athleteStripeCustomerId).toBe("cus_recreated");
+  });
 });
 
 describe("HTTP smoke: Stripe webhook payment_intent", () => {

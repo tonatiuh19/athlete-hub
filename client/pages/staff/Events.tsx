@@ -190,8 +190,10 @@ export default function StaffEvents() {
         label: t("staffPortal.events.colTitle"),
         sortable: true,
         sticky: true,
+        wrap: true,
+        className: "min-w-[14rem] max-w-[22rem]",
         render: (ev) => (
-          <div className="min-w-0 max-w-[220px] sm:max-w-xs">
+          <div className="min-w-0 w-full">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="font-semibold truncate">{ev.title}</span>
               <StaffStatusBadge status={ev.status} />

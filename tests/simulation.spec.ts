@@ -59,7 +59,11 @@ describe("simulation SQL exclusion fragments", () => {
     const { join } = await import("node:path");
     const api = readFileSync(join(process.cwd(), "api/index.ts"), "utf8");
     const fnStart = api.indexOf("async function buildCheckoutResponseForPayment");
-    const fnBody = api.slice(fnStart, fnStart + 3500);
+    expect(fnStart).toBeGreaterThanOrEqual(0);
+    // Slice through the whole function (MSI preamble grew past the old 3500 char window).
+    const after = api.slice(fnStart + 1);
+    const nextFn = after.search(/\n(?:async )?function /);
+    const fnBody = nextFn >= 0 ? api.slice(fnStart, fnStart + 1 + nextFn) : api.slice(fnStart, fnStart + 8000);
     expect(fnBody).toContain("is_simulation");
     expect(fnBody).toContain("stripeClientForSimulation");
     expect(fnBody).not.toMatch(/getStripeClient\(\)!\.paymentIntents\.create/);

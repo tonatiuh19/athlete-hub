@@ -402,7 +402,7 @@ async function fetchStaffEventDetail(
             e.check_in_opens_at, e.check_in_closes_at,
             e.timezone, e.location_name, e.location_city, e.location_state, e.location_country,
             e.location_lat, e.location_lng,
-            e.hero_image_url, e.requires_waiver, e.fee_presentation, e.service_fee_percent,
+            e.hero_image_url, e.requires_waiver, e.fee_presentation, e.msi_enabled, e.service_fee_percent,
             e.submitted_for_approval_at, e.approval_rejection_reason,
             ${EVENT_REGISTRATION_COUNT_SQL} AS registration_count, e.max_registrations,
             e.max_registrations_per_order, e.bib_mode, e.auto_deactivate_after_event, e.is_simulation,
@@ -3085,6 +3085,7 @@ type ParsedEventBody = {
   max_registrations_per_order: number;
   requires_waiver: boolean;
   fee_presentation: string | null;
+  msi_enabled: boolean;
   bib_mode: "folio" | "separate";
   auto_deactivate_after_event: boolean;
 };
@@ -3275,6 +3276,8 @@ function parseEventBody(
       ? true
       : Boolean(body.auto_deactivate_after_event);
 
+  const msi_enabled = Boolean(body.msi_enabled);
+
   return {
     data: {
       title,
@@ -3323,6 +3326,7 @@ function parseEventBody(
           ? false
           : true,
       fee_presentation: fee_presentation ?? null,
+      msi_enabled,
       bib_mode,
       auto_deactivate_after_event,
     },
@@ -4104,7 +4108,7 @@ export function registerStaffPortalRoutes(
            featured = ?, start_date = ?, end_date = ?,
            registration_opens_at = ?, registration_closes_at = ?,
            check_in_opens_at = ?, check_in_closes_at = ?,
-           requires_waiver = ?, fee_presentation = ?, auto_deactivate_after_event = ?,
+           requires_waiver = ?, fee_presentation = ?, msi_enabled = ?, auto_deactivate_after_event = ?,
            ${clearSubmittedAt ? "submitted_for_approval_at = NULL," : ""}
            ${eventBodySqlTail()}
          WHERE id = ? AND organizer_id = ?`,
@@ -4125,6 +4129,7 @@ export function registerStaffPortalRoutes(
           data.check_in_closes_at,
           data.requires_waiver ? 1 : 0,
           data.fee_presentation,
+          data.msi_enabled ? 1 : 0,
           data.auto_deactivate_after_event ? 1 : 0,
           ...eventBodySqlValues(data),
           eventId,
@@ -5207,7 +5212,7 @@ export function registerStaffPortalRoutes(
            featured = ?, start_date = ?, end_date = ?,
            registration_opens_at = ?, registration_closes_at = ?,
            check_in_opens_at = ?, check_in_closes_at = ?,
-           requires_waiver = ?, fee_presentation = ?, auto_deactivate_after_event = ?,
+           requires_waiver = ?, fee_presentation = ?, msi_enabled = ?, auto_deactivate_after_event = ?,
            ${eventBodySqlTail()}
          WHERE id = ?`,
         [
@@ -5227,6 +5232,7 @@ export function registerStaffPortalRoutes(
           data.check_in_closes_at,
           data.requires_waiver ? 1 : 0,
           data.fee_presentation,
+          data.msi_enabled ? 1 : 0,
           data.auto_deactivate_after_event ? 1 : 0,
           ...eventBodySqlValues(data),
           eventId,

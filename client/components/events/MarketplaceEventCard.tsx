@@ -70,20 +70,38 @@ export default function MarketplaceEventCard({
     </span>
   ) : null;
 
+  const msiBadge =
+    Number(event.msi_enabled) === 1 ? (
+      <span
+        className={cn(
+          "inline-flex shrink-0 items-center rounded-md bg-accent/15 text-accent border border-accent/30 font-semibold",
+          compact ? "px-1.5 py-0.5 text-[8px]" : "px-2 py-0.5 text-[9px]",
+        )}
+      >
+        {t("eventsBrowse.msiAvailable")}
+      </span>
+    ) : null;
+
   const badges = compact ? (
     <div className="absolute top-1.5 left-1.5 z-10 flex max-w-[calc(100%-0.75rem)] flex-col items-start gap-1">
       {featuredBadge}
+      {msiBadge}
       {sportBadge}
     </div>
   ) : (
     <>
       {featuredBadge ? (
-        <span className="absolute top-2 left-2 z-10">{featuredBadge}</span>
+        <span className="absolute top-2 left-2 z-10 flex flex-col items-start gap-1">
+          {featuredBadge}
+          {msiBadge}
+        </span>
+      ) : msiBadge ? (
+        <span className="absolute top-2 left-2 z-10">{msiBadge}</span>
       ) : null}
       <span
         className={cn(
           "absolute z-10 max-w-[calc(100%-1rem)]",
-          featuredBadge
+          featuredBadge || msiBadge
             ? "top-10 left-2 md:top-2 md:right-2 md:left-auto md:max-w-[50%]"
             : "top-2 left-2 md:left-auto md:right-2 md:max-w-[50%]",
         )}
