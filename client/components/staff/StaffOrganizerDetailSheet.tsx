@@ -274,6 +274,13 @@ export default function StaffOrganizerDetailSheet({
                   })}
                 </p>
                 <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                  <div className="sm:col-span-2">
+                    <dt className="text-muted-foreground">{t("organizerSignup.adminIntake.eventName")}</dt>
+                    <dd className="font-medium">
+                      {organizer.onboarding_intake.event_name?.trim() ||
+                        t("organizerSignup.adminIntake.none")}
+                    </dd>
+                  </div>
                   <div>
                     <dt className="text-muted-foreground">{t("organizerSignup.adminIntake.sport")}</dt>
                     <dd className="font-medium">

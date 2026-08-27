@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import MetaHelmet from "@/components/MetaHelmet";
 import PortalErrorAlert from "@/components/athlete/PortalErrorAlert";
 import StaffAnalyticsCharts from "@/components/staff/StaffAnalyticsCharts";
+import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   fetchAdminAnalyticsTimeSeries,
@@ -112,17 +113,15 @@ export default function StaffAnalytics() {
         title={t("staffPortal.analytics.title")}
         description={t("staffPortal.analytics.subtitle")}
       />
-      <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-          <BarChart3 className="w-7 h-7 text-primary" />
-          {t("staffPortal.analytics.title")}
-        </h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          {isAdmin
+      <StaffPageHeader
+        icon={BarChart3}
+        title={t("staffPortal.analytics.title")}
+        subtitle={
+          isAdmin
             ? t("staffPortal.analytics.subtitle")
-            : t("staffPortal.analytics.subtitleOrganizer")}
-        </p>
-      </div>
+            : t("staffPortal.analytics.subtitleOrganizer")
+        }
+      />
 
       <PortalErrorAlert error={analyticsError} onRetry={reload} />
 

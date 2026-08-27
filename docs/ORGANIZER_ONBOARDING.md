@@ -174,7 +174,7 @@ Soft questions to personalize welcome email and admin queue — **not** creating
 | Rough date | Optional (month picker or “Not sure yet”) |
 | Expected size | Optional chips: `<100`, `100–500`, `500+` |
 
-**Skip button:** “Lo decido después / I’ll decide later”.
+**CTA:** “Crear cuenta / Create account” — intake fields are optional; blank is fine.
 
 #### Step 5 — Verify email (OTP)
 
@@ -264,7 +264,7 @@ POST /api/public/organizers/register
    - `INSERT organizers` → **`status = 'active'`** (immediate portal access).
    - `INSERT organizer_members` → **`role = 'owner'`, `status = 'active'`**.
    - Optional: `INSERT organizer_applications` or JSON in `organizer_settings` for intake metadata + `self_service_registered_at`.
-4. `sendStaffWelcomeEmail` to owner.
+4. `sendStaffWelcomeEmail` to owner (rich organizer template; language from signup `locale` / Accept-Language).
 5. Optional: notify admins (email or dashboard badge) — “New self-service organizer: {name}”.
 6. Return `{ organizer: { id, name, slug }, next: "verify_otp" }`.
 

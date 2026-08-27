@@ -14,6 +14,7 @@ import {
 } from "@/store/slices/staffPortalSlice";
 import { Calendar, ChevronRight, DollarSign, Users, Trophy, QrCode } from "lucide-react";
 import { getNumberLocale } from "@/utils/dateLocale";
+import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import {
   StaffEventCardsSkeleton,
   StaffStatsCardsSkeleton,
@@ -60,18 +61,19 @@ export default function StaffDashboard() {
             : t("staffPortal.dashboard.welcomeOrganizer", { name })
         }
       />
-      <div>
-        <h1 className="text-3xl font-bold">
-          {isAdmin
+      <StaffPageHeader
+        titleSize="large"
+        title={
+          isAdmin
             ? t("staffPortal.dashboard.titleAdmin")
-            : t("staffPortal.dashboard.titleOrganizer")}
-        </h1>
-        <p className="text-muted-foreground mt-1">
-          {isAdmin
+            : t("staffPortal.dashboard.titleOrganizer")
+        }
+        subtitle={
+          isAdmin
             ? t("staffPortal.dashboard.welcomeAdmin", { name })
-            : t("staffPortal.dashboard.welcomeOrganizer", { name })}
-        </p>
-      </div>
+            : t("staffPortal.dashboard.welcomeOrganizer", { name })
+        }
+      />
 
       <PortalErrorAlert error={dashboardError || eventsError || analyticsError} onRetry={reload} />
 

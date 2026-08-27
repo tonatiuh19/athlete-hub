@@ -8,18 +8,22 @@ import { createRoot } from "react-dom/client";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useParams } from "react-router-dom";
 import { Provider } from "react-redux";
 import { store } from "@/store";
 import { isClerkEnabled } from "@/lib/api";
+import { isStaffSimulationsEnabled } from "@/utils/staffFeatureFlags";
+import { eventSetupEditPath, isEventSetupSectionId } from "@/utils/eventSetupSections";
 import ClerkRouterProvider from "@/components/auth/ClerkRouterProvider";
 import I18nSync from "@/components/I18nSync";
 import ScrollToTop from "@/components/ScrollToTop";
 import AppMobileTabBar from "@/components/layouts/AppMobileTabBar";
 import RegistrationPaymentReturnHandler from "@/components/events/registration/RegistrationPaymentReturnHandler";
+import EventSubdomainHostRedirect from "@/components/events/EventSubdomainHostRedirect";
 import StaffLayout from "@/components/layouts/StaffLayout";
 import ThemeProvider from "@/components/ThemeProvider";
 import AthleteLayout from "@/components/layouts/AthleteLayout";
+import EventConsoleSectionGuard from "@/components/staff/event-console/EventConsoleSectionGuard";
 
 const Index = lazy(() => import("./pages/Index"));
 const NotFound = lazy(() => import("./pages/NotFound"));
@@ -52,8 +56,27 @@ const AdminCreateEvent = lazy(() => import("./pages/staff/AdminCreateEvent"));
 const StaffBlogPosts = lazy(() => import("./pages/staff/BlogPosts"));
 const StaffBlogEditor = lazy(() => import("./pages/staff/BlogEditor"));
 const StaffEventEdit = lazy(() => import("./pages/staff/EventEdit"));
+const StaffEventCreateWizard = lazy(
+  () => import("./pages/staff/EventCreateWizard"),
+);
 const StaffEventHub = lazy(() => import("./pages/staff/EventHub"));
 const StaffEventResults = lazy(() => import("./pages/staff/EventResults"));
+const EventConsoleLayout = lazy(
+  () => import("./components/staff/event-console/EventConsoleLayout"),
+);
+const EventConsoleDefaultRedirect = lazy(
+  () =>
+    import("./components/staff/event-console/EventConsoleDefaultRedirect"),
+);
+const EventConsoleCobros = lazy(
+  () => import("./components/staff/event-console/EventConsoleCobros"),
+);
+const EventConsoleInsights = lazy(
+  () => import("./components/staff/event-console/EventConsoleInsights"),
+);
+const EventConsoleAdvanced = lazy(
+  () => import("./components/staff/event-console/EventConsoleAdvanced"),
+);
 const StaffTeam = lazy(() => import("./pages/staff/Team"));
 const StaffAnalytics = lazy(() => import("./pages/staff/Analytics"));
 const StaffRegistrations = lazy(() => import("./pages/staff/Registrations"));
@@ -87,6 +110,27 @@ const PublicSiteLayout = lazy(
 );
 
 const queryClient = new QueryClient();
+
+function StaffEventSetupRedirect() {
+  const { eventId } = useParams<{ eventId: string }>();
+  return <Navigate to={`/staff/events/${eventId}/edit`} replace />;
+}
+
+function StaffEventSetupSectionRedirect() {
+  const { eventId, section } = useParams<{ eventId: string; section: string }>();
+  const id = Number(eventId);
+  if (!Number.isFinite(id) || !section || !isEventSetupSectionId(section)) {
+    return <Navigate to={`/staff/events/${eventId}/edit`} replace />;
+  }
+  return <Navigate to={eventSetupEditPath(id, section)} replace />;
+}
+
+function StaffSimulationsRedirect() {
+  if (!isStaffSimulationsEnabled()) {
+    return <Navigate to="/staff/events" replace />;
+  }
+  return <Navigate to="/staff/events?simulation=1" replace />;
+}
 
 function RouteFallback() {
   return (
@@ -150,19 +194,81 @@ function AppRoutes() {
             <Route path="events" element={<StaffEvents />} />
             <Route
               path="simulations"
-              element={<Navigate to="/staff/events?simulation=1" replace />}
+              element={<StaffSimulationsRedirect />}
             />
             <Route path="blog" element={<StaffBlogPosts />} />
             <Route path="blog/new" element={<StaffBlogEditor />} />
             <Route path="blog/:postId/edit" element={<StaffBlogEditor />} />
             <Route path="events/create" element={<AdminCreateEvent />} />
-            <Route path="events/new" element={<StaffEventEdit />} />
-            <Route path="events/:eventId" element={<StaffEventHub />} />
-            <Route path="events/:eventId/edit" element={<StaffEventEdit />} />
+            <Route path="events/new" element={<StaffEventCreateWizard />} />
+            <Route path="events/:eventId/onboarding" element={<StaffEventCreateWizard />} />
             <Route
-              path="events/:eventId/results"
-              element={<StaffEventResults />}
+              path="events/:eventId/setup"
+              element={<StaffEventSetupRedirect />}
             />
+            <Route
+              path="events/:eventId/setup/:section"
+              element={<StaffEventSetupSectionRedirect />}
+            />
+            <Route path="events/:eventId" element={<EventConsoleLayout />}>
+              <Route index element={<EventConsoleDefaultRedirect />} />
+              <Route
+                path="overview"
+                element={
+                  <EventConsoleSectionGuard section="overview">
+                    <StaffEventHub />
+                  </EventConsoleSectionGuard>
+                }
+              />
+              <Route
+                path="ops"
+                element={
+                  <EventConsoleSectionGuard section="ops">
+                    <StaffEventHub />
+                  </EventConsoleSectionGuard>
+                }
+              />
+              <Route
+                path="edit"
+                element={
+                  <EventConsoleSectionGuard section="edit">
+                    <StaffEventEdit />
+                  </EventConsoleSectionGuard>
+                }
+              />
+              <Route
+                path="results"
+                element={
+                  <EventConsoleSectionGuard section="results">
+                    <StaffEventResults />
+                  </EventConsoleSectionGuard>
+                }
+              />
+              <Route
+                path="cobros"
+                element={
+                  <EventConsoleSectionGuard section="cobros">
+                    <EventConsoleCobros />
+                  </EventConsoleSectionGuard>
+                }
+              />
+              <Route
+                path="insights"
+                element={
+                  <EventConsoleSectionGuard section="insights">
+                    <EventConsoleInsights />
+                  </EventConsoleSectionGuard>
+                }
+              />
+              <Route
+                path="advanced"
+                element={
+                  <EventConsoleSectionGuard section="advanced">
+                    <EventConsoleAdvanced />
+                  </EventConsoleSectionGuard>
+                }
+              />
+            </Route>
             <Route path="team" element={<StaffTeam />} />
             <Route path="registrations" element={<StaffRegistrations />} />
             <Route path="analytics" element={<StaffAnalytics />} />
@@ -192,6 +298,7 @@ function AppRoutes() {
         <ScrollToTop />
         <ClerkRouterProvider>
           <RegistrationPaymentReturnHandler />
+          <EventSubdomainHostRedirect />
           {routes}
         </ClerkRouterProvider>
       </BrowserRouter>
@@ -202,6 +309,7 @@ function AppRoutes() {
     <BrowserRouter>
       <ScrollToTop />
       <RegistrationPaymentReturnHandler />
+      <EventSubdomainHostRedirect />
       {routes}
     </BrowserRouter>
   );

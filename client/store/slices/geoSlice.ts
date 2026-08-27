@@ -1,12 +1,14 @@
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 import api from "@/lib/api";
-import type { GeoCity, GeoState } from "@shared/api";
+import type { GeoCity, GeoResolvedPlace, GeoState } from "@shared/api";
 
 interface GeoStateSlice {
   states: GeoState[];
   citiesByStateId: Record<number, GeoCity[]>;
+  placeByKey: Record<string, GeoResolvedPlace | null>;
   loadingStates: boolean;
   loadingCities: boolean;
+  loadingPlaceKeys: Record<string, boolean>;
   statesError: string | null;
   citiesError: string | null;
 }
@@ -14,11 +16,33 @@ interface GeoStateSlice {
 const initialState: GeoStateSlice = {
   states: [],
   citiesByStateId: {},
+  placeByKey: {},
   loadingStates: false,
   loadingCities: false,
+  loadingPlaceKeys: {},
   statesError: null,
   citiesError: null,
 };
+
+export function buildPlaceResolveKey(input: {
+  city?: string | null;
+  state?: string | null;
+  country?: string | null;
+  name?: string | null;
+  lat?: number | string | null;
+  lng?: number | string | null;
+}): string {
+  return [
+    input.country ?? "MX",
+    input.city ?? "",
+    input.state ?? "",
+    input.name ?? "",
+    input.lat ?? "",
+    input.lng ?? "",
+  ]
+    .map((v) => String(v).trim().toLowerCase())
+    .join("|");
+}
 
 export const fetchGeoStates = createAsyncThunk<GeoState[], string | undefined>(
   "geo/states",
@@ -52,6 +76,34 @@ export const fetchGeoCities = createAsyncThunk(
       stateId: stateId ?? 0,
       cities: data.cities as GeoCity[],
     };
+  },
+);
+
+export const resolvePlaceCoordinates = createAsyncThunk(
+  "geo/resolvePlace",
+  async (input: {
+    city?: string | null;
+    state?: string | null;
+    country?: string | null;
+    name?: string | null;
+    lat?: number | string | null;
+    lng?: number | string | null;
+  }) => {
+    const key = buildPlaceResolveKey(input);
+    const { data } = await api.get<{ place: GeoResolvedPlace | null }>(
+      "/geo/resolve-place",
+      {
+        params: {
+          country: input.country ?? "MX",
+          city: input.city?.trim() || undefined,
+          state: input.state?.trim() || undefined,
+          name: input.name?.trim() || undefined,
+          lat: input.lat ?? undefined,
+          lng: input.lng ?? undefined,
+        },
+      },
+    );
+    return { key, place: data.place ?? null };
   },
 );
 
@@ -96,6 +148,21 @@ const geoSlice = createSlice({
     b.addCase(fetchGeoCities.rejected, (s, a) => {
       s.loadingCities = false;
       s.citiesError = a.error.message ?? "Failed to load cities";
+    });
+    b.addCase(resolvePlaceCoordinates.pending, (s, a) => {
+      const key = buildPlaceResolveKey(a.meta.arg);
+      s.loadingPlaceKeys[key] = true;
+    });
+    b.addCase(resolvePlaceCoordinates.fulfilled, (s, a) => {
+      s.loadingPlaceKeys[a.payload.key] = false;
+      s.placeByKey[a.payload.key] = a.payload.place;
+    });
+    b.addCase(resolvePlaceCoordinates.rejected, (s, a) => {
+      const key = buildPlaceResolveKey(a.meta.arg);
+      s.loadingPlaceKeys[key] = false;
+      if (s.placeByKey[key] === undefined) {
+        s.placeByKey[key] = null;
+      }
     });
   },
 });

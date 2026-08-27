@@ -23,6 +23,9 @@ const eventBody = {
   requires_waiver: false,
 };
 
+/** Required on create; omit on PATCH (immutable). */
+const createSubdomain = "smoke-test-marathon";
+
 describe("HTTP smoke: organizer event approval workflow", () => {
   afterEach(async () => {
     await teardownStaffPortalScenario();
@@ -36,6 +39,7 @@ describe("HTTP smoke: organizer event approval workflow", () => {
       .set("Authorization", authHeader)
       .send({
         ...eventBody,
+        subdomain: createSubdomain,
         end_date: "2026-10-02T18:00:00.000Z",
         check_in_opens_at: "2026-10-01T08:00:00.000Z",
         check_in_closes_at: "2026-10-02T18:00:00.000Z",
@@ -51,12 +55,25 @@ describe("HTTP smoke: organizer event approval workflow", () => {
     const res = await request(app)
       .post("/api/organizer/events")
       .set("Authorization", authHeader)
-      .send(eventBody);
+      .send({ ...eventBody, subdomain: `${createSubdomain}-owner` });
 
     expect(res.status).toBe(201);
     expect(res.body.event.status).toBe("draft");
     expect(res.body.event.title).toBe("Smoke Test Marathon");
+    expect(res.body.event.subdomain).toBe(`${createSubdomain}-owner`);
     expect(db.getEvent(res.body.event.id)?.status).toBe("draft");
+  });
+
+  it("rejects subdomain change after create", async () => {
+    const { app, authHeader } = await mountStaffPortalScenario(staffSeeds.draftWithCategory());
+
+    const res = await request(app)
+      .patch(`/api/organizer/events/${STAFF_SCENARIO.defaultEventId}`)
+      .set("Authorization", authHeader)
+      .send({ ...eventBody, title: "Still draft", subdomain: "brand-new-host" });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("subdomain_immutable");
   });
 
   it("finance role cannot create events", async () => {
@@ -65,7 +82,7 @@ describe("HTTP smoke: organizer event approval workflow", () => {
     const res = await request(app)
       .post("/api/organizer/events")
       .set("Authorization", authHeader)
-      .send(eventBody);
+      .send({ ...eventBody, subdomain: `${createSubdomain}-finance` });
 
     expect(res.status).toBe(403);
     expect(res.body.error).toMatch(/insufficient permissions/i);
@@ -122,6 +139,7 @@ describe("HTTP smoke: organizer event approval workflow", () => {
       .set("Authorization", authHeader)
       .send({
         ...eventBody,
+        subdomain: `${createSubdomain}-end-date`,
         end_date: "2026-09-01T08:00:00.000Z",
         start_date: "2026-10-01T08:00:00.000Z",
       });
@@ -163,7 +181,7 @@ describe("HTTP smoke: organizer event approval workflow", () => {
     const created = await request(app)
       .post("/api/organizer/events")
       .set("Authorization", authHeader)
-      .send(eventBody);
+      .send({ ...eventBody, subdomain: `${createSubdomain}-no-cat` });
     expect(created.status).toBe(201);
 
     const res = await request(app)
@@ -383,6 +401,7 @@ describe("HTTP smoke: organizer event approval workflow", () => {
       .set("Authorization", authHeader)
       .send({
         ...eventBody,
+        subdomain: `${createSubdomain}-bad-city`,
         location_city: "Not A Real City",
         location_state: "XX",
       });

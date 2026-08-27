@@ -57,6 +57,9 @@ Optional per-event flag `events.msi_enabled` (Event Edit, only when Stripe payou
 ## Sync / recovery
 
 Live Connect sync (`syncOrganizerConnectFromStripe`) **never deletes** `stripe_account_id`.
-If Stripe retrieve fails with an unrecoverable error, status becomes `restricted` and the
-acct_* link is kept so staff can recover without forcing a second onboarding.
-Explicit deauthorize still keeps the account id and sets `restricted`.
+If Stripe retrieve fails (including `account_invalid` / revoked-looking errors), Triboo
+**keeps the last known Connect status** and does not auto-mark `restricted` — test vs live
+platform key mismatch looks identical to revoked access and was poisoning ready organizers
+when a public event page synced with the wrong key. Successful retrieves still overwrite
+status from Stripe capabilities. Explicit admin disable / deauthorize can still set
+`restricted` while keeping the acct_* link.

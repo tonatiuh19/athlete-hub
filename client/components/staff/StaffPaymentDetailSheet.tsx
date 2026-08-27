@@ -21,6 +21,7 @@ import {
 } from "@/store/slices/staffPortalSlice";
 import { getDateFnsLocale, getNumberLocale } from "@/utils/dateLocale";
 import { isStaffPaymentRefundable } from "@/utils/staffNav";
+import { eventConsoleOpsPath } from "@/utils/eventConsoleNav";
 import type { StaffRole } from "@shared/api";
 
 interface StaffPaymentDetailSheetProps {
@@ -152,7 +153,7 @@ export default function StaffPaymentDetailSheet({
                 ) : null}
                 {payment.event_id ? (
                   <Button type="button" variant="outline" size="sm" className="h-8" asChild>
-                    <Link to={`/staff/events/${payment.event_id}?tab=registrations`}>
+                    <Link to={eventConsoleOpsPath(payment.event_id, "registrations")}>
                       {t("staffPortal.finance.viewRegistration")}
                       <ExternalLink className="w-3 h-3 ml-2" />
                     </Link>

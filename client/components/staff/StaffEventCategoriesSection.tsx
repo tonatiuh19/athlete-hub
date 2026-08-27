@@ -3,8 +3,8 @@ import { useTranslation } from "react-i18next";
 import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import StaffEventCategoryFormFields from "@/components/staff/StaffEventCategoryFormFields";
 import StaffFormMissingChips from "@/components/staff/StaffFormMissingChips";
+import { FieldGroup, SectionShell } from "@/components/staff/event-edit/primitives";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   addEventCategory,
@@ -14,6 +14,10 @@ import {
 import {
   EVENT_CATEGORY_TEMPLATES,
 } from "@/utils/eventCategoryTemplates";
+import {
+  validateCategoryDraft,
+  validateNewCategory,
+} from "@/utils/eventEditDraftSchemas";
 import { formatCategoryEligibility } from "@/utils/formatCategoryEligibility";
 import { getNumberLocale } from "@/utils/dateLocale";
 import {
@@ -64,9 +68,16 @@ export default function StaffEventCategoriesSection({
     ...EMPTY_NEW,
   });
   const [newPriceMxn, setNewPriceMxn] = useState("");
+  const [newCategoryYupErrors, setNewCategoryYupErrors] = useState<
+    Record<string, string>
+  >({});
+  const [editCategoryYupErrors, setEditCategoryYupErrors] = useState<
+    Record<string, string>
+  >({});
 
   const startEditCategory = (c: StaffEventCategory) => {
     setEditingCategoryId(c.id);
+    setEditCategoryYupErrors({});
     setCategoryDraft({
       name: c.name,
       description: c.description ?? null,
@@ -89,6 +100,16 @@ export default function StaffEventCategoriesSection({
 
   const handleSaveCategoryEdit = async () => {
     if (editingCategoryId == null) return;
+    const yupErrors = validateCategoryDraft({
+      ...categoryDraft,
+      name: categoryDraft.name ?? "",
+      price_cents: categoryDraft.price_cents ?? 0,
+    });
+    if (Object.keys(yupErrors).length > 0) {
+      setEditCategoryYupErrors(yupErrors);
+      return;
+    }
+    setEditCategoryYupErrors({});
     const opensLocal =
       typeof categoryDraft.registration_opens_at === "string"
         ? categoryDraft.registration_opens_at
@@ -118,19 +139,29 @@ export default function StaffEventCategoriesSection({
   };
 
   const handleAddCategory = async () => {
-    if (!newCategory.name.trim() || newPriceMxn === "") return;
-    const price_cents = Math.round(Number(newPriceMxn) * 100);
-    if (!Number.isFinite(price_cents) || price_cents < 0) return;
+    const priceRaw = newPriceMxn.trim();
+    const price_cents =
+      priceRaw === "" ? Number.NaN : Math.round(Number(priceRaw) * 100);
+    const candidate: StaffEventCategoryInput = {
+      ...newCategory,
+      name: newCategory.name.trim(),
+      price_cents: Number.isFinite(price_cents) ? price_cents : Number.NaN,
+      description: newCategory.description?.trim() || undefined,
+    };
+    const yupErrors = validateNewCategory(candidate);
+    if (Object.keys(yupErrors).length > 0) {
+      setNewCategoryYupErrors(yupErrors);
+      return;
+    }
+    setNewCategoryYupErrors({});
 
     await dispatch(
       addEventCategory({
         eventId,
         role: staffRole,
         body: {
-          ...newCategory,
-          name: newCategory.name.trim(),
-          price_cents,
-          description: newCategory.description?.trim() || undefined,
+          ...candidate,
+          price_cents: price_cents as number,
         },
       }),
     );
@@ -185,26 +216,22 @@ export default function StaffEventCategoriesSection({
       : [];
 
   return (
-    <div className="card-sport p-6 space-y-5">
-      <div>
-        <h2 className="font-semibold">{t("staffPortal.eventEdit.categoriesTitle")}</h2>
-        <p className="text-sm text-muted-foreground mt-1">
-          {t("staffPortal.eventEdit.categoriesSubtitle")}
-        </p>
-      </div>
-
+    <SectionShell
+      title={t("staffPortal.eventEdit.categoriesTitle")}
+      hint={t("staffPortal.eventEdit.categoriesSubtitle")}
+    >
       {categories.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           {t("staffPortal.eventEdit.noCategories")}
         </p>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-2">
           {categories.map((c) => {
             const eligibility = formatCategoryEligibility(c, t);
             return (
               <div
                 key={c.id}
-                className="rounded-xl border border-border p-4 space-y-3"
+                className="rounded-md border border-border p-2.5 space-y-2.5"
               >
                 {editingCategoryId === c.id ? (
                   <>
@@ -217,8 +244,17 @@ export default function StaffEventCategoriesSection({
                       }
                     />
                     <StaffFormMissingChips items={editCategoryMissing} />
-                    <div className="flex gap-2 pt-1">
-                      <Button size="sm" onClick={handleSaveCategoryEdit}>
+                    {Object.keys(editCategoryYupErrors).length > 0 ? (
+                      <div className="space-y-0.5">
+                        {Object.entries(editCategoryYupErrors).map(([k, msg]) => (
+                          <p key={k} className="text-[11px] text-destructive">
+                            {t(msg)}
+                          </p>
+                        ))}
+                      </div>
+                    ) : null}
+                    <div className="flex gap-2 pt-0.5">
+                      <Button size="sm" onClick={() => void handleSaveCategoryEdit()}>
                         {t("staffPortal.eventEdit.save")}
                       </Button>
                       <Button
@@ -231,10 +267,10 @@ export default function StaffEventCategoriesSection({
                     </div>
                   </>
                 ) : (
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0 space-y-1">
-                      <p className="font-medium">{c.name}</p>
-                      <p className="text-xs text-muted-foreground">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-sm font-medium leading-tight">{c.name}</p>
+                      <p className="text-[11px] text-muted-foreground leading-snug">
                         {formatCategoryPriceLine(c.price_cents)} ·{" "}
                         {c.sold_count}
                         {c.capacity != null ? ` / ${c.capacity}` : ""}{" "}
@@ -244,11 +280,11 @@ export default function StaffEventCategoriesSection({
                           : ""}
                       </p>
                       {eligibility.length > 0 ? (
-                        <div className="flex flex-wrap gap-1.5 pt-1">
+                        <div className="flex flex-wrap gap-1 pt-0.5">
                           {eligibility.map((tag) => (
                             <span
                               key={tag}
-                              className="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-secondary text-secondary-foreground"
+                              className="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-md bg-secondary text-secondary-foreground"
                             >
                               {tag}
                             </span>
@@ -256,24 +292,25 @@ export default function StaffEventCategoriesSection({
                         </div>
                       ) : null}
                       {c.description ? (
-                        <p className="text-xs text-muted-foreground line-clamp-2 pt-0.5">
+                        <p className="text-[11px] text-muted-foreground line-clamp-2">
                           {c.description}
                         </p>
                       ) : null}
                     </div>
                     {canManage ? (
-                      <div className="flex gap-1 shrink-0">
+                      <div className="flex gap-0.5 shrink-0">
                         <Button
                           variant="ghost"
                           size="icon"
+                          className="h-8 w-8"
                           onClick={() => startEditCategory(c)}
                         >
-                          <Pencil className="w-4 h-4" />
+                          <Pencil className="w-3.5 h-3.5" />
                         </Button>
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="text-destructive"
+                          className="h-8 w-8 text-destructive"
                           onClick={() =>
                             dispatch(
                               deleteEventCategory({
@@ -284,7 +321,7 @@ export default function StaffEventCategoriesSection({
                             )
                           }
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <Trash2 className="w-3.5 h-3.5" />
                         </Button>
                       </div>
                     ) : null}
@@ -297,36 +334,32 @@ export default function StaffEventCategoriesSection({
       )}
 
       {canManage ? (
-        <div className="pt-4 border-t border-border space-y-4">
-          <div>
-            <h3 className="text-sm font-medium">
-              {t("staffPortal.eventEdit.categoryTemplatesTitle")}
-            </h3>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              {t("staffPortal.eventEdit.categoryTemplatesHint")}
-            </p>
-            <div className="flex flex-wrap gap-2 mt-3">
+        <>
+          <FieldGroup
+            title={t("staffPortal.eventEdit.categoryTemplatesTitle")}
+            hint={t("staffPortal.eventEdit.categoryTemplatesHint")}
+          >
+            <div className="flex flex-wrap gap-1.5">
               {EVENT_CATEGORY_TEMPLATES.map((tpl) => (
                 <Button
                   key={tpl.id}
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="text-xs"
+                  className="h-8 text-xs"
                   onClick={() => applyTemplate(tpl.id)}
                 >
                   {t(`staffPortal.eventEdit.categoryTemplates.${tpl.nameKey}`)}
                 </Button>
               ))}
             </div>
-          </div>
+          </FieldGroup>
 
-          <div>
-            <h3 className="text-sm font-medium">{t("staffPortal.eventEdit.addCategory")}</h3>
+          <FieldGroup title={t("staffPortal.eventEdit.addCategory")}>
             {categoryError ? (
-              <p className="text-sm text-destructive mt-1">{categoryError}</p>
+              <p className="text-xs text-destructive">{categoryError}</p>
             ) : null}
-            <div className="mt-3 space-y-3">
+            <div className="space-y-2.5">
               <StaffEventCategoryFormFields
                 idPrefix="cat-new"
                 values={newCategory}
@@ -341,9 +374,18 @@ export default function StaffEventCategoriesSection({
                 items={newCategoryMissing}
                 showCompleteState={canAdd}
               />
+              {Object.keys(newCategoryYupErrors).length > 0 ? (
+                <div className="space-y-0.5">
+                  {Object.entries(newCategoryYupErrors).map(([k, msg]) => (
+                    <p key={k} className="text-[11px] text-destructive">
+                      {t(msg)}
+                    </p>
+                  ))}
+                </div>
+              ) : null}
               <Button
                 type="button"
-                onClick={handleAddCategory}
+                onClick={() => void handleAddCategory()}
                 disabled={savingCategory || !canAdd}
                 className="w-full sm:w-auto"
               >
@@ -355,9 +397,9 @@ export default function StaffEventCategoriesSection({
                 {t("staffPortal.eventEdit.addCategorySubmit")}
               </Button>
             </div>
-          </div>
-        </div>
+          </FieldGroup>
+        </>
       ) : null}
-    </div>
+    </SectionShell>
   );
 }

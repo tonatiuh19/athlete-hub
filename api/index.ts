@@ -203,6 +203,10 @@ import { WAIVER_ACCEPTANCE_SIGNATURE } from "../shared/waiverConstants.js";
 import { formatExtraFieldAnswerDisplay } from "../shared/extraFields.js";
 import { normalizeBlogSlug, resolveBlogSlug } from "../shared/slugify.js";
 import {
+  normalizeEventSubdomain,
+  validateEventSubdomainFormat,
+} from "../shared/eventSubdomain.js";
+import {
   buildStripePayoutChecklist,
   buildTribooPayoutChecklist,
   deriveStripeConnectStatusFromCapabilities,
@@ -372,11 +376,20 @@ type EmailStrings = {
   };
   welcomeStaff: {
     preheader: string;
+    preheaderOrganizer: string;
     title: string;
+    titleOrganizer: string;
     greeting: string;
     introAdmin: string;
     introOrganizer: string;
+    platformLine: string;
+    featuresHeading: string;
+    features: [string, string, string, string, string, string];
+    stepsHeading: string;
+    steps: [string, string, string, string];
+    footnote: string;
     cta: string;
+    subjectOrganizer: string;
   };
   registrationConfirmed: {
     preheader: string;
@@ -497,13 +510,36 @@ const EMAIL_STRINGS_ES: EmailStrings = {
   },
   welcomeStaff: {
     preheader: "Acceso al panel de operaciones",
+    preheaderOrganizer: "Eventos, inscripciones y pagos en un solo lugar",
     title: "Bienvenido al Staff Console",
+    titleOrganizer: "Tu hub de organizador está listo",
     greeting: "Hola {{name}},",
     introAdmin:
       "Tienes acceso al panel de administración de Triboo Sport. Inicia sesión en la consola de staff con tu correo; recibirás un código de verificación para entrar.",
     introOrganizer:
-      "Tu hub de organizador está listo. Administra eventos, inscripciones y pagos desde un solo lugar.",
+      "Triboo Sport es la plataforma all-in-one para organizar competencias: publica eventos, cobra en línea, entrega QR a atletas y gestiona tu equipo — sin hojas de cálculo ni herramientas dispersas.",
+    platformLine: "Todo en una plataforma",
+    featuresHeading: "Qué puedes hacer",
+    features: [
+      "Publica eventos con categorías, precios y media",
+      "Inscripciones online con QR y folio al instante",
+      "Cobros seguros con Stripe Connect",
+      "Roles de equipo (ops, marketing, timing, finanzas)",
+      "Portal del atleta, resultados y rankings",
+      "Aprobación Triboo antes de salir al marketplace",
+    ],
+    stepsHeading: "Próximos pasos",
+    steps: [
+      "Entra con tu correo — te enviamos un código (sin contraseña)",
+      "Completa el onboarding y crea tu primer evento en borrador",
+      "Activa cobros cuando estés listo para vender",
+      "Envía el evento a revisión; Triboo lo publica al marketplace",
+    ],
+    footnote:
+      "¿Dudas? Escríbenos a soporte@triboosport.com — estamos para ayudarte.",
     cta: "Abrir consola",
+    subjectOrganizer:
+      "Bienvenido a Triboo Sport — tu plataforma de eventos",
   },
   registrationConfirmed: {
     preheader: "Tu lugar en la competencia está asegurado",
@@ -639,13 +675,35 @@ const EMAIL_STRINGS_EN: EmailStrings = {
   },
   welcomeStaff: {
     preheader: "Operations panel access",
+    preheaderOrganizer: "Events, registrations, and payments in one place",
     title: "Welcome to Staff Console",
+    titleOrganizer: "Your organizer hub is ready",
     greeting: "Hi {{name}},",
     introAdmin:
       "You have access to the Triboo Sport admin panel. Sign in at the staff console with your email; we'll send you a verification code to get in.",
     introOrganizer:
-      "Your organizer hub is ready. Manage events, registrations, and payments in one place.",
+      "Triboo Sport is the all-in-one platform for running competitions: publish events, collect payments online, deliver athlete QRs, and manage your team — no spreadsheets or scattered tools.",
+    platformLine: "Everything in one platform",
+    featuresHeading: "What you can do",
+    features: [
+      "Publish events with categories, pricing, and media",
+      "Online registrations with instant QR and bib numbers",
+      "Secure payouts with Stripe Connect",
+      "Team roles (ops, marketing, timing, finance)",
+      "Athlete portal, results, and rankings",
+      "Triboo approval before you go live on the marketplace",
+    ],
+    stepsHeading: "Next steps",
+    steps: [
+      "Sign in with your email — we send a code (no password)",
+      "Finish onboarding and create your first event as a draft",
+      "Enable payouts when you're ready to sell",
+      "Submit for review; Triboo publishes it to the marketplace",
+    ],
+    footnote:
+      "Questions? Email us at soporte@triboosport.com — we're here to help.",
     cta: "Open console",
+    subjectOrganizer: "Welcome to Triboo Sport — your event platform",
   },
   registrationConfirmed: {
     preheader: "Your spot in the race is secured",
@@ -981,7 +1039,7 @@ function buildPasswordResetEmail(params: {
   };
 }
 
-function buildWelcomeStaffEmail(params: {
+export function buildWelcomeStaffEmail(params: {
   locale: AppLocale;
   firstName: string;
   audience: EmailAudience;
@@ -989,27 +1047,73 @@ function buildWelcomeStaffEmail(params: {
 }): { subject: string; html: string; text: string } {
   const { locale, firstName, audience, appUrl } = params;
   const s = emailStrings(locale);
-  const intro =
-    audience === "admin"
-      ? s.welcomeStaff.introAdmin
-      : s.welcomeStaff.introOrganizer;
+  const staffUrl = `${appUrl.replace(/\/$/, "")}/staff`;
+  const greeting = interpolateEmail(s.welcomeStaff.greeting, { name: firstName });
+
+  if (audience !== "organizer") {
+    const bodyHtml = `
+    <p style="margin:0 0 12px;font-size:17px;">${escapeHtml(greeting)}</p>
+    <p style="margin:0;color:${EMAIL_BRAND.textMuted};">${escapeHtml(s.welcomeStaff.introAdmin)}</p>`;
+    return {
+      subject: s.subjects.welcomeStaff,
+      html: emailShell({
+        locale,
+        preheader: s.welcomeStaff.preheader,
+        title: s.welcomeStaff.title,
+        bodyHtml,
+        cta: { label: s.welcomeStaff.cta, url: staffUrl },
+        appUrl,
+      }),
+      text: `${greeting}\n\n${s.welcomeStaff.introAdmin}\n\n${staffUrl}`,
+    };
+  }
+
+  const features = s.welcomeStaff.features
+    .map(
+      (f, i) =>
+        `<tr><td style="padding:12px 16px;${i < s.welcomeStaff.features.length - 1 ? `border-bottom:1px solid ${EMAIL_BRAND.border};` : ""}">
+          <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+            <tr>
+              <td valign="top" width="24" style="width:24px;padding-right:10px;padding-top:2px;">${emailCheckIcon()}</td>
+              <td valign="top" style="color:${EMAIL_BRAND.textMuted};font-size:15px;line-height:1.5;">${escapeHtml(f)}</td>
+            </tr>
+          </table>
+        </td></tr>`,
+    )
+    .join("");
 
   const bodyHtml = `
-    <p style="margin:0 0 12px;font-size:17px;">${escapeHtml(interpolateEmail(s.welcomeStaff.greeting, { name: firstName }))}</p>
-    <p style="margin:0;color:${EMAIL_BRAND.textMuted};">${escapeHtml(intro)}</p>`;
+    <p style="margin:0 0 12px;font-size:17px;">${escapeHtml(greeting)}</p>
+    <p style="margin:0 0 16px;color:${EMAIL_BRAND.textMuted};line-height:1.55;">${escapeHtml(s.welcomeStaff.introOrganizer)}</p>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:20px;">
+      <tr>
+        <td align="center" style="padding:12px 16px;border-radius:12px;background:linear-gradient(135deg,${EMAIL_BRAND.orange}22 0%,${EMAIL_BRAND.red}18 100%);border:1px solid ${EMAIL_BRAND.orange}55;">
+          <span style="display:block;font-size:13px;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:${EMAIL_BRAND.orange};">${escapeHtml(s.welcomeStaff.platformLine)}</span>
+        </td>
+      </tr>
+    </table>
+    <p style="margin:0 0 10px;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:${EMAIL_BRAND.textDim};">${escapeHtml(s.welcomeStaff.featuresHeading)}</p>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="${EMAIL_BRAND.black}" style="border-radius:12px;border:1px solid ${EMAIL_BRAND.border};margin-bottom:20px;">${features}</table>
+    <p style="margin:0 0 10px;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:${EMAIL_BRAND.textDim};">${escapeHtml(s.welcomeStaff.stepsHeading)}</p>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="${EMAIL_BRAND.black}" style="border-radius:12px;border:1px solid ${EMAIL_BRAND.border};margin-bottom:16px;">${emailNumberedSteps(s.welcomeStaff.steps)}</table>
+    <p style="margin:0;font-size:13px;color:${EMAIL_BRAND.textDim};line-height:1.5;">${escapeHtml(s.welcomeStaff.footnote)}</p>`;
 
-  const staffUrl = `${appUrl.replace(/\/$/, "")}/staff`;
+  const featuresText = s.welcomeStaff.features.map((f) => `• ${f}`).join("\n");
+  const stepsText = s.welcomeStaff.steps
+    .map((step, i) => `${i + 1}. ${step}`)
+    .join("\n");
+
   return {
-    subject: s.subjects.welcomeStaff,
+    subject: s.welcomeStaff.subjectOrganizer,
     html: emailShell({
       locale,
-      preheader: s.welcomeStaff.preheader,
-      title: s.welcomeStaff.title,
+      preheader: s.welcomeStaff.preheaderOrganizer,
+      title: s.welcomeStaff.titleOrganizer,
       bodyHtml,
       cta: { label: s.welcomeStaff.cta, url: staffUrl },
       appUrl,
     }),
-    text: `${interpolateEmail(s.welcomeStaff.greeting, { name: firstName })}\n\n${intro}\n\n${staffUrl}`,
+    text: `${greeting}\n\n${s.welcomeStaff.introOrganizer}\n\n${s.welcomeStaff.platformLine}\n\n${s.welcomeStaff.featuresHeading}\n${featuresText}\n\n${s.welcomeStaff.stepsHeading}\n${stepsText}\n\n${s.welcomeStaff.footnote}\n\n${staffUrl}`,
   };
 }
 
@@ -5250,8 +5354,7 @@ function registerAuthRoutes(app: express.Express) {
       return res.status(400).json({ error: "Email and code required" });
     }
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT om.id, om.email, om.first_name, om.last_name, om.organizer_id, om.role,
-              om.preferred_language, om.last_login_at
+      `SELECT om.id, om.email, om.first_name, om.last_name, om.organizer_id, om.role
        FROM organizer_members om WHERE om.email = ? LIMIT 1`,
       [email],
     );
@@ -5259,8 +5362,6 @@ function registerAuthRoutes(app: express.Express) {
       return res.status(404).json({ error: "Account not found" });
     }
     const member = rows[0];
-    const isFirstLogin = !member.last_login_at;
-    const memberLocale = normalizeLocale(member.preferred_language as string);
     const ok = await consumeOtp(
       "organizer",
       member.id as number,
@@ -5274,21 +5375,6 @@ function registerAuthRoutes(app: express.Express) {
       "UPDATE organizer_members SET last_login_at = NOW() WHERE id = ?",
       [member.id],
     );
-
-    if (isFirstLogin) {
-      const welcome = buildWelcomeStaffEmail({
-        locale: memberLocale,
-        firstName: member.first_name as string,
-        audience: "organizer",
-        appUrl: APP_URL,
-      });
-      sendEmail({
-        to: member.email as string,
-        subject: welcome.subject,
-        html: welcome.html,
-        text: welcome.text,
-      }).catch((err) => console.error("[email:welcome-organizer]", err));
-    }
 
     const token = await createSession(
       "organizer",
@@ -5424,8 +5510,7 @@ function registerAuthRoutes(app: express.Express) {
     }
 
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT om.id, om.email, om.first_name, om.last_name, om.role, om.organizer_id,
-              om.preferred_language, om.last_login_at
+      `SELECT om.id, om.email, om.first_name, om.last_name, om.role, om.organizer_id
        FROM organizer_members om
        WHERE LOWER(TRIM(om.email)) = ? AND om.status = 'active'
        LIMIT 1`,
@@ -5444,26 +5529,10 @@ function registerAuthRoutes(app: express.Express) {
     if (!ok) {
       return res.status(401).json({ error: "Invalid or expired code" });
     }
-    const isFirstLogin = !member.last_login_at;
-    const memberLocale = normalizeLocale(member.preferred_language as string);
     await pool.query<ResultSetHeader>(
       "UPDATE organizer_members SET last_login_at = NOW() WHERE id = ?",
       [member.id],
     );
-    if (isFirstLogin) {
-      const welcome = buildWelcomeStaffEmail({
-        locale: memberLocale,
-        firstName: member.first_name as string,
-        audience: "organizer",
-        appUrl: APP_URL,
-      });
-      sendEmail({
-        to: member.email as string,
-        subject: welcome.subject,
-        html: welcome.html,
-        text: welcome.text,
-      }).catch((err) => console.error("[email:welcome-organizer]", err));
-    }
     const token = await createSession(
       "organizer",
       member.id as number,
@@ -6060,6 +6129,116 @@ function registerMarketplaceRoutes(app: express.Express) {
     res.json({ cities: rows });
   });
 
+  /** Resolve a map pin for event location: catalog coords first, Nominatim fallback. */
+  app.get("/api/geo/resolve-place", async (req, res) => {
+    const country = String(req.query.country ?? "MX")
+      .toUpperCase()
+      .slice(0, 2);
+    const city = req.query.city ? String(req.query.city).trim() : "";
+    const state = req.query.state ? String(req.query.state).trim() : "";
+    const name = req.query.name ? String(req.query.name).trim() : "";
+    const latRaw = req.query.lat != null ? Number(req.query.lat) : null;
+    const lngRaw = req.query.lng != null ? Number(req.query.lng) : null;
+
+    const labelFromParts = [name || city, state].filter(Boolean).join(", ");
+
+    if (
+      latRaw != null &&
+      lngRaw != null &&
+      Number.isFinite(latRaw) &&
+      Number.isFinite(lngRaw) &&
+      Math.abs(latRaw) <= 90 &&
+      Math.abs(lngRaw) <= 180
+    ) {
+      return res.json({
+        place: {
+          lat: latRaw,
+          lng: lngRaw,
+          label: labelFromParts || `${latRaw.toFixed(4)}, ${lngRaw.toFixed(4)}`,
+          source: "event",
+        },
+      });
+    }
+
+    if (!city && !name) {
+      return res.json({ place: null });
+    }
+
+    if (city) {
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT gc.name, gc.lat, gc.lng, gs.name AS state_name, gs.code AS state_code
+         FROM geo_cities gc
+         JOIN geo_states gs ON gs.id = gc.state_id
+         WHERE gs.country = ? AND gc.is_active = 1 AND gs.is_active = 1
+           AND gc.name = ?
+           AND gc.lat IS NOT NULL AND gc.lng IS NOT NULL
+           ${state ? "AND (gs.name = ? OR gs.code = ?)" : ""}
+         ORDER BY gc.id ASC
+         LIMIT 1`,
+        state ? [country, city, state, state] : [country, city],
+      );
+      if (rows[0]) {
+        const lat = Number(rows[0].lat);
+        const lng = Number(rows[0].lng);
+        if (Number.isFinite(lat) && Number.isFinite(lng)) {
+          return res.json({
+            place: {
+              lat,
+              lng,
+              label: `${rows[0].name}, ${rows[0].state_name}`,
+              source: "geo_cities",
+            },
+          });
+        }
+      }
+    }
+
+    const query = [name, city, state, country === "MX" ? "Mexico" : country]
+      .filter(Boolean)
+      .join(", ");
+    try {
+      const url = new URL("https://nominatim.openstreetmap.org/search");
+      url.searchParams.set("format", "json");
+      url.searchParams.set("limit", "1");
+      url.searchParams.set("q", query);
+      if (country.length === 2) {
+        url.searchParams.set("countrycodes", country.toLowerCase());
+      }
+      const nomRes = await fetch(url.toString(), {
+        headers: {
+          "User-Agent": "TribooSport/1.0 (https://triboosport.com; support@triboosport.com)",
+          Accept: "application/json",
+          "Accept-Language": "es,en",
+        },
+      });
+      if (!nomRes.ok) {
+        return res.json({ place: null });
+      }
+      const results = (await nomRes.json()) as Array<{
+        lat?: string;
+        lon?: string;
+        display_name?: string;
+      }>;
+      const hit = results[0];
+      const lat = hit?.lat != null ? Number(hit.lat) : NaN;
+      const lng = hit?.lon != null ? Number(hit.lon) : NaN;
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+        return res.json({ place: null });
+      }
+      return res.json({
+        place: {
+          lat,
+          lng,
+          label: labelFromParts || hit.display_name || query,
+          source: "nominatim",
+        },
+      });
+    } catch (err) {
+      console.error("[geo/resolve-place] nominatim failed", err);
+      return res.json({ place: null });
+    }
+  });
+
   app.get("/api/events", async (req, res) => {
     const sport = req.query.sport ? String(req.query.sport) : null;
     const city = req.query.city ? String(req.query.city) : null;
@@ -6190,6 +6369,60 @@ function registerMarketplaceRoutes(app: express.Express) {
        LIMIT 100`,
     );
     res.json({ cities: rows });
+  });
+
+  /** Live availability for event vanity hosts (create wizard). */
+  app.get("/api/events/subdomain-available", async (req, res) => {
+    const subdomain = normalizeEventSubdomain(String(req.query.subdomain ?? ""));
+    const formatErr = validateEventSubdomainFormat(subdomain);
+    if (formatErr) {
+      return res.json({
+        available: false,
+        subdomain,
+        error: formatErr,
+      });
+    }
+    // Match uk_events_subdomain (unique across soft-deleted rows too)
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT id FROM events WHERE subdomain = ? LIMIT 1`,
+      [subdomain],
+    );
+    if (rows.length > 0) {
+      return res.json({ available: false, subdomain, error: "taken" });
+    }
+    res.json({ available: true, subdomain });
+  });
+
+  /**
+   * Resolve vanity host → path slug. Canonical public URL stays /events/{slug}.
+   * Used when athletes land on {subdomain}.triboosport.com.
+   */
+  app.get("/api/events/subdomain/:subdomain", async (req, res) => {
+    const subdomain = normalizeEventSubdomain(String(req.params.subdomain ?? ""));
+    if (validateEventSubdomainFormat(subdomain)) {
+      return res.status(404).json({ error: "Event not found" });
+    }
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT slug, subdomain, title, status, visibility
+       FROM events
+       WHERE subdomain = ?
+         AND deleted_at IS NULL
+         AND COALESCE(is_simulation, 0) = 0
+         AND status IN ('published', 'completed')
+         AND visibility IN ('public', 'unlisted')
+       LIMIT 1`,
+      [subdomain],
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({ error: "Event not found" });
+    }
+    const row = rows[0];
+    res.json({
+      subdomain: String(row.subdomain),
+      slug: String(row.slug),
+      title: String(row.title),
+      canonical_path: `/events/${row.slug}`,
+    });
   });
 
   app.get(

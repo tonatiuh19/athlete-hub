@@ -386,8 +386,16 @@ export async function markOrganizerStripeConnectRestricted(
 
 /**
  * Best-effort live sync. Transient Stripe failures keep the last known DB row
- * (no 500). Unrecoverable retrieve errors keep the acct_* link and only mark
- * status restricted so staff can recover without re-creating Connect.
+ * (no 500). Unrecoverable retrieve errors (account_invalid / revoked / missing)
+ * also keep the last known row — do NOT mark restricted.
+ *
+ * Why: `account_invalid` is indistinguishable from a test/live platform key
+ * mismatch. Auto-restricting poisoned ready organizers (e.g. shared TiDB +
+ * local sk_test browsing a public event page) and blocked paid checkout even
+ * when Stripe live still had transfers active.
+ *
+ * Staff can still disable Connect explicitly; checkout fails safely if the
+ * account is truly inaccessible at charge time.
  */
 export async function syncOrganizerConnectFromStripe(
   pool: Pool,
@@ -413,15 +421,12 @@ export async function syncOrganizerConnectFromStripe(
       `[stripeConnect] sync failed for organizer ${organizerId}:`,
       msg,
     );
-    if (
-      row.stripe_connect_status !== "disabled" &&
-      isUnrecoverableStripeConnectAccountError(err)
-    ) {
+    if (isUnrecoverableStripeConnectAccountError(err)) {
       console.warn(
-        `[stripeConnect] marking Connect restricted (keeping ${row.stripe_account_id}) for organizer ${organizerId}`,
+        `[stripeConnect] keeping last known Connect status for organizer ${organizerId} ` +
+          `(${row.stripe_account_id}, status=${row.stripe_connect_status}) — ` +
+          `retrieve failed (possible test/live key mismatch or revoked access); not auto-restricting`,
       );
-      await markOrganizerStripeConnectRestricted(pool, organizerId);
-      return loadOrganizerConnectRow(pool, organizerId);
     }
     return row;
   }

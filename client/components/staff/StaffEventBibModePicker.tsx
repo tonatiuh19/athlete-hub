@@ -28,25 +28,25 @@ export default function StaffEventBibModePicker({
   return (
     <div
       className={cn(
-        "space-y-3 rounded-xl border border-border/70 bg-card/60 p-4",
+        "space-y-2 rounded-md border border-border/70 bg-card/60 p-2.5",
         className,
       )}
       role="group"
       aria-label={t("staffPortal.eventEdit.bibMode.title")}
     >
       <div>
-        <Label className="text-sm font-semibold">
+        <Label className="text-xs font-semibold">
           {t("staffPortal.eventEdit.bibMode.title")}
         </Label>
-        <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+        <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">
           {t("staffPortal.eventEdit.bibMode.subtitle")}
         </p>
       </div>
 
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-1.5">
         <label
           className={cn(
-            "flex items-start gap-3 rounded-lg border px-3 py-2.5 text-sm transition-colors",
+            "flex items-start gap-2 rounded-md border py-1.5 px-2.5 text-sm transition-colors",
             value === "folio"
               ? "border-primary/40 bg-primary/10"
               : "border-border/70 bg-background",
@@ -58,7 +58,7 @@ export default function StaffEventBibModePicker({
           <input
             type="radio"
             name={groupName}
-            className="mt-1 accent-primary"
+            className="mt-0.5 accent-primary"
             checked={value === "folio"}
             disabled={readOnly}
             onChange={() => {
@@ -66,10 +66,10 @@ export default function StaffEventBibModePicker({
             }}
           />
           <span>
-            <span className="font-medium block">
+            <span className="font-medium block text-xs">
               {t("staffPortal.eventEdit.bibMode.folioOption")}
             </span>
-            <span className="text-xs text-muted-foreground leading-relaxed">
+            <span className="text-[11px] text-muted-foreground leading-snug">
               {t("staffPortal.eventEdit.bibMode.folioHint")}
             </span>
           </span>
@@ -77,7 +77,7 @@ export default function StaffEventBibModePicker({
 
         <label
           className={cn(
-            "flex items-start gap-3 rounded-lg border px-3 py-2.5 text-sm transition-colors",
+            "flex items-start gap-2 rounded-md border py-1.5 px-2.5 text-sm transition-colors",
             value === "separate"
               ? "border-primary/40 bg-primary/10"
               : "border-border/70 bg-background",
@@ -89,7 +89,7 @@ export default function StaffEventBibModePicker({
           <input
             type="radio"
             name={groupName}
-            className="mt-1 accent-primary"
+            className="mt-0.5 accent-primary"
             checked={value === "separate"}
             disabled={readOnly}
             onChange={() => {
@@ -97,10 +97,10 @@ export default function StaffEventBibModePicker({
             }}
           />
           <span>
-            <span className="font-medium block">
+            <span className="font-medium block text-xs">
               {t("staffPortal.eventEdit.bibMode.separateOption")}
             </span>
-            <span className="text-xs text-muted-foreground leading-relaxed">
+            <span className="text-[11px] text-muted-foreground leading-snug">
               {t("staffPortal.eventEdit.bibMode.separateHint")}
             </span>
           </span>
@@ -108,13 +108,13 @@ export default function StaffEventBibModePicker({
       </div>
 
       {value === "folio" && strongFolioNote ? (
-        <p className="text-xs rounded-lg border border-primary/25 bg-primary/10 px-3 py-2 leading-relaxed text-foreground">
+        <p className="text-[11px] rounded-md border border-primary/25 bg-primary/10 px-2.5 py-1.5 leading-snug text-foreground">
           {t("staffPortal.eventEdit.bibMode.folioStrongNote")}
         </p>
       ) : null}
 
       {value === "separate" ? (
-        <p className="text-xs rounded-lg border border-border/70 bg-muted/30 px-3 py-2 leading-relaxed text-muted-foreground">
+        <p className="text-[11px] rounded-md border border-border/70 bg-muted/30 px-2.5 py-1.5 leading-snug text-muted-foreground">
           {t("staffPortal.eventEdit.bibMode.separateNudge")}
         </p>
       ) : null}

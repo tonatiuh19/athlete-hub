@@ -6,7 +6,8 @@ export type EventCategoryTemplateId =
   | "21k"
   | "42k"
   | "master_10k"
-  | "female_10k";
+  | "female_10k"
+  | "kids";
 
 export interface EventCategoryTemplate {
   id: EventCategoryTemplateId;
@@ -59,6 +60,17 @@ export const EVENT_CATEGORY_TEMPLATES: EventCategoryTemplate[] = [
       distance_km: 10,
       gender_restriction: "female",
       difficulty: "intermediate",
+    },
+  },
+  {
+    id: "kids",
+    nameKey: "kids",
+    descriptionKey: "kidsDesc",
+    defaults: {
+      distance_km: 3,
+      max_age: 12,
+      gender_restriction: "any",
+      difficulty: "beginner",
     },
   },
 ];

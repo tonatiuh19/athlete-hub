@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Navigate } from "react-router-dom";
+import { Navigate, useSearchParams } from "react-router-dom";
 import { CreditCard } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import MetaHelmet from "@/components/MetaHelmet";
@@ -7,7 +7,9 @@ import StaffAthleteDetailSheet from "@/components/staff/StaffAthleteDetailSheet"
 import StaffManualSaleDialog from "@/components/staff/StaffManualSaleDialog";
 import StaffPaymentDetailSheet from "@/components/staff/StaffPaymentDetailSheet";
 import StaffPaymentsPanel from "@/components/staff/StaffPaymentsPanel";
+import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import PortalErrorAlert from "@/components/athlete/PortalErrorAlert";
+import { Badge } from "@/components/ui/badge";
 import { StaffStatsCardsSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { fetchSellerSalesSummary } from "@/store/slices/staffPortalSlice";
@@ -22,6 +24,11 @@ import { getNumberLocale } from "@/utils/dateLocale";
 export default function StaffPayments() {
   const { t, i18n } = useTranslation();
   const dispatch = useAppDispatch();
+  const [searchParams] = useSearchParams();
+  const eventIdFromUrl = Number(searchParams.get("eventId"));
+  const initialEventId = Number.isFinite(eventIdFromUrl)
+    ? eventIdFromUrl
+    : undefined;
   const { role, user } = useAppSelector((s) => s.staffAuth);
   const {
     sellerSalesSummary,
@@ -74,18 +81,29 @@ export default function StaffPayments() {
         title={t("staffPortal.finance.title")}
         description={t("staffPortal.finance.subtitle")}
       />
-      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2">
-            <CreditCard className="w-7 h-7 text-primary" />
-            {t("staffPortal.finance.title")}
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1">{t("staffPortal.finance.subtitle")}</p>
-        </div>
-        {canManualSale ? (
-          <StaffManualSaleDialog role={role} onCreated={handleManualSaleCreated} />
-        ) : null}
-      </div>
+      <StaffPageHeader
+        icon={CreditCard}
+        title={t("staffPortal.finance.title")}
+        subtitle={
+          initialEventId != null ? (
+            <span className="inline-flex flex-wrap items-center gap-2">
+              {t("staffPortal.finance.subtitle")}
+              <Badge variant="secondary">
+                {t("staffPortal.eventConsole.cobros.filteredByEvent", {
+                  eventId: initialEventId,
+                })}
+              </Badge>
+            </span>
+          ) : (
+            t("staffPortal.finance.subtitle")
+          )
+        }
+        actions={
+          canManualSale ? (
+            <StaffManualSaleDialog role={role} onCreated={handleManualSaleCreated} />
+          ) : undefined
+        }
+      />
 
       {showSellerSummary ? (
         <div className="card-sport p-6 space-y-4">
@@ -165,12 +183,13 @@ export default function StaffPayments() {
       ) : null}
 
       <StaffPaymentsPanel
-        key={paymentsReloadKey}
+        key={`${paymentsReloadKey}-${initialEventId ?? "all"}`}
         role={role}
         sellerFilter={sellerFilter}
         onSellerFilterChange={setSellerFilter}
         onSelectPayment={openPayment}
         onSelectAthlete={role === "admin" ? openAthlete : undefined}
+        initialEventId={initialEventId}
       />
 
       <StaffPaymentDetailSheet

@@ -3,6 +3,9 @@ import { Link, useSearchParams } from "react-router-dom";
 import { format } from "date-fns";
 import {
   Calendar,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
   ExternalLink,
   FlaskConical,
   LayoutDashboard,
@@ -22,11 +25,15 @@ import StaffPaidEventPayoutAlert, {
   eventNeedsPayoutAlert,
 } from "@/components/staff/StaffPaidEventPayoutAlert";
 import StaffEventsCalendarView from "@/components/staff/StaffEventsCalendarView";
+import StaffEventsCardGrid from "@/components/staff/StaffEventsCardGrid";
 import StaffCreateSimulationDialog from "@/components/staff/StaffCreateSimulationDialog";
+import StaffEventsEmptyState from "@/components/staff/StaffEventsEmptyState";
+import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import { StaffCalendarSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
 import { DataGrid, type DataGridColumn } from "@/components/ui/data-grid";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select,
   SelectContent,
@@ -46,12 +53,16 @@ import {
   canOrganizerCreateEvents,
   canOrganizerManageSimulations,
 } from "@/utils/staffNav";
+import { isStaffSimulationsEnabled } from "@/utils/staffFeatureFlags";
 import { cn } from "@/lib/utils";
 
 const FILTER_OPTIONS_LIMIT = 100;
 const CALENDAR_LIMIT = 100;
 
 type EventKindFilter = "all" | "0" | "1";
+type EventsViewMode = "cards" | "list" | "calendar";
+
+const simulationsEnabled = isStaffSimulationsEnabled();
 
 function parseEventKindFilter(raw: string | null): EventKindFilter {
   if (raw === "0" || raw === "1" || raw === "all") return raw;
@@ -69,11 +80,22 @@ export default function StaffEvents() {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState(() => searchParams.get("status") || "all");
   const [kind, setKind] = useState<EventKindFilter>(() =>
-    parseEventKindFilter(searchParams.get("simulation")),
+    simulationsEnabled
+      ? parseEventKindFilter(searchParams.get("simulation"))
+      : "0",
   );
-  const [viewMode, setViewMode] = useState<"list" | "calendar">("list");
+  const [viewMode, setViewMode] = useState<EventsViewMode>("cards");
   const [debounced, setDebounced] = useState("");
   const [simDialogOpen, setSimDialogOpen] = useState(false);
+
+  /** Drop stale ?simulation= when feature is off (e.g. /staff/simulations bookmark). */
+  useEffect(() => {
+    if (simulationsEnabled) return;
+    if (!searchParams.has("simulation")) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete("simulation");
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
   const { page, setPage, sortBy, sortDir, onSort, gridParams } = useGridListState(
     "start_date",
     20,
@@ -85,9 +107,12 @@ export default function StaffEvents() {
     isAdmin ||
     (user?.type === "organizer" && canOrganizerCreateEvents(user.role));
   const canCreateSim =
+    simulationsEnabled &&
     !isAdmin &&
     user?.type === "organizer" &&
     canOrganizerManageSimulations(user.role);
+
+  const effectiveKind: EventKindFilter = simulationsEnabled ? kind : "0";
 
   useEffect(() => {
     dispatch(clearEventDetail());
@@ -103,15 +128,15 @@ export default function StaffEvents() {
 
   useEffect(() => {
     setPage(1);
-  }, [status, kind, setPage]);
+  }, [status, effectiveKind, setPage]);
 
   const listFilters = useMemo(
     () => ({
       q: debounced || undefined,
       status: status === "all" ? undefined : status,
-      simulation: kind === "all" ? undefined : kind,
+      simulation: effectiveKind === "all" ? undefined : effectiveKind,
     }),
-    [debounced, status, kind],
+    [debounced, status, effectiveKind],
   );
 
   useEffect(() => {
@@ -168,14 +193,34 @@ export default function StaffEvents() {
 
   const list = events;
   const blockedPaymentEvents = list.filter((ev) => eventNeedsPayoutAlert(ev));
+  const hasActiveFilters = Boolean(debounced.trim()) || status !== "all";
+  const emptyKind =
+    effectiveKind === "1"
+      ? ("simulation" as const)
+      : hasActiveFilters
+        ? ("filtered" as const)
+        : ("live" as const);
   const emptyMessage =
-    kind === "1"
+    emptyKind === "simulation"
       ? t("staffPortal.events.emptySimulation")
-      : kind === "0"
-        ? t("staffPortal.events.emptyLive")
-        : t("staffPortal.events.empty");
+      : emptyKind === "filtered"
+        ? t("staffPortal.events.empty")
+        : t("staffPortal.events.emptyLive");
+
+  const emptyState = (
+    <StaffEventsEmptyState
+      kind={emptyKind}
+      canCreate={canCreate}
+      canCreateSim={canCreateSim}
+      createHref={isAdmin ? "/staff/events/create" : "/staff/events/new"}
+      onCreateSimulation={
+        canCreateSim ? () => setSimDialogOpen(true) : undefined
+      }
+    />
+  );
 
   const setKindFilter = (next: EventKindFilter) => {
+    if (!simulationsEnabled) return;
     setKind(next);
     const nextParams = new URLSearchParams(searchParams);
     if (next === "0") nextParams.delete("simulation");
@@ -197,7 +242,7 @@ export default function StaffEvents() {
             <div className="flex items-center gap-2 flex-wrap">
               <span className="font-semibold truncate">{ev.title}</span>
               <StaffStatusBadge status={ev.status} />
-              {ev.is_simulation ? (
+              {simulationsEnabled && ev.is_simulation ? (
                 <span className="inline-flex items-center gap-1 rounded-md bg-secondary px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-secondary-foreground">
                   <FlaskConical className="h-3 w-3" />
                   {t("simulation.badge")}
@@ -254,7 +299,7 @@ export default function StaffEvents() {
         shrink: true,
         render: (ev) => (
           <div className="flex flex-wrap items-center gap-2 justify-end">
-            {ev.is_simulation ? (
+            {simulationsEnabled && ev.is_simulation ? (
               <Link
                 to={`/staff/events/${ev.id}`}
                 className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
@@ -318,78 +363,126 @@ export default function StaffEvents() {
         title={isAdmin ? t("staffPortal.events.titleAdmin") : t("staffPortal.events.titleOrganizer")}
         description={t("staffPortal.events.subtitle")}
       />
-      <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-          <Calendar className="w-7 h-7 text-primary" />
-          {isAdmin ? t("staffPortal.events.titleAdmin") : t("staffPortal.events.titleOrganizer")}
-        </h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          {isAdmin
+      <StaffPageHeader
+        icon={Calendar}
+        title={isAdmin ? t("staffPortal.events.titleAdmin") : t("staffPortal.events.titleOrganizer")}
+        subtitle={
+          isAdmin
             ? t("staffPortal.events.subtitle")
-            : t("staffPortal.events.subtitleOrganizer")}
-        </p>
-      </div>
+            : simulationsEnabled
+              ? t("staffPortal.events.subtitleOrganizer")
+              : t("staffPortal.events.subtitleOrganizerSimple")
+        }
+      />
 
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex flex-col sm:flex-row gap-3 flex-1 min-w-0">
-          <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <Input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={t("staffPortal.events.searchPlaceholder")}
-              className="pl-9"
-            />
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-col sm:flex-row gap-3 flex-1 min-w-0">
+            <div className="relative flex-1 min-w-0 sm:min-w-[12rem] max-w-md">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+              <Input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t("staffPortal.events.searchPlaceholder")}
+                className="pl-9"
+              />
+            </div>
+            <Select value={status} onValueChange={setStatus}>
+              <SelectTrigger className="w-full sm:w-44 shrink-0">
+                <SelectValue placeholder={t("staffPortal.events.statusFilter")} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">{t("staffPortal.events.statusAll")}</SelectItem>
+                <SelectItem value="draft">{t("staffPortal.events.statusDraft")}</SelectItem>
+                <SelectItem value="pending_approval">
+                  {t("staffPortal.events.statusPendingApproval")}
+                </SelectItem>
+                <SelectItem value="published">{t("staffPortal.events.statusPublished")}</SelectItem>
+                <SelectItem value="completed">{t("staffPortal.events.statusCompleted")}</SelectItem>
+                <SelectItem value="cancelled">{t("staffPortal.events.statusCancelled")}</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
-          <Select value={status} onValueChange={setStatus}>
-            <SelectTrigger className="w-full sm:w-44">
-              <SelectValue placeholder={t("staffPortal.events.statusFilter")} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("staffPortal.events.statusAll")}</SelectItem>
-              <SelectItem value="draft">{t("staffPortal.events.statusDraft")}</SelectItem>
-              <SelectItem value="pending_approval">
-                {t("staffPortal.events.statusPendingApproval")}
-              </SelectItem>
-              <SelectItem value="published">{t("staffPortal.events.statusPublished")}</SelectItem>
-              <SelectItem value="completed">{t("staffPortal.events.statusCompleted")}</SelectItem>
-              <SelectItem value="cancelled">{t("staffPortal.events.statusCancelled")}</SelectItem>
-            </SelectContent>
-          </Select>
-          <div className="inline-flex rounded-xl border border-border p-0.5 bg-card/50 shrink-0 w-full sm:w-auto">
+
+          {isAdmin ? (
+            <Button asChild type="button" className="w-full sm:w-auto shrink-0">
+              <Link to="/staff/events/create">
+                <Plus className="w-4 h-4 mr-2" />
+                {t("staffPortal.events.createAdmin")}
+              </Link>
+            </Button>
+          ) : null}
+          {!isAdmin && canCreate ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex gap-2 w-full lg:w-auto shrink-0">
+              <Button asChild className="w-full lg:w-auto">
+                <Link to="/staff/events/new">
+                  <Plus className="w-4 h-4 mr-2" />
+                  {t("staffPortal.events.create")}
+                </Link>
+              </Button>
+              {canCreateSim ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full lg:w-auto"
+                  onClick={() => setSimDialogOpen(true)}
+                >
+                  <FlaskConical className="w-4 h-4 mr-2" />
+                  {t("staffPortal.events.createSimulation")}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 min-w-0">
+          {simulationsEnabled ? (
+            <div className="inline-flex rounded-xl border border-border p-0.5 bg-card/50 w-full sm:w-auto min-w-0 overflow-x-auto">
+              <Button
+                type="button"
+                size="sm"
+                variant={effectiveKind === "0" ? "default" : "ghost"}
+                className="h-9 flex-1 sm:flex-none px-2.5 sm:px-3 rounded-lg text-xs sm:text-sm whitespace-nowrap"
+                onClick={() => setKindFilter("0")}
+                aria-pressed={effectiveKind === "0"}
+              >
+                {t("staffPortal.events.kindLive")}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={effectiveKind === "1" ? "default" : "ghost"}
+                className="h-9 flex-1 sm:flex-none px-2.5 sm:px-3 rounded-lg text-xs sm:text-sm whitespace-nowrap"
+                onClick={() => setKindFilter("1")}
+                aria-pressed={effectiveKind === "1"}
+              >
+                <FlaskConical className="w-3.5 h-3.5 mr-1 sm:mr-1.5 shrink-0" />
+                {t("staffPortal.events.kindSimulation")}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={effectiveKind === "all" ? "default" : "ghost"}
+                className="h-9 flex-1 sm:flex-none px-2.5 sm:px-3 rounded-lg text-xs sm:text-sm whitespace-nowrap"
+                onClick={() => setKindFilter("all")}
+                aria-pressed={effectiveKind === "all"}
+              >
+                {t("staffPortal.events.kindAll")}
+              </Button>
+            </div>
+          ) : null}
+          <div className="inline-flex rounded-xl border border-border p-0.5 bg-card/50 shrink-0 self-start sm:self-auto">
             <Button
               type="button"
               size="sm"
-              variant={kind === "0" ? "default" : "ghost"}
-              className="h-9 flex-1 sm:flex-none px-3 rounded-lg"
-              onClick={() => setKindFilter("0")}
-              aria-pressed={kind === "0"}
+              variant={viewMode === "cards" ? "default" : "ghost"}
+              className="h-9 px-3 rounded-lg"
+              onClick={() => setViewMode("cards")}
+              aria-pressed={viewMode === "cards"}
             >
-              {t("staffPortal.events.kindLive")}
+              <LayoutGrid className="w-4 h-4 sm:mr-1.5" />
+              <span className="hidden sm:inline">{t("staffPortal.events.viewCards")}</span>
             </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={kind === "1" ? "default" : "ghost"}
-              className="h-9 flex-1 sm:flex-none px-3 rounded-lg"
-              onClick={() => setKindFilter("1")}
-              aria-pressed={kind === "1"}
-            >
-              <FlaskConical className="w-3.5 h-3.5 mr-1.5 shrink-0" />
-              {t("staffPortal.events.kindSimulation")}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={kind === "all" ? "default" : "ghost"}
-              className="h-9 flex-1 sm:flex-none px-3 rounded-lg"
-              onClick={() => setKindFilter("all")}
-              aria-pressed={kind === "all"}
-            >
-              {t("staffPortal.events.kindAll")}
-            </Button>
-          </div>
-          <div className="inline-flex rounded-xl border border-border p-0.5 bg-card/50 shrink-0">
             <Button
               type="button"
               size="sm"
@@ -409,40 +502,11 @@ export default function StaffEvents() {
               onClick={() => setViewMode("calendar")}
               aria-pressed={viewMode === "calendar"}
             >
-              <LayoutGrid className="w-4 h-4 sm:mr-1.5" />
+              <CalendarDays className="w-4 h-4 sm:mr-1.5" />
               <span className="hidden sm:inline">{t("staffPortal.events.viewCalendar")}</span>
             </Button>
           </div>
         </div>
-        {isAdmin ? (
-          <Button asChild type="button" className="shrink-0">
-            <Link to="/staff/events/create">
-              <Plus className="w-4 h-4 mr-2" />
-              {t("staffPortal.events.createAdmin")}
-            </Link>
-          </Button>
-        ) : null}
-        {!isAdmin && canCreate ? (
-          <div className="flex flex-wrap gap-2 shrink-0">
-            <Button asChild className="shrink-0">
-              <Link to="/staff/events/new">
-                <Plus className="w-4 h-4 mr-2" />
-                {t("staffPortal.events.create")}
-              </Link>
-            </Button>
-            {canCreateSim ? (
-              <Button
-                type="button"
-                variant="outline"
-                className="shrink-0"
-                onClick={() => setSimDialogOpen(true)}
-              >
-                <FlaskConical className="w-4 h-4 mr-2" />
-                {t("staffPortal.events.createSimulation")}
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
       </div>
 
       {canCreateSim ? (
@@ -465,9 +529,7 @@ export default function StaffEvents() {
         loadingEvents && list.length === 0 ? (
           <StaffCalendarSkeleton />
         ) : eventsError ? null : list.length === 0 ? (
-          <div className="card-sport p-8 text-center space-y-4">
-            <p className="text-muted-foreground">{emptyMessage}</p>
-          </div>
+          emptyState
         ) : (
           <div className="space-y-2">
             {(eventsPagination?.total ?? 0) > CALENDAR_LIMIT ? (
@@ -478,6 +540,74 @@ export default function StaffEvents() {
             <StaffEventsCalendarView events={list} isAdmin={isAdmin} />
           </div>
         )
+      ) : viewMode === "cards" ? (
+        loadingEvents && list.length === 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <Skeleton key={i} className="h-72 rounded-2xl" />
+            ))}
+          </div>
+        ) : eventsError ? null : list.length === 0 ? (
+          emptyState
+        ) : (
+          <div className="space-y-4">
+            <StaffEventsCardGrid events={list} isAdmin={isAdmin} />
+            {eventsPagination && eventsPagination.totalPages > 1 ? (
+              <div className="flex items-center justify-between px-2 text-sm text-muted-foreground">
+                <span>
+                  {t("staffPortal.events.paginationShowing", {
+                    from: (eventsPagination.page - 1) * eventsPagination.limit + 1,
+                    to: Math.min(
+                      eventsPagination.page * eventsPagination.limit,
+                      eventsPagination.total,
+                    ),
+                    total: eventsPagination.total,
+                  })}
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPage(eventsPagination.page - 1)}
+                    disabled={eventsPagination.page <= 1}
+                    aria-label={t("staffPortal.events.paginationPrev")}
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </Button>
+                  <span className="text-xs">
+                    {t("staffPortal.events.paginationPage", {
+                      page: eventsPagination.page,
+                      totalPages: eventsPagination.totalPages,
+                    })}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPage(eventsPagination.page + 1)}
+                    disabled={eventsPagination.page >= eventsPagination.totalPages}
+                    aria-label={t("staffPortal.events.paginationNext")}
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        )
+      ) : loadingEvents && list.length === 0 ? (
+        <DataGrid<StaffEventRow>
+          data={[]}
+          columns={columns}
+          rowKey={(ev) => ev.id}
+          sortBy={sortBy}
+          sortDir={sortDir}
+          onSort={onSort}
+          onPageChange={setPage}
+          isLoading
+          emptyMessage={emptyMessage}
+        />
+      ) : eventsError ? null : list.length === 0 ? (
+        emptyState
       ) : (
         <DataGrid<StaffEventRow>
           data={list}
@@ -497,7 +627,7 @@ export default function StaffEvents() {
                   <div className="flex items-center gap-2 flex-wrap">
                     <h2 className="font-semibold truncate">{ev.title}</h2>
                     <StaffStatusBadge status={ev.status} />
-                    {ev.is_simulation ? (
+                    {simulationsEnabled && ev.is_simulation ? (
                       <span className="inline-flex items-center gap-1 rounded-md bg-secondary px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-secondary-foreground">
                         <FlaskConical className="h-3 w-3" />
                         {t("simulation.badge")}

@@ -126,6 +126,19 @@ export const fetchEventDetail = createAsyncThunk(
   },
 );
 
+export const resolveEventBySubdomain = createAsyncThunk(
+  "marketplace/resolveEventBySubdomain",
+  async (subdomain: string) => {
+    const { data } = await api.get<{
+      subdomain: string;
+      slug: string;
+      title: string;
+      canonical_path: string;
+    }>(`/events/subdomain/${encodeURIComponent(subdomain)}`);
+    return data;
+  },
+);
+
 export const fetchSearchSuggestions = createAsyncThunk(
   "marketplace/searchSuggest",
   async (q: string, { signal }) => {

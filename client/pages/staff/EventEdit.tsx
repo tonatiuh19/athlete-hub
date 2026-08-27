@@ -1,69 +1,51 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFormik, type FormikProps } from "formik";
 import * as Yup from "yup";
-import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
-  ArrowLeft,
   LayoutDashboard,
   Loader2,
-  Plus,
   Rocket,
   Save,
-  Trash2,
   Trophy,
-  AlertTriangle,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useToast } from "@/hooks/use-toast";
 import MetaHelmet from "@/components/MetaHelmet";
 import PortalErrorAlert from "@/components/athlete/PortalErrorAlert";
+import { type RichHtmlEditorHandle } from "@/components/blog/RichHtmlEditor";
 import StaffCourseSummaryCard from "@/components/staff/StaffCourseSummaryCard";
 import StaffCourseWizardDialog from "@/components/staff/StaffCourseWizardDialog";
 import StaffEventCategoriesSection from "@/components/staff/StaffEventCategoriesSection";
 import StaffEventExtrasSection from "@/components/staff/StaffEventExtrasSection";
-import StaffCategoryScopePicker from "@/components/staff/StaffCategoryScopePicker";
-import StaffCheckoutSectionLegend from "@/components/staff/StaffCheckoutSectionLegend";
 import StaffEventBibModePicker from "@/components/staff/StaffEventBibModePicker";
-import StaffRegistrationFieldsGuide from "@/components/staff/StaffRegistrationFieldsGuide";
 import StaffEventFolioSegmentsSection from "@/components/staff/StaffEventFolioSegmentsSection";
 import StaffEventWaiversSection from "@/components/staff/StaffEventWaiversSection";
-import EventAssetUpload from "@/components/staff/EventAssetUpload";
 import {
-  StaffFormSkeleton,
   StaffPageSkeleton,
-  StaffTableSkeleton,
 } from "@/components/staff/skeletons/StaffSkeletons";
-import { resolveEventImageRole } from "@/constants/eventImageContexts";
-import RichHtmlEditor, {
-  type RichHtmlEditorHandle,
-} from "@/components/blog/RichHtmlEditor";
 import EventPublishPreviewDialog from "@/components/staff/EventPublishPreviewDialog";
-import StaffEventPublishChecklist, {
+import {
   computeEventPublishReadiness,
-  EventSetupStepBadge,
-  EVENT_SETUP_TAB_STEPS,
 } from "@/components/staff/StaffEventPublishChecklist";
-import StaffFormMissingChips from "@/components/staff/StaffFormMissingChips";
+import EventEditorLayout from "@/components/staff/event-edit/EventEditorLayout";
+import EventEditGuidedNav, {
+  buildEventEditVisibleTabs,
+} from "@/components/staff/event-edit/EventEditGuidedNav";
+import EventEditOverview from "@/components/staff/event-edit/EventEditOverview";
+import EventEditDetailsForm from "@/components/staff/event-edit/EventEditDetailsForm";
+import EventEditFieldsSection from "@/components/staff/event-edit/EventEditFieldsSection";
+import EventEditWavesSection from "@/components/staff/event-edit/EventEditWavesSection";
+import EventEditDiscountsSection from "@/components/staff/event-edit/EventEditDiscountsSection";
+import EventEditSponsorsSection from "@/components/staff/event-edit/EventEditSponsorsSection";
+import EventEditMediaSection from "@/components/staff/event-edit/EventEditMediaSection";
+import EventEditWaitlistSection from "@/components/staff/event-edit/EventEditWaitlistSection";
+import { SectionShell } from "@/components/staff/event-edit/primitives";
+import { useEventConsole } from "@/components/staff/event-console/EventConsoleContext";
 import StaffStatusBadge from "@/components/staff/StaffStatusBadge";
+import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
-import {
-  VerticalTabsList,
-  VerticalTabsTrigger,
-} from "@/components/ui/scrollable-tabs";
-import { Textarea } from "@/components/ui/textarea";
-import { Checkbox } from "@/components/ui/checkbox";
-import GeoCitySelector from "@/components/geo/GeoCitySelector";
-import { cn } from "@/lib/utils";
 import {
   enforceCatalogCityOnEventBody,
   isCatalogCitySelectionValid,
@@ -107,7 +89,6 @@ import {
 import type {
   EventRegistrationFieldInput,
   EventSponsorInput,
-  SponsorTier,
   StaffDiscountCodeInput,
   StaffFolioSegmentInput,
   StaffEventCoursePayload,
@@ -122,11 +103,17 @@ import {
   type EventEditFormValues,
 } from "@/utils/buildStaffEventBody";
 import { isStaffEventCreateRoute } from "@/utils/staffEventRoutes";
-import { getFormikMissingItems } from "@/utils/staffFormMissing";
+import { eventSetupPath } from "@/utils/eventSetupSections";
+import { buildEventEditPreviewData } from "@/utils/buildEventEditPreviewData";
 import {
-  builtinOverlapSeverity,
-  matchBuiltinRegistrationField,
-} from "@/utils/builtinRegistrationFields";
+  computeEventSetupProgressPct,
+  filterVisibleSetupSections,
+} from "@/utils/eventSetupProgress";
+import {
+  galleryItemsFromEvent,
+  previewHeroAndMediaFromGallery,
+} from "@/utils/eventCreateGallery";
+import { getFormikMissingItems } from "@/utils/staffFormMissing";
 import { normalizeCoursePayloadForSave } from "@/utils/courseMapUtils";
 import { isEventEndBeforeStart } from "@/utils/staffEventDateValidation";
 import {
@@ -171,13 +158,16 @@ const COORD_VALIDATION_KEYS: Record<FormCoordinateError, string> = {
 
 export default function StaffEventEdit() {
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { eventId: eventIdParam } = useParams<{ eventId: string }>();
   const isNew = isStaffEventCreateRoute(location.pathname, eventIdParam);
+  const tabFromUrl = searchParams.get("tab");
   const eventId = isNew ? null : Number(eventIdParam);
   const navigate = useNavigate();
   const { t, i18n } = useTranslation();
   const { toast } = useToast();
   const dispatch = useAppDispatch();
+  const inEventConsole = Boolean(useEventConsole()?.active);
   const { role, user } = useAppSelector((s) => s.staffAuth);
   const { sportTypes } = useAppSelector((s) => s.marketplace);
   const {
@@ -222,7 +212,34 @@ export default function StaffEventEdit() {
     folioSegmentsError,
   } = useAppSelector((s) => s.staffPortal);
 
-  const [tab, setTab] = useState("details");
+  const [tab, setTab] = useState(() => {
+    if (tabFromUrl) return tabFromUrl;
+    return isNew ? "details" : "overview";
+  });
+
+  const handleTabChange = useCallback(
+    (next: string) => {
+      setTab(next);
+      const params = new URLSearchParams(searchParams);
+      if (next === "overview") params.delete("tab");
+      else params.set("tab", next);
+      params.delete("from");
+      setSearchParams(params, { replace: true });
+    },
+    [searchParams, setSearchParams],
+  );
+
+  useEffect(() => {
+    if (isNew) return;
+    if (!tabFromUrl) {
+      if (tab !== "overview") setTab("overview");
+      return;
+    }
+    if (tabFromUrl !== tab) setTab(tabFromUrl);
+    // Sync URL ↔ tab (including Back / clearing ?tab=)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally ignore `tab`
+  }, [tabFromUrl, isNew]);
+
   const [courseWizardOpen, setCourseWizardOpen] = useState(false);
   const [publishPreviewOpen, setPublishPreviewOpen] = useState(false);
   const [uploadingAssets, setUploadingAssets] = useState(false);
@@ -245,13 +262,6 @@ export default function StaffEventEdit() {
   const [sponsorDrafts, setSponsorDrafts] = useState<EventSponsorInput[]>([]);
   const [waveDrafts, setWaveDrafts] = useState<StaffScheduleWaveInput[]>([]);
   const [courseDraft, setCourseDraft] = useState<StaffEventCoursePayload | null>(null);
-  const [discountDraft, setDiscountDraft] = useState<StaffDiscountCodeInput>({
-    code: "",
-    discount_type: "percent",
-    discount_value: 10,
-    applies_to: "registration",
-    max_uses: 50,
-  });
   const [mediaDrafts, setMediaDrafts] = useState<StaffMediaAssetRow[]>([]);
   const [geoStateId, setGeoStateId] = useState<number | null>(null);
   const [geoCityId, setGeoCityId] = useState<number | null>(null);
@@ -559,7 +569,7 @@ export default function StaffEventEdit() {
               title: t("staffPortal.eventEdit.createSuccess"),
               description: t("staffPortal.eventEdit.createSuccessHint"),
             });
-            navigate(`/staff/events/${newEventId}/edit`, { replace: true });
+            navigate(eventSetupPath(newEventId), { replace: true });
             return;
           }
           if (createOrganizerEvent.rejected.match(result)) {
@@ -871,7 +881,8 @@ export default function StaffEventEdit() {
     (loadingPayoutGate || eventOrganizerPayoutReady !== true) &&
     (isOrganizer || isAdmin);
 
-  const showPayoutBlockedBanner = payoutPublishBlocked && !loadingPayoutGate;
+  // Banner hidden for now — payout gate still blocks publish when unpaid setup is incomplete.
+  const showPayoutBlockedBanner = false;
 
   const handlePayoutSetupNavigate = () => {
     if (isAdmin) {
@@ -926,6 +937,95 @@ export default function StaffEventEdit() {
     waiverPublishBlocked ||
     payoutPublishBlocked;
 
+  const setupVisibleSections = useMemo(
+    () =>
+      filterVisibleSetupSections(hasPaidCategories, publishReadiness.payoutReady),
+    [hasPaidCategories, publishReadiness.payoutReady],
+  );
+
+  const setupProgressPct = computeEventSetupProgressPct(
+    publishReadiness,
+    setupVisibleSections,
+  );
+  const setupRequiredDone = !publishBlocked;
+
+  const visibleEditTabs = useMemo(
+    () =>
+      buildEventEditVisibleTabs({
+        isNew,
+        canManageCategories,
+        canManageSponsors,
+      }),
+    [isNew, canManageCategories, canManageSponsors],
+  );
+
+  useEffect(() => {
+    if (isNew || tab === "overview") return;
+    if (!visibleEditTabs.has(tab)) {
+      handleTabChange("overview");
+    }
+  }, [isNew, tab, visibleEditTabs, handleTabChange]);
+
+  const sportTypeForPreview = useMemo(
+    () => sportTypes.find((st) => st.id === formik.values.sport_type_id),
+    [sportTypes, formik.values.sport_type_id],
+  );
+
+  const organizerPreviewName = useMemo(() => {
+    if (user?.type === "organizer") {
+      return user.organizerName ?? `${user.firstName} ${user.lastName}`.trim();
+    }
+    return event?.organizer_name;
+  }, [user, event?.organizer_name]);
+
+  const previewGallery = useMemo(() => {
+    const items = galleryItemsFromEvent(
+      heroPreviewUrl || formik.values.hero_image_url || event?.hero_image_url,
+      mediaDrafts.length > 0 ? mediaDrafts : eventMedia,
+    );
+    return previewHeroAndMediaFromGallery(items);
+  }, [
+    heroPreviewUrl,
+    formik.values.hero_image_url,
+    event?.hero_image_url,
+    mediaDrafts,
+    eventMedia,
+  ]);
+
+  const editPreview = useMemo(
+    () =>
+      buildEventEditPreviewData({
+        formValues: formik.values,
+        event,
+        categories: eventDetail?.categories ?? [],
+        heroPreviewUrl: previewGallery.heroUrl ?? heroPreviewUrl,
+        bannerPreviewUrl,
+        media: previewGallery.media,
+        sportName: sportTypeForPreview?.name,
+        sportSlug: sportTypeForPreview?.slug,
+        organizerName: organizerPreviewName,
+        organizerLogo: null,
+      }),
+    [
+      formik.values,
+      event,
+      eventDetail?.categories,
+      previewGallery,
+      heroPreviewUrl,
+      bannerPreviewUrl,
+      sportTypeForPreview,
+      organizerPreviewName,
+    ],
+  );
+
+  const guidedNavProps = {
+    activeTab: tab,
+    onNavigate: handleTabChange,
+    readiness: publishReadiness,
+    hasPaidCategories,
+    visibleTabIds: visibleEditTabs,
+  };
+
   const handleEventLocationFromCourse = useCallback((lat: number, lng: number) => {
     void formikRef.current?.setFieldValue("location_lat", String(lat));
     void formikRef.current?.setFieldValue("location_lng", String(lng));
@@ -975,11 +1075,11 @@ export default function StaffEventEdit() {
       : t("staffPortal.eventEdit.publish")
     : t("staffPortal.eventEdit.submitForApproval");
 
-  const handleSaveSponsors = async () => {
+  const handleSaveSponsors = async (sponsors: EventSponsorInput[]) => {
     if (!eventId || !role) return;
     setUploadingAssets(true);
     try {
-      const next = [...sponsorDrafts];
+      const next = [...sponsors];
       for (const [index, file] of sponsorPendingRef.current.entries()) {
         const prepared = await prepareEventImageFile(file, "sponsor");
         const url = await uploadEventAssetToCdn(
@@ -1004,13 +1104,13 @@ export default function StaffEventEdit() {
     }
   };
 
-  const handleSaveFields = () => {
+  const handleSaveFields = (fields: EventRegistrationFieldInput[]) => {
     if (!eventId || !role) return;
     dispatch(
       updateRegistrationFields({
         eventId,
         role: staffRole,
-        fields: fieldDrafts
+        fields: fields
           .filter((f) => f.label.trim())
           .map((f) => ({
             ...f,
@@ -1025,14 +1125,14 @@ export default function StaffEventEdit() {
     );
   };
 
-  const handleSaveMedia = async () => {
+  const handleSaveMedia = async (media: StaffMediaAssetRow[]) => {
     if (!eventId || !role) return;
     setUploadingAssets(true);
     try {
-      const next = [...mediaDrafts];
+      const next = [...media];
       for (const [index, file] of mediaPendingRef.current.entries()) {
-        const role = mediaDrafts[index]?.asset_type === "banner" ? "banner" : "gallery";
-        const prepared = await prepareEventImageFile(file, role);
+        const uploadRole = media[index]?.asset_type === "banner" ? "banner" : "gallery";
+        const prepared = await prepareEventImageFile(file, uploadRole);
         const url = await uploadEventAssetToCdn(
           prepared,
           `event_${eventId}_media_${index}`,
@@ -1055,13 +1155,13 @@ export default function StaffEventEdit() {
     }
   };
 
-  const handleSaveWaves = () => {
+  const handleSaveWaves = (waves: StaffScheduleWaveInput[]) => {
     if (!eventId || !role) return;
     dispatch(
       updateScheduleWaves({
         eventId,
         role,
-        waves: waveDrafts
+        waves: waves
           .filter((w) => w.name.trim() && w.starts_at)
           .map((w, i) => ({
             ...w,
@@ -1087,19 +1187,12 @@ export default function StaffEventEdit() {
     }
   };
 
-  const handleCreateDiscount = () => {
-    if (!eventId || !role || !discountDraft.code.trim()) return;
-    dispatch(createDiscountCode({ eventId, role: staffRole, body: discountDraft })).then((result) => {
-      if (createDiscountCode.fulfilled.match(result)) {
-        setDiscountDraft({
-          code: "",
-          discount_type: "percent",
-          discount_value: 10,
-          applies_to: "registration",
-          max_uses: 50,
-        });
-      }
-    });
+  const handleCreateDiscount = async (draft: StaffDiscountCodeInput) => {
+    if (!eventId || !role || !draft.code.trim()) return false;
+    const result = await dispatch(
+      createDiscountCode({ eventId, role: staffRole, body: draft }),
+    );
+    return createDiscountCode.fulfilled.match(result);
   };
 
   const handleSaveFolioSegments = (segments: StaffFolioSegmentInput[]) => {
@@ -1111,9 +1204,17 @@ export default function StaffEventEdit() {
     });
   };
 
-  const pageTitle = isNew
-    ? t("staffPortal.eventEdit.createTitle")
-    : t("staffPortal.eventEdit.editTitle");
+  if (isNew) {
+    // Create flow lives on EventCreateWizard (`/staff/events/new`).
+    return <Navigate to="/staff/events/new" replace />;
+  }
+
+  const pageTitle =
+    tab === "overview"
+      ? event?.title ?? t("staffPortal.eventEdit.editTitle")
+      : t(`staffPortal.eventSetup.cards.${tab}.title`, {
+          defaultValue: t("staffPortal.eventEdit.editTitle"),
+        });
 
   if (organizerAccessDenied) {
     return <Navigate to="/staff/events" replace />;
@@ -1124,93 +1225,128 @@ export default function StaffEventEdit() {
 
   if (awaitingEventLoad) {
     return (
-      <StaffPageSkeleton variant="form" className="max-w-4xl px-4 py-6" />
+      <StaffPageSkeleton variant="form" className="max-w-[1280px] px-4 py-6" />
     );
   }
 
-  return (
-    <div className="max-w-4xl mx-auto w-full min-w-0 overflow-x-clip space-y-6">
+  const headerBlock = (
+    <>
       <MetaHelmet title={pageTitle} description={t("staffPortal.eventEdit.subtitle")} />
-
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <Link
-            to="/staff/events"
-            className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-primary mb-2"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            {t("staffPortal.eventEdit.back")}
-          </Link>
-          <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="text-2xl font-bold">{pageTitle}</h1>
-            {event ? <StaffStatusBadge status={event.status} /> : null}
-          </div>
-          <p className="text-sm text-muted-foreground mt-1">
-            {t("staffPortal.eventEdit.subtitle")}
-          </p>
-        </div>
-        {showAdminPublish ? (
-          <Button
-            className="btn-primary shrink-0"
-            disabled={publishingEvent || publishBlocked}
-            onClick={() => setPublishPreviewOpen(true)}
-          >
-            {publishingEvent || loadingPayoutGate ? (
-              <Loader2 className="w-4 h-4 animate-spin mr-2" />
-            ) : (
-              <Rocket className="w-4 h-4 mr-2" />
-            )}
-            {loadingPayoutGate ? t("staffPortal.payouts.loading") : publishActionLabel}
-          </Button>
-        ) : null}
-        {showOrganizerSubmit ? (
-          <Button
-            className="btn-primary shrink-0"
-            disabled={publishingEvent || publishBlocked}
-            onClick={() => setPublishPreviewOpen(true)}
-          >
-            {publishingEvent || loadingPayoutGate ? (
-              <Loader2 className="w-4 h-4 animate-spin mr-2" />
-            ) : (
-              <Rocket className="w-4 h-4 mr-2" />
-            )}
-            {loadingPayoutGate
-              ? t("staffPortal.payouts.loading")
-              : publishActionLabel}
-          </Button>
-        ) : null}
-        {isAdmin && eventStatus === "pending_approval" ? (
-          <Button
-            type="button"
-            variant="outline"
-            className="shrink-0 border-destructive/40 text-destructive hover:bg-destructive/10"
-            disabled={rejectingEventApproval}
-            onClick={() => void handleRejectApproval()}
-          >
-            {rejectingEventApproval ? (
-              <Loader2 className="w-4 h-4 animate-spin mr-2" />
+      <StaffPageHeader
+        back={
+          inEventConsole && tab === "overview"
+            ? undefined
+            : {
+                to:
+                  tab === "overview"
+                    ? "/staff/events"
+                    : eventId
+                      ? eventSetupPath(eventId)
+                      : "/staff/events",
+                label:
+                  tab === "overview"
+                    ? t("staffPortal.eventEdit.back")
+                    : t("staffPortal.eventEdit.overview.backToOverview"),
+              }
+        }
+        title={pageTitle}
+        badge={event ? <StaffStatusBadge status={event.status} /> : undefined}
+        subtitle={
+          tab === "overview"
+            ? t("staffPortal.eventEdit.overview.subtitle")
+            : t(`staffPortal.eventSetup.cards.${tab}.body`, {
+                defaultValue: t("staffPortal.eventEdit.subtitle"),
+              })
+        }
+        trailing={
+          event?.subdomain ? (
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2.5 w-full">
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-[11px] font-medium text-muted-foreground">
+                  {t("staffPortal.eventSetup.subdomainLabel")}
+                </p>
+                <p className="text-sm font-semibold font-mono truncate">
+                  {event.subdomain}.triboosport.com
+                </p>
+              </div>
+              <p className="text-xs text-muted-foreground sm:text-right sm:max-w-xs shrink-0">
+                {event.status === "published" || event.status === "completed"
+                  ? t("staffPortal.eventSetup.subdomainLiveHint")
+                  : t("staffPortal.eventSetup.subdomainDraftHint")}
+              </p>
+            </div>
+          ) : undefined
+        }
+        actions={
+          <>
+            {showAdminPublish ? (
+              <Button
+                className="btn-primary shrink-0"
+                disabled={publishingEvent || publishBlocked}
+                onClick={() => setPublishPreviewOpen(true)}
+              >
+                {publishingEvent || loadingPayoutGate ? (
+                  <Loader2 className="w-4 h-4 animate-spin mr-2" />
+                ) : (
+                  <Rocket className="w-4 h-4 mr-2" />
+                )}
+                {loadingPayoutGate ? t("staffPortal.payouts.loading") : publishActionLabel}
+              </Button>
             ) : null}
-            {t("staffPortal.eventEdit.rejectApproval")}
-          </Button>
-        ) : null}
-        {!isNew && eventId ? (
-          <Button asChild variant="outline" className="shrink-0">
-            <Link to={`/staff/events/${eventId}`}>
-              <LayoutDashboard className="w-4 h-4 mr-2" />
-              {t("staffPortal.events.manage")}
-            </Link>
-          </Button>
-        ) : null}
-        {!isNew && isOrganizer && eventId ? (
-          <Button asChild variant="outline" className="shrink-0">
-            <Link to={`/staff/events/${eventId}/results`}>
-              <Trophy className="w-4 h-4 mr-2" />
-              {t("staffPortal.results.manage")}
-            </Link>
-          </Button>
-        ) : null}
-      </div>
+            {showOrganizerSubmit ? (
+              <Button
+                className="btn-primary shrink-0"
+                disabled={publishingEvent || publishBlocked}
+                onClick={() => setPublishPreviewOpen(true)}
+              >
+                {publishingEvent || loadingPayoutGate ? (
+                  <Loader2 className="w-4 h-4 animate-spin mr-2" />
+                ) : (
+                  <Rocket className="w-4 h-4 mr-2" />
+                )}
+                {loadingPayoutGate
+                  ? t("staffPortal.payouts.loading")
+                  : publishActionLabel}
+              </Button>
+            ) : null}
+            {isAdmin && eventStatus === "pending_approval" ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="shrink-0 border-destructive/40 text-destructive hover:bg-destructive/10"
+                disabled={rejectingEventApproval}
+                onClick={() => void handleRejectApproval()}
+              >
+                {rejectingEventApproval ? (
+                  <Loader2 className="w-4 h-4 animate-spin mr-2" />
+                ) : null}
+                {t("staffPortal.eventEdit.rejectApproval")}
+              </Button>
+            ) : null}
+            {!isNew && eventId && !inEventConsole ? (
+              <Button asChild variant="outline" className="shrink-0">
+                <Link to={`/staff/events/${eventId}`}>
+                  <LayoutDashboard className="w-4 h-4 mr-2" />
+                  {t("staffPortal.events.manage")}
+                </Link>
+              </Button>
+            ) : null}
+            {!isNew && isOrganizer && eventId && !inEventConsole ? (
+              <Button asChild variant="outline" className="shrink-0">
+                <Link to={`/staff/events/${eventId}/results`}>
+                  <Trophy className="w-4 h-4 mr-2" />
+                  {t("staffPortal.results.manage")}
+                </Link>
+              </Button>
+            ) : null}
+          </>
+        }
+      />
+    </>
+  );
 
+  const alertsBlock = (
+    <>
       <PortalErrorAlert
         error={eventDetailError || saveEventError || publishError}
         onRetry={() => {
@@ -1219,14 +1355,12 @@ export default function StaffEventEdit() {
           }
         }}
       />
-
       {loadingPayoutGate ? (
         <div className="rounded-xl border border-border bg-muted/30 p-4 flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="w-4 h-4 animate-spin shrink-0" />
           {t("staffPortal.eventEdit.payoutGateLoading")}
         </div>
       ) : null}
-
       {showPendingBanner ? (
         <div className="rounded-xl border border-primary/30 bg-primary/5 p-4 text-sm text-foreground">
           {isAdmin
@@ -1234,7 +1368,6 @@ export default function StaffEventEdit() {
             : t("staffPortal.eventEdit.pendingApprovalBannerOrganizer")}
         </div>
       ) : null}
-
       {showRejectionBanner ? (
         <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-foreground space-y-1">
           <p className="font-medium text-destructive">
@@ -1245,7 +1378,6 @@ export default function StaffEventEdit() {
           </p>
         </div>
       ) : null}
-
       {showPayoutBlockedBanner ? (
         <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <p className="text-sm text-destructive">
@@ -1264,7 +1396,17 @@ export default function StaffEventEdit() {
           </Button>
         </div>
       ) : null}
+    </>
+  );
 
+  return (
+    <EventEditorLayout
+      header={headerBlock}
+      alerts={alertsBlock}
+      navMobile={<EventEditGuidedNav {...guidedNavProps} variant="mobile" />}
+      navDesktop={<EventEditGuidedNav {...guidedNavProps} variant="desktop" />}
+      preview={editPreview}
+    >
       <EventPublishPreviewDialog
         open={publishPreviewOpen}
         onOpenChange={setPublishPreviewOpen}
@@ -1293,627 +1435,78 @@ export default function StaffEventEdit() {
         onConfirm={() => void handlePublish()}
       />
 
-      <>
-          {!isNew ? (
-            <StaffEventPublishChecklist
+      <Tabs value={tab} onValueChange={handleTabChange} className="w-full">
+        <TabsContent value="overview" className="mt-0">
+          {event ? (
+            <EventEditOverview
+              event={event}
+              categories={eventDetail?.categories ?? []}
               readiness={publishReadiness}
-              onNavigate={setTab}
-              onPayoutSetupClick={handlePayoutSetupNavigate}
-              className="lg:hidden"
+              hasPaidCategories={hasPaidCategories}
+              progressPct={setupProgressPct}
+              requiredDone={setupRequiredDone}
+              publishingEvent={publishingEvent}
+              canEdit={canEditEvents}
+              publishLabel={publishActionLabel}
+              onNavigate={handleTabChange}
+              onPublish={() => setPublishPreviewOpen(true)}
+              onPayoutSetup={handlePayoutSetupNavigate}
             />
           ) : null}
-        <Tabs value={tab} onValueChange={setTab} className="flex flex-col lg:flex-row gap-4 lg:gap-6 items-start">
-          <div
-            className={cn(
-              "w-full lg:w-56 shrink-0 flex flex-col gap-4",
-              "lg:sticky lg:top-4 lg:self-start",
-              "lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:overscroll-y-contain",
-            )}
-          >
-            <VerticalTabsList
-              aria-label={t("staffPortal.eventEdit.sectionsLabel")}
-              className="max-h-[min(360px,55vh)] lg:max-h-none shrink-0"
-            >
-            <VerticalTabsTrigger value="details">
-              <EventSetupStepBadge step={EVENT_SETUP_TAB_STEPS.details} />
-              {t("staffPortal.eventEdit.tabDetails")}
-            </VerticalTabsTrigger>
-            {!isNew ? (
-              <VerticalTabsTrigger value="categories">
-                <EventSetupStepBadge step={EVENT_SETUP_TAB_STEPS.categories} />
-                {t("staffPortal.eventEdit.tabCategories")}
-              </VerticalTabsTrigger>
-            ) : null}
-            {canManageCategories ? (
-              <VerticalTabsTrigger value="discounts">
-                <EventSetupStepBadge step={EVENT_SETUP_TAB_STEPS.discounts} />
-                {t("staffPortal.eventEdit.tabDiscounts")}
-              </VerticalTabsTrigger>
-            ) : null}
-            {canManageCategories ? (
-              <VerticalTabsTrigger value="folios">
-                <EventSetupStepBadge step={EVENT_SETUP_TAB_STEPS.folios} />
-                {t("staffPortal.eventEdit.tabFolios")}
-              </VerticalTabsTrigger>
-            ) : null}
-            {canManageCategories ? (
-              <VerticalTabsTrigger value="waiver">
-                <EventSetupStepBadge step={EVENT_SETUP_TAB_STEPS.waiver} />
-                {t("staffPortal.eventEdit.tabWaiver")}
-              </VerticalTabsTrigger>
-            ) : null}
-            {canManageCategories ? (
-              <VerticalTabsTrigger value="course">
-                <EventSetupStepBadge step={EVENT_SETUP_TAB_STEPS.course} />
-                {t("staffPortal.eventEdit.tabCourse")}
-              </VerticalTabsTrigger>
-            ) : null}
-            {canManageCategories ? (
-              <VerticalTabsTrigger value="media">
-                <EventSetupStepBadge step={EVENT_SETUP_TAB_STEPS.media} />
-                {t("staffPortal.eventEdit.tabMedia")}
-              </VerticalTabsTrigger>
-            ) : null}
-            {canManageCategories ? (
-              <VerticalTabsTrigger value="fields">
-                <EventSetupStepBadge step={EVENT_SETUP_TAB_STEPS.fields} />
-                {t("staffPortal.eventEdit.tabFields")}
-              </VerticalTabsTrigger>
-            ) : null}
-            {canManageCategories ? (
-              <VerticalTabsTrigger value="waves">
-                <EventSetupStepBadge step={EVENT_SETUP_TAB_STEPS.waves} />
-                {t("staffPortal.eventEdit.tabWaves")}
-              </VerticalTabsTrigger>
-            ) : null}
-            {canManageCategories ? (
-              <VerticalTabsTrigger value="waitlist">
-                <EventSetupStepBadge step={EVENT_SETUP_TAB_STEPS.waitlist} />
-                {t("staffPortal.eventEdit.tabWaitlist")}
-              </VerticalTabsTrigger>
-            ) : null}
-            {!isNew && canManageCategories ? (
-              <VerticalTabsTrigger value="extras">
-                <EventSetupStepBadge step={EVENT_SETUP_TAB_STEPS.extras} />
-                {t("staffPortal.eventEdit.tabExtras")}
-              </VerticalTabsTrigger>
-            ) : null}
-            {canManageSponsors ? (
-              <VerticalTabsTrigger value="sponsors">
-                <EventSetupStepBadge step={EVENT_SETUP_TAB_STEPS.sponsors} />
-                {t("staffPortal.eventEdit.tabSponsors")}
-              </VerticalTabsTrigger>
-            ) : null}
-          </VerticalTabsList>
-            {!isNew ? (
-              <StaffEventPublishChecklist
-                readiness={publishReadiness}
-                onNavigate={setTab}
-                onPayoutSetupClick={handlePayoutSetupNavigate}
-                className="hidden lg:block"
-              />
-            ) : null}
-          </div>
-
-          <div className="flex-1 min-w-0 w-full">
+        </TabsContent>
 
           <TabsContent value="details" className="mt-0">
-            <form onSubmit={formik.handleSubmit} className="card-sport p-6 space-y-5">
-              <div className="rounded-xl border border-primary/20 bg-primary/5 px-3 py-2.5 space-y-1">
-                <p className="text-sm font-medium text-foreground">
-                  {t("staffPortal.eventEdit.setupGuide.bannerTitle")}
-                </p>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  {t("staffPortal.eventEdit.setupGuide.bannerBody")}
-                </p>
-              </div>
-              <p className="text-sm text-muted-foreground">
-                {t("staffPortal.eventEdit.detailsHelp")}
-              </p>
-              <div className="grid sm:grid-cols-2 gap-4">
-                <div className="sm:col-span-2 space-y-2">
-                  <Label htmlFor="title">{t("staffPortal.eventEdit.fieldTitle")}</Label>
-                  <Input id="title" {...formik.getFieldProps("title")} />
-                  {formik.touched.title && formik.errors.title ? (
-                    <p className="text-xs text-destructive">{formik.errors.title}</p>
-                  ) : null}
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="sport_type_id">{t("staffPortal.eventEdit.fieldSport")}</Label>
-                  <Select
-                    value={formik.values.sport_type_id > 0 ? String(formik.values.sport_type_id) : ""}
-                    onValueChange={(v) => formik.setFieldValue("sport_type_id", Number(v))}
-                  >
-                    <SelectTrigger id="sport_type_id">
-                      <SelectValue placeholder={t("staffPortal.eventEdit.fieldSportPlaceholder")} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {sportTypes.map((st) => (
-                        <SelectItem key={st.id} value={String(st.id)}>
-                          {st.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  {formik.touched.sport_type_id && formik.errors.sport_type_id ? (
-                    <p className="text-xs text-destructive">{formik.errors.sport_type_id}</p>
-                  ) : null}
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="start_date">{t("staffPortal.eventEdit.fieldStart")}</Label>
-                  <Input
-                    id="start_date"
-                    type="datetime-local"
-                    {...formik.getFieldProps("start_date")}
-                  />
-                  {formik.touched.start_date && formik.errors.start_date ? (
-                    <p className="text-xs text-destructive">{formik.errors.start_date}</p>
-                  ) : null}
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="end_date">{t("staffPortal.eventEdit.fieldEnd")}</Label>
-                  <Input id="end_date" type="datetime-local" {...formik.getFieldProps("end_date")} />
-                  {endDateBeforeStart ? (
-                    <p className="text-xs text-destructive">
-                      {t("staffPortal.eventEdit.validation.endBeforeStart")}
-                    </p>
-                  ) : formik.values.end_date ? (
-                    <p className="text-xs text-muted-foreground">
-                      {t("staffPortal.eventEdit.fieldEndHint")}
-                    </p>
-                  ) : null}
-                  {formik.touched.end_date && formik.errors.end_date ? (
-                    <p className="text-xs text-destructive">{formik.errors.end_date}</p>
-                  ) : null}
-                </div>
-
-                <div className="sm:col-span-2 rounded-xl border border-border/60 bg-muted/20 p-4 space-y-4">
-                  <div>
-                    <p className="text-sm font-semibold">{t("staffPortal.eventEdit.fieldCheckInSection")}</p>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      {t("staffPortal.eventEdit.fieldCheckInSectionHint")}
-                    </p>
-                  </div>
-                  <div className="grid sm:grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="check_in_opens_at">
-                        {t("staffPortal.eventEdit.fieldCheckInOpens")}
-                      </Label>
-                      <Input
-                        id="check_in_opens_at"
-                        type="datetime-local"
-                        {...formik.getFieldProps("check_in_opens_at")}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="check_in_closes_at">
-                        {t("staffPortal.eventEdit.fieldCheckInCloses")}
-                      </Label>
-                      <Input
-                        id="check_in_closes_at"
-                        type="datetime-local"
-                        {...formik.getFieldProps("check_in_closes_at")}
-                      />
-                    </div>
-                  </div>
-                  {checkInAutoWindowHint ? (
-                    <p className="text-xs text-muted-foreground">
-                      {t("staffPortal.eventEdit.fieldCheckInAutoHint", {
-                        opens: checkInAutoWindowHint.opensAtLocal,
-                        closes: checkInAutoWindowHint.closesAtLocal,
-                      })}
-                    </p>
-                  ) : null}
-                  {checkInCapHint ? (
-                    <p className="text-xs text-muted-foreground">
-                      {t("staffPortal.eventEdit.fieldCheckInCapHint", { closes: checkInCapHint })}
-                    </p>
-                  ) : null}
-                  {(formik.touched.check_in_opens_at || formik.touched.check_in_closes_at) &&
-                  (formik.errors.check_in_opens_at || formik.errors.check_in_closes_at) ? (
-                    <p className="text-xs text-destructive">
-                      {formik.errors.check_in_opens_at || formik.errors.check_in_closes_at}
-                    </p>
-                  ) : null}
-                </div>
-
-                <div className="sm:col-span-2 rounded-xl border border-border/60 bg-muted/20 p-4 space-y-4">
-                  <div>
-                    <p className="text-sm font-semibold">
-                      {t("staffPortal.eventEdit.locationSection")}
-                    </p>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      {t("staffPortal.eventEdit.locationSectionHint")}
-                    </p>
-                  </div>
-
-                  <GeoCitySelector
-                    className="w-full"
-                    stateId={geoStateId}
-                    cityId={geoCityId}
-                    cityName={formik.values.location_city}
-                    stateName={formik.values.location_state}
-                    staffRole={isAdmin ? "admin" : "organizer"}
-                    legacySearchResolved={geoLegacySearchResolved}
-                    onChange={(sel) => {
-                      geoUserTouchedRef.current = true;
-                      setGeoStateId(sel.stateId);
-                      setGeoCityId(sel.geoCityId);
-                      setGeoLegacySearchResolved(false);
-                      void formik.setFieldValue("location_city", sel.city);
-                      void formik.setFieldValue("location_state", sel.state);
-                      if (!sel.city) {
-                        void formik.setFieldValue("location_lat", "");
-                        void formik.setFieldValue("location_lng", "");
-                        return;
-                      }
-                      if (sel.lat != null) {
-                        void formik.setFieldValue("location_lat", String(sel.lat));
-                      }
-                      if (sel.lng != null) {
-                        void formik.setFieldValue("location_lng", String(sel.lng));
-                      }
-                    }}
-                  />
-
-                  {citySelectionIncomplete ? (
-                    <p className="text-xs text-destructive">
-                      {t("staffPortal.eventEdit.validation.cityFromCatalog")}
-                    </p>
-                  ) : null}
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                    <div className="space-y-2 sm:col-span-2 lg:col-span-3">
-                      <Label htmlFor="location_name">{t("staffPortal.eventEdit.fieldVenue")}</Label>
-                      <Input id="location_name" {...formik.getFieldProps("location_name")} />
-                    </div>
-
-                    <div className="space-y-2">
-                      <Label htmlFor="location_lat">{t("staffPortal.eventEdit.fieldLat")}</Label>
-                      <Input
-                        id="location_lat"
-                        type="text"
-                        inputMode="decimal"
-                        autoComplete="off"
-                        placeholder="19.4326"
-                        {...formik.getFieldProps("location_lat")}
-                      />
-                    </div>
-
-                    <div className="space-y-2 sm:col-span-2 lg:col-span-2">
-                      <Label htmlFor="location_lng">{t("staffPortal.eventEdit.fieldLng")}</Label>
-                      <Input
-                        id="location_lng"
-                        type="text"
-                        inputMode="decimal"
-                        autoComplete="off"
-                        placeholder="-99.1332"
-                        {...formik.getFieldProps("location_lng")}
-                      />
-                      <p className="text-xs text-muted-foreground">
-                        {t("staffPortal.eventEdit.fieldLocationHint")}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {!isNew && isAdmin ? (
-                  <>
-                    <div className="space-y-2">
-                      <Label htmlFor="status">{t("staffPortal.eventEdit.fieldStatus")}</Label>
-                      <Select
-                        value={formik.values.status}
-                        onValueChange={(v) => formik.setFieldValue("status", v)}
-                      >
-                        <SelectTrigger id="status">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {(
-                            [
-                              ["draft", "staffPortal.events.statusDraft"],
-                              ["pending_approval", "staffPortal.events.statusPendingApproval"],
-                              ["published", "staffPortal.events.statusPublished"],
-                              ["completed", "staffPortal.events.statusCompleted"],
-                              ["cancelled", "staffPortal.events.statusCancelled"],
-                            ] as const
-                          ).map(([value, labelKey]) => (
-                            <SelectItem key={value} value={value}>
-                              {t(labelKey)}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-
-                    <div className="space-y-2">
-                      <Label htmlFor="visibility">{t("staffPortal.eventEdit.fieldVisibility")}</Label>
-                      <Select
-                        value={formik.values.visibility}
-                        onValueChange={(v) => formik.setFieldValue("visibility", v)}
-                      >
-                        <SelectTrigger id="visibility">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {(["public", "private", "unlisted"] as const).map((s) => (
-                            <SelectItem key={s} value={s}>
-                              {t(`staffPortal.eventEdit.visibility.${s}`)}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-
-                    <div className="space-y-2 sm:col-span-2">
-                      <Label htmlFor="fee_presentation">
-                        {t("staffPortal.eventEdit.fieldFeePresentation")}
-                      </Label>
-                      <Select
-                        value={formik.values.fee_presentation}
-                        onValueChange={handleFeePresentationChange}
-                      >
-                        <SelectTrigger id="fee_presentation">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="inherit">
-                            {t("staffPortal.eventEdit.feePresentation.inherit")}
-                          </SelectItem>
-                          <SelectItem value="pass_through">
-                            {t("staffPortal.eventEdit.feePresentation.passThrough")}
-                          </SelectItem>
-                          <SelectItem value="absorb_all">
-                            {t("staffPortal.eventEdit.feePresentation.absorbAll")}
-                          </SelectItem>
-                        </SelectContent>
-                      </Select>
-                      <p className="text-xs text-muted-foreground">
-                        {t("staffPortal.eventEdit.fieldFeePresentationHint")}
-                      </p>
-                      {formik.values.fee_presentation === "inherit" ? (
-                        <p className="text-xs text-muted-foreground rounded-lg border border-border/60 bg-muted/20 px-3 py-2">
-                          {t(
-                            effectiveFeePresentation === "absorb_all"
-                              ? "staffPortal.eventEdit.feePresentationEffectiveAbsorb"
-                              : "staffPortal.eventEdit.feePresentationEffectivePassThrough",
-                          )}
-                        </p>
-                      ) : null}
-                    </div>
-
-                    {eventOrganizerStripeReady ? (
-                      <label className="sm:col-span-2 flex items-start gap-3 rounded-lg border border-border/60 p-3 cursor-pointer">
-                        <Checkbox
-                          checked={formik.values.msi_enabled}
-                          onCheckedChange={(v) =>
-                            formik.setFieldValue("msi_enabled", v === true)
-                          }
-                        />
-                        <span className="text-sm leading-snug">
-                          <span className="font-medium block">
-                            {t("staffPortal.eventEdit.fieldMsiEnabled")}
-                          </span>
-                          <span className="text-muted-foreground text-xs">
-                            {t("staffPortal.eventEdit.fieldMsiEnabledHint")}
-                          </span>
-                        </span>
-                      </label>
-                    ) : null}
-
-                    <label className="sm:col-span-2 flex items-start gap-3 rounded-lg border border-border/60 p-3 cursor-pointer">
-                      <Checkbox
-                        checked={formik.values.requires_waiver}
-                        onCheckedChange={(v) => formik.setFieldValue("requires_waiver", v === true)}
-                      />
-                      <span className="text-sm leading-snug">
-                        <span className="font-medium block">
-                          {t("staffPortal.eventEdit.fieldRequiresWaiver")}
-                        </span>
-                        <span className="text-muted-foreground text-xs">
-                          {t("staffPortal.eventEdit.fieldRequiresWaiverHint")}
-                        </span>
-                      </span>
-                    </label>
-
-                    <label className="sm:col-span-2 flex items-start gap-3 rounded-lg border border-border/60 p-3 cursor-pointer">
-                      <Checkbox
-                        checked={formik.values.auto_deactivate_after_event}
-                        onCheckedChange={(v) =>
-                          formik.setFieldValue("auto_deactivate_after_event", v === true)
-                        }
-                      />
-                      <span className="text-sm leading-snug">
-                        <span className="font-medium block">
-                          {t("staffPortal.eventEdit.fieldAutoDeactivate")}
-                        </span>
-                        <span className="text-muted-foreground text-xs">
-                          {t("staffPortal.eventEdit.fieldAutoDeactivateHint")}
-                        </span>
-                      </span>
-                    </label>
-
-                    <div className="sm:col-span-2">
-                      <StaffEventBibModePicker
-                        groupName="event-bib-mode-details"
-                        value={formik.values.bib_mode}
-                        onChange={(mode) => formik.setFieldValue("bib_mode", mode)}
-                        t={t}
-                      />
-                    </div>
-                  </>
-                ) : null}
-
-                <div className="space-y-2">
-                  <Label htmlFor="max_registrations">
-                    {t("staffPortal.eventEdit.fieldMaxRegs")}
-                  </Label>
-                  <Input
-                    id="max_registrations"
-                    type="number"
-                    min={0}
-                    {...formik.getFieldProps("max_registrations")}
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="max_registrations_per_order">
-                    {t("staffPortal.eventEdit.fieldMaxRegsPerOrder")}
-                  </Label>
-                  <Input
-                    id="max_registrations_per_order"
-                    type="number"
-                    min={1}
-                    max={20}
-                    {...formik.getFieldProps("max_registrations_per_order")}
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    {t("staffPortal.eventEdit.fieldMaxRegsPerOrderHint")}
-                  </p>
-                </div>
-
-                <div className="sm:col-span-2 space-y-2">
-                  <Label>{t("staffPortal.eventEdit.fieldHero")}</Label>
-                  <EventAssetUpload
-                    kind="image"
-                    imageRole="hero"
-                    staffIsAdmin={isAdmin}
-                    previewUrl={heroPreviewUrl}
-                    onSelectFile={(file) => {
-                      if (heroPreviewUrl?.startsWith("blob:")) revokeBlobUrl(heroPreviewUrl);
-                      setHeroPendingFile(file);
-                      setHeroPreviewUrl(createBlobPreviewUrl(file));
-                    }}
-                    onClear={() => {
-                      if (heroPreviewUrl?.startsWith("blob:")) revokeBlobUrl(heroPreviewUrl);
-                      setHeroPendingFile(null);
-                      setHeroPreviewUrl(null);
-                      void formik.setFieldValue("hero_image_url", "");
-                    }}
-                  />
-                  <Input
-                    id="hero_image_url"
-                    placeholder={t("staffPortal.eventEdit.fieldHeroUrlFallback")}
-                    {...formik.getFieldProps("hero_image_url")}
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    {t("staffPortal.eventEdit.fieldHeroHint")}
-                  </p>
-                </div>
-
-                <div className="sm:col-span-2 space-y-2">
-                  <Label>{t("staffPortal.eventEdit.fieldBanner")}</Label>
-                  <EventAssetUpload
-                    kind="image"
-                    imageRole="banner"
-                    staffIsAdmin={isAdmin}
-                    previewUrl={bannerPreviewUrl}
-                    onSelectFile={(file) => {
-                      if (bannerPreviewUrl?.startsWith("blob:")) revokeBlobUrl(bannerPreviewUrl);
-                      setBannerPendingFile(file);
-                      setBannerPreviewUrl(createBlobPreviewUrl(file));
-                    }}
-                    onClear={() => {
-                      if (bannerPreviewUrl?.startsWith("blob:")) revokeBlobUrl(bannerPreviewUrl);
-                      setBannerPendingFile(null);
-                      setBannerPreviewUrl(null);
-                      void formik.setFieldValue("banner_image_url", "");
-                    }}
-                  />
-                  <Input
-                    id="banner_image_url"
-                    placeholder={t("staffPortal.eventEdit.fieldBannerUrlFallback")}
-                    {...formik.getFieldProps("banner_image_url")}
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    {t("staffPortal.eventEdit.fieldBannerHint")}
-                  </p>
-                </div>
-
-                {!isNew ? (
-                  <>
-                    <div className="space-y-2">
-                      <Label htmlFor="registration_opens_at">
-                        {t("staffPortal.eventEdit.fieldRegOpens")}
-                      </Label>
-                      <Input
-                        id="registration_opens_at"
-                        type="datetime-local"
-                        {...formik.getFieldProps("registration_opens_at")}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="registration_closes_at">
-                        {t("staffPortal.eventEdit.fieldRegCloses")}
-                      </Label>
-                      <Input
-                        id="registration_closes_at"
-                        type="datetime-local"
-                        {...formik.getFieldProps("registration_closes_at")}
-                      />
-                    </div>
-                  </>
-                ) : null}
-
-                <div className="sm:col-span-2 space-y-2">
-                  <Label htmlFor="short_description">
-                    {t("staffPortal.eventEdit.fieldShortDesc")}
-                  </Label>
-                  <Textarea
-                    id="short_description"
-                    rows={2}
-                    {...formik.getFieldProps("short_description")}
-                  />
-                </div>
-
-                <div className="sm:col-span-2 space-y-2">
-                  <Label htmlFor="description">{t("staffPortal.eventEdit.fieldDesc")}</Label>
-                  <p className="text-xs text-muted-foreground">
-                    {t("staffPortal.eventEdit.fieldDescHint")}
-                  </p>
-                  <RichHtmlEditor
-                    ref={descriptionEditorRef}
-                    value={formik.values.description}
-                    onChange={(html) => {
-                      descriptionHtmlRef.current = html;
-                      void formik.setFieldValue("description", html);
-                    }}
-                    onStageImage={stageDescriptionImage}
-                    placeholder={t("staffPortal.eventEdit.fieldDescPlaceholder")}
-                  />
-                </div>
-              </div>
-
-              <StaffFormMissingChips
-                items={eventDetailsMissing}
-                showCompleteState={eventDetailsMissing.length === 0}
-              />
-
-              <Button
-                type="submit"
-                disabled={
-                  savingEvent ||
-                  uploadingAssets ||
-                  sportTypes.length === 0 ||
-                  formik.values.sport_type_id <= 0
-                }
-                className="w-full sm:w-auto"
-              >
-                {savingEvent || uploadingAssets ? (
-                  <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                ) : (
-                  <Save className="w-4 h-4 mr-2" />
-                )}
-                {uploadingAssets
-                  ? t("staffPortal.eventEdit.savingAssets")
-                  : isNew
-                    ? t("staffPortal.eventEdit.create")
-                    : t("staffPortal.eventEdit.save")}
-              </Button>
-            </form>
+            <EventEditDetailsForm
+              formik={formik}
+              t={t}
+              sportTypes={sportTypes}
+              isAdmin={isAdmin}
+              isNew={isNew}
+              endDateBeforeStart={endDateBeforeStart}
+              checkInAutoWindowHint={checkInAutoWindowHint}
+              checkInCapHint={checkInCapHint}
+              citySelectionIncomplete={citySelectionIncomplete}
+              geoStateId={geoStateId}
+              geoCityId={geoCityId}
+              geoLegacySearchResolved={geoLegacySearchResolved}
+              setGeoStateId={setGeoStateId}
+              setGeoCityId={setGeoCityId}
+              setGeoLegacySearchResolved={setGeoLegacySearchResolved}
+              geoUserTouchedRef={geoUserTouchedRef}
+              effectiveFeePresentation={effectiveFeePresentation}
+              eventOrganizerStripeReady={Boolean(eventOrganizerStripeReady)}
+              onFeePresentationChange={handleFeePresentationChange}
+              heroPreviewUrl={heroPreviewUrl}
+              bannerPreviewUrl={bannerPreviewUrl}
+              onHeroSelectFile={(file) => {
+                if (heroPreviewUrl?.startsWith("blob:")) revokeBlobUrl(heroPreviewUrl);
+                setHeroPendingFile(file);
+                setHeroPreviewUrl(createBlobPreviewUrl(file));
+              }}
+              onHeroClear={() => {
+                if (heroPreviewUrl?.startsWith("blob:")) revokeBlobUrl(heroPreviewUrl);
+                setHeroPendingFile(null);
+                setHeroPreviewUrl(null);
+                void formik.setFieldValue("hero_image_url", "");
+              }}
+              onBannerSelectFile={(file) => {
+                if (bannerPreviewUrl?.startsWith("blob:")) revokeBlobUrl(bannerPreviewUrl);
+                setBannerPendingFile(file);
+                setBannerPreviewUrl(createBlobPreviewUrl(file));
+              }}
+              onBannerClear={() => {
+                if (bannerPreviewUrl?.startsWith("blob:")) revokeBlobUrl(bannerPreviewUrl);
+                setBannerPendingFile(null);
+                setBannerPreviewUrl(null);
+                void formik.setFieldValue("banner_image_url", "");
+              }}
+              descriptionEditorRef={descriptionEditorRef}
+              descriptionHtmlRef={descriptionHtmlRef}
+              stageDescriptionImage={stageDescriptionImage}
+              eventDetailsMissing={eventDetailsMissing}
+              savingEvent={savingEvent}
+              uploadingAssets={uploadingAssets}
+            />
           </TabsContent>
 
           {!isNew ? (
@@ -1947,327 +1540,30 @@ export default function StaffEventEdit() {
 
           {canManageSponsors ? (
             <TabsContent value="sponsors" className="mt-0 space-y-4">
-              <div className="card-sport p-6 space-y-4">
-                <div>
-                  <h2 className="font-semibold">{t("staffPortal.eventEdit.sponsorsTitle")}</h2>
-                  <p className="text-sm text-muted-foreground mt-1">
-                    {t("staffPortal.eventEdit.sponsorsHelp")}
-                  </p>
-                </div>
-                {sponsorsError ? (
-                  <p className="text-sm text-destructive">{sponsorsError}</p>
-                ) : null}
-
-                <div className="space-y-3">
-                  {sponsorDrafts.map((s, i) => (
-                    <div key={i} className="grid sm:grid-cols-12 gap-2 items-end">
-                      <Input
-                        className="sm:col-span-4"
-                        placeholder={t("staffPortal.eventEdit.sponsorName")}
-                        value={s.name}
-                        onChange={(e) => {
-                          const next = [...sponsorDrafts];
-                          next[i] = { ...next[i], name: e.target.value };
-                          setSponsorDrafts(next);
-                        }}
-                      />
-                      <Input
-                        className="sm:col-span-3"
-                        placeholder={t("staffPortal.eventEdit.sponsorLogo")}
-                        value={s.logo_url ?? ""}
-                        onChange={(e) => {
-                          const next = [...sponsorDrafts];
-                          next[i] = { ...next[i], logo_url: e.target.value };
-                          setSponsorDrafts(next);
-                        }}
-                      />
-                      <div className="sm:col-span-12">
-                        <EventAssetUpload
-                          kind="image"
-                          imageRole="sponsor"
-                          staffIsAdmin={isAdmin}
-                          compact
-                          previewUrl={s.logo_url ?? null}
-                          onSelectFile={(file) => {
-                            sponsorPendingRef.current.set(i, file);
-                            const preview = createBlobPreviewUrl(file);
-                            const next = [...sponsorDrafts];
-                            next[i] = { ...next[i], logo_url: preview };
-                            setSponsorDrafts(next);
-                          }}
-                          onClear={() => {
-                            sponsorPendingRef.current.delete(i);
-                            const next = [...sponsorDrafts];
-                            next[i] = { ...next[i], logo_url: "" };
-                            setSponsorDrafts(next);
-                          }}
-                        />
-                      </div>
-                      <Select
-                        value={s.tier ?? "partner"}
-                        onValueChange={(v) => {
-                          const next = [...sponsorDrafts];
-                          next[i] = { ...next[i], tier: v as SponsorTier };
-                          setSponsorDrafts(next);
-                        }}
-                      >
-                        <SelectTrigger className="sm:col-span-3">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {(["title", "gold", "silver", "bronze", "partner"] as SponsorTier[]).map(
-                            (tier) => (
-                              <SelectItem key={tier} value={tier}>
-                                {t(`staffPortal.eventEdit.sponsorTier.${tier}`)}
-                              </SelectItem>
-                            ),
-                          )}
-                        </SelectContent>
-                      </Select>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="text-destructive sm:col-span-1"
-                        onClick={() =>
-                          setSponsorDrafts(sponsorDrafts.filter((_, idx) => idx !== i))
-                        }
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() =>
-                      setSponsorDrafts([
-                        ...sponsorDrafts,
-                        { name: "", tier: "partner", sort_order: sponsorDrafts.length },
-                      ])
-                    }
-                  >
-                    <Plus className="w-4 h-4 mr-2" />
-                    {t("staffPortal.eventEdit.addSponsor")}
-                  </Button>
-                  <Button
-                    type="button"
-                    onClick={() => void handleSaveSponsors()}
-                    disabled={savingSponsors || uploadingAssets}
-                  >
-                    {savingSponsors ? (
-                      <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                    ) : (
-                      <Save className="w-4 h-4 mr-2" />
-                    )}
-                    {t("staffPortal.eventEdit.saveSponsors")}
-                  </Button>
-                </div>
-              </div>
+              <EventEditSponsorsSection
+                initialSponsors={sponsorDrafts}
+                sponsorPendingRef={sponsorPendingRef}
+                sponsorsError={sponsorsError}
+                savingSponsors={savingSponsors}
+                uploadingAssets={uploadingAssets}
+                isAdmin={isAdmin}
+                onSave={(sponsors) => void handleSaveSponsors(sponsors)}
+                createBlobPreviewUrl={createBlobPreviewUrl}
+                t={t}
+              />
             </TabsContent>
           ) : null}
 
           {canManageCategories ? (
             <TabsContent value="fields" className="mt-0 space-y-4">
-              <div className="card-sport p-6 space-y-4">
-                <h2 className="font-semibold">{t("staffPortal.eventEdit.fieldsTitle")}</h2>
-                <p className="text-sm text-muted-foreground">
-                  {t("staffPortal.eventEdit.fieldsSubtitle")}
-                </p>
-                <StaffRegistrationFieldsGuide />
-                {fieldsError ? <p className="text-sm text-destructive">{fieldsError}</p> : null}
-                <div className="space-y-3">
-                  {fieldDrafts.map((f, i) => {
-                    const overlapKind = matchBuiltinRegistrationField(f.label);
-                    const overlapSeverity = overlapKind
-                      ? builtinOverlapSeverity(overlapKind)
-                      : null;
-                    return (
-                    <div key={i} className="space-y-2 p-3 rounded-xl border border-border/70">
-                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                        <Input
-                          className="flex-1 min-w-0"
-                          placeholder={t("staffPortal.eventEdit.fieldLabel")}
-                          value={f.label}
-                          onChange={(e) => {
-                            const next = [...fieldDrafts];
-                            next[i] = { ...next[i], label: e.target.value };
-                            setFieldDrafts(next);
-                          }}
-                        />
-                        <Select
-                          value={f.field_type}
-                          onValueChange={(v) => {
-                            const next = [...fieldDrafts];
-                            next[i] = {
-                              ...next[i],
-                              field_type: v,
-                              options: v === "select" ? next[i].options ?? [""] : undefined,
-                            };
-                            setFieldDrafts(next);
-                          }}
-                        >
-                          <SelectTrigger className="w-full sm:w-40 shrink-0">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {(["text", "textarea", "select", "checkbox", "number", "date"] as const).map(
-                              (type) => (
-                                <SelectItem key={type} value={type}>
-                                  {t(`staffPortal.eventEdit.fieldType.${type}`)}
-                                </SelectItem>
-                              ),
-                            )}
-                          </SelectContent>
-                        </Select>
-                        <label
-                          htmlFor={`field-required-${i}`}
-                          className="inline-flex items-center gap-2 h-10 px-2.5 rounded-lg border border-border/70 bg-card shrink-0 whitespace-nowrap text-sm font-medium cursor-pointer select-none"
-                        >
-                          <Checkbox
-                            id={`field-required-${i}`}
-                            checked={Boolean(f.is_required)}
-                            onCheckedChange={(checked) => {
-                              const next = [...fieldDrafts];
-                              next[i] = { ...next[i], is_required: checked === true };
-                              setFieldDrafts(next);
-                            }}
-                          />
-                          {t("staffPortal.eventEdit.fieldRequired")}
-                        </label>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="text-destructive shrink-0 self-end sm:self-center"
-                          onClick={() => setFieldDrafts(fieldDrafts.filter((_, idx) => idx !== i))}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </Button>
-                      </div>
-                      {overlapKind && overlapSeverity ? (
-                        <p
-                          className={cn(
-                            "flex items-start gap-2 text-xs rounded-lg border px-3 py-2",
-                            overlapSeverity === "duplicate" || overlapSeverity === "derived"
-                              ? "border-destructive/30 bg-destructive/10 text-destructive"
-                              : "border-primary/25 bg-primary/10 text-foreground",
-                          )}
-                          role="status"
-                        >
-                          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden />
-                          <span>
-                            {t(`staffPortal.eventEdit.builtinFields.overlap.${overlapSeverity}`, {
-                              field: t(`staffPortal.eventEdit.builtinFields.kinds.${overlapKind}`),
-                            })}
-                          </span>
-                        </p>
-                      ) : null}
-                      {f.field_type === "select" ? (
-                        <div className="space-y-2 pl-1">
-                          <p className="text-xs text-muted-foreground">
-                            {t("staffPortal.eventEdit.fieldOptions")}
-                          </p>
-                          {(f.options ?? []).map((opt, oi) => (
-                            <div key={oi} className="flex gap-2">
-                              <Input
-                                className="flex-1"
-                                placeholder={t("staffPortal.eventEdit.fieldOptionPlaceholder")}
-                                value={opt}
-                                onChange={(e) => {
-                                  const next = [...fieldDrafts];
-                                  const opts = [...(next[i].options ?? [])];
-                                  opts[oi] = e.target.value;
-                                  next[i] = { ...next[i], options: opts };
-                                  setFieldDrafts(next);
-                                }}
-                              />
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                className="text-destructive shrink-0"
-                                onClick={() => {
-                                  const next = [...fieldDrafts];
-                                  next[i] = {
-                                    ...next[i],
-                                    options: (next[i].options ?? []).filter((_, idx) => idx !== oi),
-                                  };
-                                  setFieldDrafts(next);
-                                }}
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </Button>
-                            </div>
-                          ))}
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              const next = [...fieldDrafts];
-                              next[i] = {
-                                ...next[i],
-                                options: [...(next[i].options ?? []), ""],
-                              };
-                              setFieldDrafts(next);
-                            }}
-                          >
-                            <Plus className="w-3 h-3 mr-1" />
-                            {t("staffPortal.eventEdit.addOption")}
-                          </Button>
-                        </div>
-                      ) : null}
-                      <StaffCategoryScopePicker
-                        groupName={`registration-field-scope-${i}`}
-                        scopeType={f.scope_type ?? "all_categories"}
-                        categoryIds={f.category_ids ?? []}
-                        categories={eventDetail?.categories ?? []}
-                        t={t}
-                        onChange={(patch) => {
-                          const next = [...fieldDrafts];
-                          next[i] = { ...next[i], ...patch };
-                          setFieldDrafts(next);
-                        }}
-                      />
-                    </div>
-                    );
-                  })}
-                </div>
-                <div className="flex gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() =>
-                      setFieldDrafts([
-                        ...fieldDrafts,
-                        {
-                          label: "",
-                          field_type: "text",
-                          is_required: false,
-                          sort_order: fieldDrafts.length,
-                          scope_type: "all_categories",
-                          category_ids: [],
-                        },
-                      ])
-                    }
-                  >
-                    <Plus className="w-4 h-4 mr-2" />
-                    {t("staffPortal.eventEdit.addField")}
-                  </Button>
-                  <Button type="button" onClick={handleSaveFields} disabled={savingFields}>
-                    {savingFields ? (
-                      <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                    ) : (
-                      <Save className="w-4 h-4 mr-2" />
-                    )}
-                    {t("staffPortal.eventEdit.saveFields")}
-                  </Button>
-                </div>
-              </div>
+              <EventEditFieldsSection
+                initialFields={fieldDrafts}
+                categories={eventDetail?.categories ?? []}
+                fieldsError={fieldsError}
+                savingFields={savingFields}
+                onSave={handleSaveFields}
+                t={t}
+              />
             </TabsContent>
           ) : null}
 
@@ -2287,122 +1583,24 @@ export default function StaffEventEdit() {
 
           {canManageCategories ? (
             <TabsContent value="waves" className="mt-0 space-y-4">
-              <div className="card-sport p-6 space-y-4">
-                <h2 className="font-semibold">{t("staffPortal.eventEdit.wavesTitle")}</h2>
-                <p className="text-sm text-muted-foreground">
-                  {t("staffPortal.eventEdit.wavesSubtitle")}
-                </p>
-                {wavesError ? <p className="text-sm text-destructive">{wavesError}</p> : null}
-                <div className="space-y-3">
-                  {waveDrafts.map((w, i) => (
-                    <div key={i} className="grid sm:grid-cols-12 gap-2 items-end">
-                      <Input
-                        className="sm:col-span-3"
-                        placeholder={t("staffPortal.eventEdit.waveName")}
-                        value={w.name}
-                        onChange={(e) => {
-                          const next = [...waveDrafts];
-                          next[i] = { ...next[i], name: e.target.value };
-                          setWaveDrafts(next);
-                        }}
-                      />
-                      <Input
-                        className="sm:col-span-3"
-                        type="datetime-local"
-                        value={w.starts_at}
-                        onChange={(e) => {
-                          const next = [...waveDrafts];
-                          next[i] = { ...next[i], starts_at: e.target.value };
-                          setWaveDrafts(next);
-                        }}
-                      />
-                      <Select
-                        value={w.event_category_id ? String(w.event_category_id) : "all"}
-                        onValueChange={(v) => {
-                          const next = [...waveDrafts];
-                          next[i] = {
-                            ...next[i],
-                            event_category_id: v === "all" ? null : Number(v),
-                          };
-                          setWaveDrafts(next);
-                        }}
-                      >
-                        <SelectTrigger className="sm:col-span-3">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="all">{t("staffPortal.eventEdit.waveAllCategories")}</SelectItem>
-                          {(eventDetail?.categories ?? []).map((c) => (
-                            <SelectItem key={c.id} value={String(c.id)}>
-                              {c.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <Input
-                        className="sm:col-span-2"
-                        type="number"
-                        min={0}
-                        placeholder={t("staffPortal.eventEdit.waveCapacity")}
-                        value={w.capacity ?? ""}
-                        onChange={(e) => {
-                          const next = [...waveDrafts];
-                          next[i] = {
-                            ...next[i],
-                            capacity: e.target.value ? Number(e.target.value) : null,
-                          };
-                          setWaveDrafts(next);
-                        }}
-                      />
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="text-destructive"
-                        onClick={() => setWaveDrafts(waveDrafts.filter((_, idx) => idx !== i))}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-                <div className="flex gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() =>
-                      setWaveDrafts([
-                        ...waveDrafts,
-                        { name: "", starts_at: "", sort_order: waveDrafts.length },
-                      ])
-                    }
-                  >
-                    <Plus className="w-4 h-4 mr-2" />
-                    {t("staffPortal.eventEdit.addWave")}
-                  </Button>
-                  <Button type="button" onClick={handleSaveWaves} disabled={savingWaves}>
-                    {savingWaves ? (
-                      <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                    ) : (
-                      <Save className="w-4 h-4 mr-2" />
-                    )}
-                    {t("staffPortal.eventEdit.saveWaves")}
-                  </Button>
-                </div>
-              </div>
+              <EventEditWavesSection
+                initialWaves={waveDrafts}
+                categories={eventDetail?.categories ?? []}
+                wavesError={wavesError}
+                savingWaves={savingWaves}
+                onSave={handleSaveWaves}
+                t={t}
+              />
             </TabsContent>
           ) : null}
 
           {canManageEventContent ? (
             <TabsContent value="course" className="mt-0 space-y-4">
-              <div className="card-sport p-6 space-y-4">
-                <div>
-                  <h2 className="font-semibold">{t("staffPortal.eventEdit.courseTitle")}</h2>
-                  <p className="text-sm text-muted-foreground mt-1">
-                    {t("staffPortal.eventEdit.courseSubtitleVisual")}
-                  </p>
-                </div>
-                {courseError ? <p className="text-sm text-destructive">{courseError}</p> : null}
+              <SectionShell
+                title={t("staffPortal.eventEdit.courseTitle")}
+                hint={t("staffPortal.eventEdit.courseSubtitleVisual")}
+              >
+                {courseError ? <p className="text-xs text-destructive">{courseError}</p> : null}
                 <StaffCourseSummaryCard
                   course={courseDraft}
                   startLat={formik.values.location_lat || event?.location_lat}
@@ -2419,191 +1617,41 @@ export default function StaffEventEdit() {
                   eventLng={formik.values.location_lng || event?.location_lng}
                   onEventLocationChange={handleEventLocationFromCourse}
                 />
-              </div>
+              </SectionShell>
             </TabsContent>
           ) : null}
 
           {canManageCategories ? (
             <TabsContent value="discounts" className="mt-0 space-y-4">
-              <div className="card-sport p-6 space-y-4">
-                <h2 className="font-semibold">{t("staffPortal.eventEdit.discountsTitle")}</h2>
-                <p className="text-sm text-muted-foreground">
-                  {t("staffPortal.eventEdit.discountsSubtitle")}
-                </p>
-                {discountCodesError ? (
-                  <p className="text-sm text-destructive">{discountCodesError}</p>
-                ) : null}
-                <div className="space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1.5 sm:col-span-2">
-                      <Label className="text-xs text-muted-foreground">
-                        {t("staffPortal.eventEdit.discountCode")}
-                      </Label>
-                      <Input
-                        className="h-10 font-mono uppercase"
-                        placeholder={t("staffPortal.eventEdit.discountCode")}
-                        value={discountDraft.code}
-                        onChange={(e) =>
-                          setDiscountDraft({
-                            ...discountDraft,
-                            code: e.target.value.toUpperCase(),
-                          })
-                        }
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label className="text-xs text-muted-foreground">
-                        {t("staffPortal.eventEdit.discountType")}
-                      </Label>
-                      <Select
-                        value={discountDraft.discount_type ?? "percent"}
-                        onValueChange={(v) =>
-                          setDiscountDraft({
-                            ...discountDraft,
-                            discount_type: v as "percent" | "fixed_cents",
-                          })
-                        }
-                      >
-                        <SelectTrigger className="h-10">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="percent">
-                            {t("staffPortal.eventEdit.discountPercent")}
-                          </SelectItem>
-                          <SelectItem value="fixed_cents">
-                            {t("staffPortal.eventEdit.discountFixed")}
-                          </SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="space-y-1.5 min-w-0">
-                        <Label className="text-xs text-muted-foreground">
-                          {t("staffPortal.eventEdit.discountValue")}
-                        </Label>
-                        <Input
-                          type="number"
-                          min={1}
-                          className="h-10"
-                          placeholder={t("staffPortal.eventEdit.discountValue")}
-                          value={discountDraft.discount_value}
-                          onChange={(e) =>
-                            setDiscountDraft({
-                              ...discountDraft,
-                              discount_value: Number(e.target.value),
-                            })
-                          }
-                        />
-                      </div>
-                      <div className="space-y-1.5 min-w-0">
-                        <Label className="text-xs text-muted-foreground">
-                          {t("staffPortal.eventEdit.discountMaxUses")}
-                        </Label>
-                        <Input
-                          type="number"
-                          min={1}
-                          className="h-10"
-                          placeholder={t("staffPortal.eventEdit.discountMaxUses")}
-                          value={discountDraft.max_uses ?? ""}
-                          onChange={(e) => {
-                            const raw = e.target.value;
-                            setDiscountDraft({
-                              ...discountDraft,
-                              max_uses: raw === "" ? null : Math.max(1, Number(raw) || 1),
-                            });
-                          }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                  <Button
-                    type="button"
-                    className="h-10 w-full sm:w-auto sm:min-w-[12rem] px-5"
-                    onClick={handleCreateDiscount}
-                    disabled={savingDiscountCode || !discountDraft.code.trim()}
-                  >
-                    {savingDiscountCode ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Plus className="w-4 h-4" />
-                    )}
-                    {t("staffPortal.eventEdit.addDiscount")}
-                  </Button>
-                </div>
-                {discountCodes.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    {t("staffPortal.eventEdit.noDiscounts")}
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {discountCodes.map((dc) => (
-                      <div
-                        key={dc.id}
-                        className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-border bg-card/40 px-4 py-3"
-                      >
-                        <div className="min-w-0 space-y-0.5">
-                          <p className="font-mono font-semibold text-foreground tracking-wide">
-                            {dc.code}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {dc.discount_type === "percent"
-                              ? `${dc.discount_value}%`
-                              : `$${(dc.discount_value / 100).toLocaleString(numLocale)} MXN`}
-                            {" · "}
-                            {t("staffPortal.eventEdit.discountUses", {
-                              used: dc.used_count,
-                              max: dc.max_uses ?? "∞",
-                            })}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="h-9"
-                            onClick={() =>
-                              eventId &&
-                              dispatch(
-                                updateDiscountCode({
-                                  eventId,
-                                  codeId: dc.id,
-                                  role: staffRole,
-                                  patch: { is_active: !Boolean(dc.is_active) },
-                                }),
-                              )
-                            }
-                          >
-                            {Boolean(dc.is_active)
-                              ? t("staffPortal.eventEdit.deactivateDiscount")
-                              : t("staffPortal.eventEdit.activateDiscount")}
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            className="h-9 w-9 p-0 text-destructive hover:text-destructive hover:bg-destructive/10"
-                            aria-label={t("staffPortal.eventEdit.deleteDiscount")}
-                            onClick={() =>
-                              eventId &&
-                              dispatch(
-                                deleteDiscountCode({
-                                  eventId,
-                                  codeId: dc.id,
-                                  role: staffRole,
-                                }),
-                              )
-                            }
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
+              <EventEditDiscountsSection
+                discountCodes={discountCodes}
+                discountCodesError={discountCodesError}
+                savingDiscountCode={savingDiscountCode}
+                numLocale={numLocale}
+                onCreate={handleCreateDiscount}
+                onToggleActive={(codeId, isActive) => {
+                  if (!eventId) return;
+                  void dispatch(
+                    updateDiscountCode({
+                      eventId,
+                      codeId,
+                      role: staffRole,
+                      patch: { is_active: !isActive },
+                    }),
+                  );
+                }}
+                onDelete={(codeId) => {
+                  if (!eventId) return;
+                  void dispatch(
+                    deleteDiscountCode({
+                      eventId,
+                      codeId,
+                      role: staffRole,
+                    }),
+                  );
+                }}
+                t={t}
+              />
             </TabsContent>
           ) : null}
 
@@ -2653,201 +1701,55 @@ export default function StaffEventEdit() {
 
           {canManageCategories ? (
             <TabsContent value="waitlist" className="mt-0 space-y-4">
-              <div className="card-sport p-6 space-y-4">
-                <h2 className="font-semibold">{t("staffPortal.eventEdit.waitlistTitle")}</h2>
-                <p className="text-sm text-muted-foreground">
-                  {t("staffPortal.eventEdit.waitlistSubtitle")}
-                </p>
-                {waitlistError ? <p className="text-sm text-destructive">{waitlistError}</p> : null}
-                {loadingWaitlist ? (
-                  <StaffTableSkeleton rows={4} columns={3} />
-                ) : waitlistEntries.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    {t("staffPortal.eventEdit.waitlistEmpty")}
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {waitlistEntries.map((entry) => (
-                      <div
-                        key={entry.id}
-                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl border border-border"
-                      >
-                        <div>
-                          <p className="font-medium">
-                            {entry.athlete_first_name} {entry.athlete_last_name}
-                          </p>
-                          <p className="text-xs text-muted-foreground">{entry.athlete_email}</p>
-                          <p className="text-xs text-muted-foreground mt-1">
-                            {entry.category_name} · #{entry.position} ·{" "}
-                            {t(`staffPortal.eventEdit.waitlistStatus.${entry.status}`, {
-                              defaultValue: entry.status,
-                            })}
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap gap-2 shrink-0">
-                        {entry.status === "waiting" && eventId ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            disabled={offeringWaitlist}
-                            onClick={() =>
-                              dispatch(
-                                offerWaitlistSpot({
-                                  eventId,
-                                  role: staffRole,
-                                  waitlistEntryId: entry.id,
-                                }),
-                              )
-                            }
-                          >
-                            {t("staffPortal.eventEdit.waitlistOffer")}
-                          </Button>
-                        ) : null}
-                        {(entry.status === "waiting" || entry.status === "offered") && eventId ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={offeringWaitlist}
-                            className="text-destructive border-destructive/40"
-                            onClick={() =>
-                              dispatch(
-                                revokeWaitlistEntry({
-                                  eventId,
-                                  role: staffRole,
-                                  waitlistEntryId: entry.id,
-                                }),
-                              )
-                            }
-                          >
-                            {t("staffPortal.eventEdit.waitlistRevoke")}
-                          </Button>
-                        ) : null}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
+              <EventEditWaitlistSection
+                waitlistEntries={waitlistEntries}
+                waitlistError={waitlistError}
+                loadingWaitlist={loadingWaitlist}
+                offeringWaitlist={offeringWaitlist}
+                onOffer={(waitlistEntryId) => {
+                  if (!eventId) return;
+                  void dispatch(
+                    offerWaitlistSpot({
+                      eventId,
+                      role: staffRole,
+                      waitlistEntryId,
+                    }),
+                  );
+                }}
+                onRevoke={(waitlistEntryId) => {
+                  if (!eventId) return;
+                  void dispatch(
+                    revokeWaitlistEntry({
+                      eventId,
+                      role: staffRole,
+                      waitlistEntryId,
+                    }),
+                  );
+                }}
+                t={t}
+              />
             </TabsContent>
           ) : null}
 
           {canManageCategories ? (
             <TabsContent value="media" className="mt-0 space-y-4">
-              <div className="card-sport p-6 space-y-4">
-                <h2 className="font-semibold">{t("staffPortal.eventEdit.mediaTitle")}</h2>
-                <p className="text-sm text-muted-foreground">
-                  {t("staffPortal.eventEdit.mediaSubtitle")}
-                </p>
-                {eventMediaError ? (
-                  <p className="text-sm text-destructive">{eventMediaError}</p>
-                ) : null}
-                {loadingEventMedia ? (
-                  <StaffFormSkeleton fields={4} />
-                ) : (
-                  <div className="space-y-3">
-                    {mediaDrafts.map((m, i) => (
-                      <div key={i} className="grid sm:grid-cols-12 gap-2 items-end">
-                        <Input
-                          className="sm:col-span-3"
-                          placeholder={t("staffPortal.eventEdit.mediaType")}
-                          value={m.asset_type}
-                          onChange={(e) => {
-                            const next = [...mediaDrafts];
-                            next[i] = { ...next[i], asset_type: e.target.value };
-                            setMediaDrafts(next);
-                          }}
-                        />
-                        <div className="sm:col-span-7 space-y-2">
-                          <Input
-                            placeholder="https://..."
-                            value={m.url.startsWith("blob:") ? "" : m.url}
-                            onChange={(e) => {
-                              const next = [...mediaDrafts];
-                              next[i] = { ...next[i], url: e.target.value };
-                              setMediaDrafts(next);
-                            }}
-                          />
-                          <EventAssetUpload
-                            kind="image"
-                            imageRole={resolveEventImageRole(m.asset_type)}
-                            staffIsAdmin={isAdmin}
-                            compact
-                            previewUrl={
-                              m.url.startsWith("blob:") || m.url.startsWith("http")
-                                ? m.url
-                                : null
-                            }
-                            onSelectFile={(file) => {
-                              mediaPendingRef.current.set(i, file);
-                              const blob = createBlobPreviewUrl(file);
-                              const next = [...mediaDrafts];
-                              next[i] = { ...next[i], url: blob ?? "" };
-                              setMediaDrafts(next);
-                            }}
-                            onClear={() => {
-                              mediaPendingRef.current.delete(i);
-                              const next = [...mediaDrafts];
-                              if (next[i]?.url.startsWith("blob:")) {
-                                revokeBlobUrl(next[i].url);
-                              }
-                              next[i] = { ...next[i], url: "" };
-                              setMediaDrafts(next);
-                            }}
-                          />
-                        </div>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="text-destructive sm:col-span-1"
-                          onClick={() =>
-                            setMediaDrafts(mediaDrafts.filter((_, idx) => idx !== i))
-                          }
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <div className="flex gap-2 flex-wrap">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() =>
-                      setMediaDrafts([
-                        ...mediaDrafts,
-                        {
-                          asset_type: "gallery",
-                          url: "",
-                          sort_order: mediaDrafts.length,
-                        },
-                      ])
-                    }
-                  >
-                    <Plus className="w-4 h-4 mr-2" />
-                    {t("staffPortal.eventEdit.addMedia")}
-                  </Button>
-                  <Button
-                    type="button"
-                    disabled={savingEventMedia || uploadingAssets || !eventId}
-                    onClick={handleSaveMedia}
-                  >
-                    {savingEventMedia ? (
-                      <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                    ) : (
-                      <Save className="w-4 h-4 mr-2" />
-                    )}
-                    {t("staffPortal.eventEdit.saveMedia")}
-                  </Button>
-                </div>
-              </div>
+              <EventEditMediaSection
+                initialMedia={mediaDrafts}
+                mediaPendingRef={mediaPendingRef}
+                eventMediaError={eventMediaError}
+                loadingEventMedia={loadingEventMedia}
+                savingEventMedia={savingEventMedia}
+                uploadingAssets={uploadingAssets}
+                isAdmin={isAdmin}
+                eventId={eventId}
+                onSave={(media) => void handleSaveMedia(media)}
+                createBlobPreviewUrl={createBlobPreviewUrl}
+                revokeBlobUrl={revokeBlobUrl}
+                t={t}
+              />
             </TabsContent>
           ) : null}
-          </div>
-        </Tabs>
-      </>
-    </div>
+      </Tabs>
+    </EventEditorLayout>
   );
 }

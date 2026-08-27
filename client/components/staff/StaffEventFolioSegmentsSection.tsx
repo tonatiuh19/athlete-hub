@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import StaffCategoryScopePicker from "@/components/staff/StaffCategoryScopePicker";
 import StaffFolioPatternBuilder from "@/components/staff/StaffFolioPatternBuilder";
+import { FieldRow, SectionShell } from "@/components/staff/event-edit/primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -175,20 +176,16 @@ export default function StaffEventFolioSegmentsSection({
   );
 
   return (
-    <div className="card-sport p-6 space-y-4">
-      <div>
-        <h2 className="font-semibold">{t("staffPortal.folioSegments.title")}</h2>
-        <p className="text-sm text-muted-foreground mt-1">
-          {t("staffPortal.folioSegments.subtitle")}
-        </p>
-      </div>
-
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+    <SectionShell
+      title={t("staffPortal.folioSegments.title")}
+      hint={t("staffPortal.folioSegments.subtitle")}
+    >
+      {error ? <p className="text-xs text-destructive">{error}</p> : null}
 
       {drafts.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("staffPortal.folioSegments.empty")}</p>
+        <p className="text-xs text-muted-foreground">{t("staffPortal.folioSegments.empty")}</p>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-2">
           {drafts.map((segment, index) => {
             const isExpanded = expandedIndex === index;
             const isShadowed = segment.id != null && shadowedIds.has(segment.id);
@@ -196,12 +193,12 @@ export default function StaffEventFolioSegmentsSection({
               <div
                 key={segment.id ?? `draft-${index}`}
                 className={cn(
-                  "rounded-xl border border-border/70 overflow-hidden",
+                  "rounded-md border border-border/70 overflow-hidden",
                   isShadowed && "border-destructive/40",
                 )}
               >
                 <div
-                  className="w-full flex items-center gap-2 p-3 text-left hover:bg-muted/20 transition-colors cursor-pointer"
+                  className="w-full flex items-center gap-1.5 px-2.5 py-2 text-left hover:bg-muted/20 transition-colors cursor-pointer"
                   role="button"
                   tabIndex={0}
                   onClick={() => setExpandedIndex(isExpanded ? null : index)}
@@ -212,70 +209,70 @@ export default function StaffEventFolioSegmentsSection({
                     }
                   }}
                 >
-                  <span className="text-xs text-muted-foreground w-6">#{index + 1}</span>
+                  <span className="text-[11px] text-muted-foreground w-5">#{index + 1}</span>
                   <div className="flex-1 min-w-0">
-                    <p className="font-medium truncate">
+                    <p className="text-sm font-medium truncate leading-tight">
                       {segment.name.trim() || t("staffPortal.folioSegments.unnamed")}
                     </p>
                     {isShadowed ? (
-                      <p className="text-xs text-destructive">
+                      <p className="text-[11px] text-destructive">
                         {t("staffPortal.folioSegments.shadowedWarning")}
                       </p>
                     ) : null}
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center gap-0.5 shrink-0">
                     <Button
                       type="button"
                       size="icon"
                       variant="ghost"
+                      className="h-7 w-7"
                       disabled={index === 0}
                       onClick={(e) => {
                         e.stopPropagation();
                         setDrafts(moveSegment(drafts, index, -1));
                       }}
                     >
-                      <ArrowUp className="w-4 h-4" />
+                      <ArrowUp className="w-3.5 h-3.5" />
                     </Button>
                     <Button
                       type="button"
                       size="icon"
                       variant="ghost"
+                      className="h-7 w-7"
                       disabled={index === drafts.length - 1}
                       onClick={(e) => {
                         e.stopPropagation();
                         setDrafts(moveSegment(drafts, index, 1));
                       }}
                     >
-                      <ArrowDown className="w-4 h-4" />
+                      <ArrowDown className="w-3.5 h-3.5" />
                     </Button>
                     <Button
                       type="button"
                       size="icon"
                       variant="ghost"
-                      className="text-destructive"
+                      className="h-7 w-7 text-destructive"
                       onClick={(e) => {
                         e.stopPropagation();
                         handleRemove(index);
                       }}
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Trash2 className="w-3.5 h-3.5" />
                     </Button>
                   </div>
                 </div>
 
                 {isExpanded ? (
-                  <div className="border-t border-border/60 p-4 space-y-4">
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <div className="space-y-1.5">
-                        <Label className="text-xs">{t("staffPortal.folioSegments.ruleName")}</Label>
+                  <div className="border-t border-border/60 p-2.5 space-y-3">
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                      <FieldRow label={t("staffPortal.folioSegments.ruleName")}>
                         <Input
                           value={segment.name}
                           onChange={(e) => updateDraft(index, { name: e.target.value })}
                           placeholder={t("staffPortal.folioSegments.ruleNamePlaceholder")}
                         />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label className="text-xs">{t("staffPortal.folioSegments.counterScope")}</Label>
+                      </FieldRow>
+                      <FieldRow label={t("staffPortal.folioSegments.counterScope")}>
                         <Select
                           value={segment.counter_scope}
                           onValueChange={(value) =>
@@ -299,7 +296,7 @@ export default function StaffEventFolioSegmentsSection({
                             </SelectItem>
                           </SelectContent>
                         </Select>
-                      </div>
+                      </FieldRow>
                     </div>
 
                     <StaffCategoryScopePicker
@@ -311,9 +308,8 @@ export default function StaffEventFolioSegmentsSection({
                       t={t}
                     />
 
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <div className="space-y-1.5">
-                        <Label className="text-xs">{t("staffPortal.folioSegments.couponScope")}</Label>
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                      <FieldRow label={t("staffPortal.folioSegments.couponScope")}>
                         <Select
                           value={segment.coupon_scope}
                           onValueChange={(value) =>
@@ -340,10 +336,9 @@ export default function StaffEventFolioSegmentsSection({
                             </SelectItem>
                           </SelectContent>
                         </Select>
-                      </div>
+                      </FieldRow>
                       {segment.coupon_scope === "specific_coupon" ? (
-                        <div className="space-y-1.5">
-                          <Label className="text-xs">{t("staffPortal.folioSegments.couponCode")}</Label>
+                        <FieldRow label={t("staffPortal.folioSegments.couponCode")}>
                           <Select
                             value={
                               segment.discount_code_id
@@ -367,13 +362,12 @@ export default function StaffEventFolioSegmentsSection({
                               ))}
                             </SelectContent>
                           </Select>
-                        </div>
+                        </FieldRow>
                       ) : null}
                     </div>
 
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <div className="space-y-1.5">
-                        <Label className="text-xs">{t("staffPortal.folioSegments.startNumber")}</Label>
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                      <FieldRow label={t("staffPortal.folioSegments.startNumber")}>
                         <Input
                           type="number"
                           min={1}
@@ -384,8 +378,8 @@ export default function StaffEventFolioSegmentsSection({
                             })
                           }
                         />
-                      </div>
-                      <div className="flex items-end gap-2 min-h-10 pb-1">
+                      </FieldRow>
+                      <div className="flex items-center gap-2 min-h-9">
                         <Checkbox
                           id={`folio-active-${index}`}
                           checked={segment.is_active !== false}
@@ -393,7 +387,7 @@ export default function StaffEventFolioSegmentsSection({
                             updateDraft(index, { is_active: checked === true })
                           }
                         />
-                        <Label htmlFor={`folio-active-${index}`} className="text-sm font-normal">
+                        <Label htmlFor={`folio-active-${index}`} className="text-xs font-normal">
                           {t("staffPortal.folioSegments.active")}
                         </Label>
                       </div>
@@ -419,21 +413,24 @@ export default function StaffEventFolioSegmentsSection({
       )}
 
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" onClick={handleAdd}>
-          <Plus className="w-4 h-4 mr-2" />
+        <Button type="button" variant="outline" size="sm" onClick={handleAdd}>
+          <Plus className="w-3.5 h-3.5 mr-1.5" />
           {t("staffPortal.folioSegments.addRule")}
         </Button>
         <Button
           type="button"
+          size="sm"
           onClick={() => onSave(drafts)}
           disabled={saving || !canSave}
         >
-          {saving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Save className="w-4 h-4 mr-2" />}
+          {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> : <Save className="w-3.5 h-3.5 mr-1.5" />}
           {t("staffPortal.folioSegments.save")}
         </Button>
       </div>
 
-      <p className="text-xs text-muted-foreground">{t("staffPortal.folioSegments.fallbackNote")}</p>
-    </div>
+      <p className="text-[11px] text-muted-foreground leading-snug">
+        {t("staffPortal.folioSegments.fallbackNote")}
+      </p>
+    </SectionShell>
   );
 }

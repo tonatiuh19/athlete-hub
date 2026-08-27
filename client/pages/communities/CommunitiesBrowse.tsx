@@ -115,13 +115,13 @@ export default function CommunitiesBrowse() {
               <Sparkles className="w-3.5 h-3.5" />
               {t("communities.hero.eyebrow")}
             </div> */}
-            <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold text-foreground tracking-tight">
+            <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold text-white tracking-tight">
               {t("communities.hero.title")}
               <span className="block triboo-shimmer-text mt-1 pb-1">
                 {t("communities.hero.titleHighlight")}
               </span>
             </h1>
-            <p className="text-muted-foreground text-base md:text-lg mt-4 leading-relaxed max-w-2xl">
+            <p className="text-white/75 text-base md:text-lg mt-4 leading-relaxed max-w-2xl">
               {t("communities.hero.subtitle")}
             </p>
           </motion.div>

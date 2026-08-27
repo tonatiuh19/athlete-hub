@@ -1,6 +1,5 @@
 import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -10,6 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { FieldRow } from "@/components/staff/event-edit/primitives";
 import type { StaffEventCategoryPatch } from "@shared/api";
 import type { FeePresentation } from "@shared/checkoutBreakdown";
 
@@ -48,32 +48,44 @@ export default function StaffEventCategoryFormFields({
     (values.price_cents != null ? values.price_cents / 100 : undefined);
 
   return (
-    <div className="grid sm:grid-cols-2 gap-3">
-      <div className="sm:col-span-2 space-y-1.5">
-        <Label htmlFor={`${idPrefix}-name`}>
-          {t("staffPortal.eventEdit.categoryName")} *
-        </Label>
+    <div className="grid sm:grid-cols-2 gap-2">
+      <FieldRow
+        id={`${idPrefix}-name`}
+        label={<>{t("staffPortal.eventEdit.categoryName")} *</>}
+        fullWidth
+      >
         <Input
           id={`${idPrefix}-name`}
+          className="h-9"
           value={values.name ?? ""}
           onChange={(e) => onChange({ name: e.target.value })}
           placeholder={t("staffPortal.eventEdit.categoryNamePlaceholder")}
         />
-      </div>
+      </FieldRow>
 
       {showPrice ? (
-        <div className="space-y-1.5">
-          <Label htmlFor={`${idPrefix}-price`}>
-            {absorbAll
-              ? t("staffPortal.eventEdit.categoryPriceSticker")
-              : t("staffPortal.eventEdit.categoryPriceInscription")}{" "}
-            *
-          </Label>
+        <FieldRow
+          id={`${idPrefix}-price`}
+          label={
+            <>
+              {absorbAll
+                ? t("staffPortal.eventEdit.categoryPriceSticker")
+                : t("staffPortal.eventEdit.categoryPriceInscription")}{" "}
+              *
+            </>
+          }
+          hint={
+            absorbAll
+              ? t("staffPortal.eventEdit.categoryPriceHintAbsorb")
+              : t("staffPortal.eventEdit.categoryPriceHintPassThrough")
+          }
+        >
           <Input
             id={`${idPrefix}-price`}
             type="number"
             min={0}
             step={0.01}
+            className="h-9"
             value={priceMxn ?? ""}
             onChange={(e) => {
               const mxn = Number(e.target.value);
@@ -88,23 +100,20 @@ export default function StaffEventCategoryFormFields({
               }
             }}
           />
-          <p className="text-xs text-muted-foreground">
-            {absorbAll
-              ? t("staffPortal.eventEdit.categoryPriceHintAbsorb")
-              : t("staffPortal.eventEdit.categoryPriceHintPassThrough")}
-          </p>
-        </div>
+        </FieldRow>
       ) : null}
 
-      <div className="space-y-1.5">
-        <Label htmlFor={`${idPrefix}-distance`}>
-          {t("staffPortal.eventEdit.categoryDistance")}
-        </Label>
+      <FieldRow
+        id={`${idPrefix}-distance`}
+        label={t("staffPortal.eventEdit.categoryDistance")}
+        hint={t("staffPortal.eventEdit.categoryDistanceHint")}
+      >
         <Input
           id={`${idPrefix}-distance`}
           type="number"
           min={0}
           step={0.01}
+          className="h-9"
           value={values.distance_km ?? ""}
           onChange={(e) =>
             onChange({
@@ -113,19 +122,18 @@ export default function StaffEventCategoryFormFields({
           }
           placeholder="21"
         />
-        <p className="text-xs text-muted-foreground">
-          {t("staffPortal.eventEdit.categoryDistanceHint")}
-        </p>
-      </div>
+      </FieldRow>
 
-      <div className="space-y-1.5">
-        <Label htmlFor={`${idPrefix}-capacity`}>
-          {t("staffPortal.eventEdit.categoryCapacity")}
-        </Label>
+      <FieldRow
+        id={`${idPrefix}-capacity`}
+        label={t("staffPortal.eventEdit.categoryCapacity")}
+        hint={t("staffPortal.eventEdit.categoryCapacityHint")}
+      >
         <Input
           id={`${idPrefix}-capacity`}
           type="number"
           min={0}
+          className="h-9"
           value={values.capacity ?? ""}
           onChange={(e) =>
             onChange({
@@ -133,20 +141,18 @@ export default function StaffEventCategoryFormFields({
             })
           }
         />
-        <p className="text-xs text-muted-foreground">
-          {t("staffPortal.eventEdit.categoryCapacityHint")}
-        </p>
-      </div>
+      </FieldRow>
 
-      <div className="space-y-1.5">
-        <Label htmlFor={`${idPrefix}-gender`}>
-          {t("staffPortal.eventEdit.categoryGenderLabel")}
-        </Label>
+      <FieldRow
+        id={`${idPrefix}-gender`}
+        label={t("staffPortal.eventEdit.categoryGenderLabel")}
+        hint={t("staffPortal.eventEdit.categoryGenderHint")}
+      >
         <Select
           value={values.gender_restriction ?? "any"}
           onValueChange={(v) => onChange({ gender_restriction: v })}
         >
-          <SelectTrigger id={`${idPrefix}-gender`}>
+          <SelectTrigger id={`${idPrefix}-gender`} className="h-9">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -157,22 +163,19 @@ export default function StaffEventCategoryFormFields({
             ))}
           </SelectContent>
         </Select>
-        <p className="text-xs text-muted-foreground">
-          {t("staffPortal.eventEdit.categoryGenderHint")}
-        </p>
-      </div>
+      </FieldRow>
 
-      <div className="space-y-1.5">
-        <Label htmlFor={`${idPrefix}-difficulty`}>
-          {t("staffPortal.eventEdit.categoryDifficultyLabel")}
-        </Label>
+      <FieldRow
+        id={`${idPrefix}-difficulty`}
+        label={t("staffPortal.eventEdit.categoryDifficultyLabel")}
+      >
         <Select
           value={values.difficulty ?? "none"}
           onValueChange={(v) =>
             onChange({ difficulty: v === "none" ? null : v })
           }
         >
-          <SelectTrigger id={`${idPrefix}-difficulty`}>
+          <SelectTrigger id={`${idPrefix}-difficulty`} className="h-9">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -186,17 +189,18 @@ export default function StaffEventCategoryFormFields({
             ))}
           </SelectContent>
         </Select>
-      </div>
+      </FieldRow>
 
-      <div className="space-y-1.5">
-        <Label htmlFor={`${idPrefix}-min-age`}>
-          {t("staffPortal.eventEdit.categoryMinAge")}
-        </Label>
+      <FieldRow
+        id={`${idPrefix}-min-age`}
+        label={t("staffPortal.eventEdit.categoryMinAge")}
+      >
         <Input
           id={`${idPrefix}-min-age`}
           type="number"
           min={0}
           max={120}
+          className="h-9"
           value={values.min_age ?? ""}
           onChange={(e) =>
             onChange({
@@ -204,17 +208,19 @@ export default function StaffEventCategoryFormFields({
             })
           }
         />
-      </div>
+      </FieldRow>
 
-      <div className="space-y-1.5">
-        <Label htmlFor={`${idPrefix}-max-age`}>
-          {t("staffPortal.eventEdit.categoryMaxAge")}
-        </Label>
+      <FieldRow
+        id={`${idPrefix}-max-age`}
+        label={t("staffPortal.eventEdit.categoryMaxAge")}
+        hint={t("staffPortal.eventEdit.categoryAgeHint")}
+      >
         <Input
           id={`${idPrefix}-max-age`}
           type="number"
           min={0}
           max={120}
+          className="h-9"
           value={values.max_age ?? ""}
           onChange={(e) =>
             onChange({
@@ -222,25 +228,24 @@ export default function StaffEventCategoryFormFields({
             })
           }
         />
-        <p className="text-xs text-muted-foreground sm:col-span-2">
-          {t("staffPortal.eventEdit.categoryAgeHint")}
-        </p>
-      </div>
+      </FieldRow>
 
-      <div className="sm:col-span-2 space-y-1.5">
-        <Label htmlFor={`${idPrefix}-description`}>
-          {t("staffPortal.eventEdit.categoryDescription")}
-        </Label>
+      <FieldRow
+        id={`${idPrefix}-description`}
+        label={t("staffPortal.eventEdit.categoryDescription")}
+        fullWidth
+      >
         <Textarea
           id={`${idPrefix}-description`}
           rows={2}
+          className="min-h-[2.5rem]"
           value={values.description ?? ""}
           onChange={(e) => onChange({ description: e.target.value || null })}
           placeholder={t("staffPortal.eventEdit.categoryDescriptionPlaceholder")}
         />
-      </div>
+      </FieldRow>
 
-      <label className="sm:col-span-2 flex items-center gap-2 text-sm">
+      <label className="sm:col-span-2 flex items-center gap-2 text-xs text-foreground">
         <Checkbox
           checked={Boolean(values.waitlist_enabled)}
           onCheckedChange={(checked) =>
@@ -250,13 +255,14 @@ export default function StaffEventCategoryFormFields({
         {t("staffPortal.eventEdit.categoryWaitlist")}
       </label>
 
-      <div className="space-y-1.5">
-        <Label className="text-xs" htmlFor={`${idPrefix}-reg-opens`}>
-          {t("staffPortal.eventEdit.categoryRegOpens")}
-        </Label>
+      <FieldRow
+        id={`${idPrefix}-reg-opens`}
+        label={t("staffPortal.eventEdit.categoryRegOpens")}
+      >
         <Input
           id={`${idPrefix}-reg-opens`}
           type="datetime-local"
+          className="h-9"
           value={
             typeof values.registration_opens_at === "string"
               ? values.registration_opens_at
@@ -266,15 +272,16 @@ export default function StaffEventCategoryFormFields({
             onChange({ registration_opens_at: e.target.value || null })
           }
         />
-      </div>
+      </FieldRow>
 
-      <div className="space-y-1.5">
-        <Label className="text-xs" htmlFor={`${idPrefix}-reg-closes`}>
-          {t("staffPortal.eventEdit.categoryRegCloses")}
-        </Label>
+      <FieldRow
+        id={`${idPrefix}-reg-closes`}
+        label={t("staffPortal.eventEdit.categoryRegCloses")}
+      >
         <Input
           id={`${idPrefix}-reg-closes`}
           type="datetime-local"
+          className="h-9"
           value={
             typeof values.registration_closes_at === "string"
               ? values.registration_closes_at
@@ -284,7 +291,7 @@ export default function StaffEventCategoryFormFields({
             onChange({ registration_closes_at: e.target.value || null })
           }
         />
-      </div>
+      </FieldRow>
     </div>
   );
 }

@@ -41,6 +41,7 @@ type EventRow = RowDataPacket & {
   organizer_id: number;
   sport_type_id: number;
   slug: string;
+  subdomain: string | null;
   title: string;
   short_description: string | null;
   description: string | null;
@@ -157,7 +158,10 @@ export interface StaffPortalSeed {
     id?: number;
     status?: string;
     slug?: string;
+    subdomain?: string;
     title?: string;
+    visibility?: string;
+    deleted_at?: string | null;
     requires_waiver?: boolean;
     is_simulation?: boolean;
     simulation_access_token?: string | null;
@@ -184,17 +188,19 @@ function header(insertId = 0, affectedRows = 1): ResultSetHeader {
 
 function defaultEvent(partial: StaffPortalSeed["events"] extends (infer E)[] | undefined ? E : never): EventRow {
   const id = partial.id ?? STAFF_SCENARIO.defaultEventId;
+  const slug = partial.slug ?? `test-event-${id}`;
   return {
     id,
     public_uuid: `event-uuid-${id}`,
     organizer_id: STAFF_SCENARIO.organizerId,
     sport_type_id: STAFF_SCENARIO.sportTypeId,
-    slug: partial.slug ?? `test-event-${id}`,
+    slug,
+    subdomain: partial.subdomain ?? slug,
     title: partial.title ?? "Test Event",
     short_description: null,
     description: null,
     status: partial.status ?? "draft",
-    visibility: "public",
+    visibility: partial.visibility ?? "public",
     featured: 0,
     start_date: "2026-09-01T10:00:00.000Z",
     end_date: null,
@@ -215,7 +221,7 @@ function defaultEvent(partial: StaffPortalSeed["events"] extends (infer E)[] | u
     max_registrations_per_order: 10,
     bib_mode: "folio",
     requires_waiver: partial.requires_waiver ? 1 : 0,
-    deleted_at: null,
+    deleted_at: partial.deleted_at ?? null,
     submitted_for_approval_at:
       partial.status === "pending_approval" ? new Date().toISOString() : null,
     approval_rejection_reason: null,
@@ -810,13 +816,54 @@ export class StaffPortalScenarioDb {
     if (q.includes("select id from events where slug = ?")) {
       const slug = String(params[0]);
       const excludeId = params.length > 1 ? Number(params[1]) : null;
+      // Match uk_events_slug_global (unique across soft-deleted rows)
       const hit = this.events.find(
         (e) =>
           e.slug === slug &&
-          !e.deleted_at &&
           (excludeId == null || e.id !== excludeId),
       );
       return hit ? [[{ id: hit.id }], []] : [[], []];
+    }
+
+    if (q.includes("select id from events where subdomain = ?")) {
+      const subdomain = String(params[0]);
+      const excludeId = params.length > 1 ? Number(params[1]) : null;
+      // Match prod: unique across soft-deleted rows
+      const hit = this.events.find(
+        (e) =>
+          e.subdomain === subdomain &&
+          (excludeId == null || e.id !== excludeId),
+      );
+      return hit ? [[{ id: hit.id }], []] : [[], []];
+    }
+
+    if (
+      q.includes("select slug, subdomain, title, status, visibility") &&
+      q.includes("from events") &&
+      q.includes("where subdomain = ?")
+    ) {
+      const subdomain = String(params[0]);
+      const hit = this.events.find(
+        (e) =>
+          e.subdomain === subdomain &&
+          !e.deleted_at &&
+          Number(e.is_simulation ?? 0) === 0 &&
+          (e.status === "published" || e.status === "completed") &&
+          (e.visibility === "public" || e.visibility === "unlisted"),
+      );
+      if (!hit) return [[], []];
+      return [
+        [
+          {
+            slug: hit.slug,
+            subdomain: hit.subdomain,
+            title: hit.title,
+            status: hit.status,
+            visibility: hit.visibility,
+          },
+        ],
+        [],
+      ];
     }
 
     if (q.includes("select id from sport_types where id = ? and is_active = 1")) {
@@ -831,6 +878,7 @@ export class StaffPortalScenarioDb {
       const id = this.nextEventId++;
       const isSimInsert = q.includes("is_simulation");
       if (isSimInsert) {
+        // Sims omit subdomain (NULL) — multiple NULLs allowed under unique index
         const row = defaultEvent({
           id,
           title: String(params[4]),
@@ -844,6 +892,7 @@ export class StaffPortalScenarioDb {
         row.public_uuid = String(params[0]);
         row.organizer_id = Number(params[1]);
         row.sport_type_id = Number(params[2]);
+        row.subdomain = null;
         row.short_description = (params[5] as string | null) ?? null;
         row.description = (params[6] as string | null) ?? null;
         row.visibility = String(params[8] ?? "unlisted");
@@ -860,38 +909,55 @@ export class StaffPortalScenarioDb {
         this.events.push(row);
         return [header(id, 1), []];
       }
+      const slug = String(params[3]);
+      const subdomain = String(params[4]);
+      if (
+        this.events.some((e) => e.slug === slug) ||
+        (subdomain && this.events.some((e) => e.subdomain === subdomain))
+      ) {
+        const err = new Error(
+          subdomain && this.events.some((e) => e.subdomain === subdomain)
+            ? `Duplicate entry '${subdomain}' for key 'uk_events_subdomain'`
+            : `Duplicate entry '${slug}' for key 'uk_events_slug_global'`,
+        ) as Error & { code: string; errno: number };
+        err.code = "ER_DUP_ENTRY";
+        err.errno = 1062;
+        throw err;
+      }
       const row = defaultEvent({
         title: String(params[5]),
-        slug: String(params[4]),
+        slug,
+        subdomain,
         status: "draft",
       });
       row.id = id;
       row.public_uuid = `event-uuid-${this.nextPublicUuid++}`;
       row.organizer_id = Number(params[1]);
       row.sport_type_id = Number(params[2]);
-      row.slug = String(params[3]);
-      row.title = String(params[4]);
-      row.short_description = params[5] as string | null;
-      row.description = params[6] as string | null;
-      row.visibility = String(params[8]);
-      row.featured = Number(params[9]);
-      row.start_date = String(params[10]);
-      row.end_date = (params[11] as string | null) ?? null;
-      row.registration_opens_at = (params[12] as string | null) ?? null;
-      row.registration_closes_at = (params[13] as string | null) ?? null;
-      row.check_in_opens_at = (params[14] as string | null) ?? null;
-      row.check_in_closes_at = (params[15] as string | null) ?? null;
-      row.location_name = params[16] as string | null;
-      row.location_city = params[17] as string | null;
-      row.location_state = params[18] as string | null;
-      row.location_lat = params[19] as number | null;
-      row.location_lng = params[20] as number | null;
-      row.hero_image_url = params[21] as string | null;
-      row.banner_image_url = params[22] as string | null;
-      row.max_registrations = params[23] as number | null;
-      row.max_registrations_per_order = Number(params[24] ?? 10);
-      row.bib_mode = String(params[25] ?? "folio");
-      row.requires_waiver = Number(params[26] ?? params[25] ?? params[24]);
+      row.slug = slug;
+      row.subdomain = subdomain;
+      row.title = String(params[5]);
+      row.short_description = params[6] as string | null;
+      row.description = params[7] as string | null;
+      row.visibility = String(params[9]);
+      row.featured = Number(params[10]);
+      row.start_date = String(params[11]);
+      row.end_date = (params[12] as string | null) ?? null;
+      row.registration_opens_at = (params[13] as string | null) ?? null;
+      row.registration_closes_at = (params[14] as string | null) ?? null;
+      row.check_in_opens_at = (params[15] as string | null) ?? null;
+      row.check_in_closes_at = (params[16] as string | null) ?? null;
+      row.location_name = params[17] as string | null;
+      row.location_city = params[18] as string | null;
+      row.location_state = params[19] as string | null;
+      row.location_lat = params[20] as number | null;
+      row.location_lng = params[21] as number | null;
+      row.hero_image_url = params[22] as string | null;
+      row.banner_image_url = params[23] as string | null;
+      row.max_registrations = params[24] as number | null;
+      row.max_registrations_per_order = Number(params[25] ?? 10);
+      row.bib_mode = String(params[26] ?? "folio");
+      row.requires_waiver = Number(params[27] ?? 0);
       this.events.push(row);
       return [header(id, 1), []];
     }
@@ -1107,7 +1173,8 @@ export class StaffPortalScenarioDb {
     }
 
     if (
-      q.includes("select status, featured from events") &&
+      q.includes("select status, featured") &&
+      q.includes("from events") &&
       q.includes("organizer_id = ?")
     ) {
       const eventId = Number(params[0]);
@@ -1116,7 +1183,16 @@ export class StaffPortalScenarioDb {
         (e) => e.id === eventId && e.organizer_id === organizerId && !e.deleted_at,
       );
       return event
-        ? [[{ status: event.status, featured: event.featured }], []]
+        ? [
+            [
+              {
+                status: event.status,
+                featured: event.featured,
+                subdomain: event.subdomain,
+              },
+            ],
+            [],
+          ]
         : [[], []];
     }
 

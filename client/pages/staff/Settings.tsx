@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ShieldCheck, Building2, Mail } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import MetaHelmet from "@/components/MetaHelmet";
+import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { updateStaffLanguage } from "@/store/slices/staffAuthSlice";
 import { LOCALE_LABELS, normalizeLocale, type AppLocale } from "@shared/i18n";
@@ -28,12 +29,10 @@ export default function StaffSettings() {
         title={t("staffPortal.settings.title")}
         description={t("staffPortal.settings.subtitle")}
       />
-      <div>
-        <h1 className="text-2xl font-bold">{t("staffPortal.settings.title")}</h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          {t("staffPortal.settings.subtitle")}
-        </p>
-      </div>
+      <StaffPageHeader
+        title={t("staffPortal.settings.title")}
+        subtitle={t("staffPortal.settings.subtitle")}
+      />
 
       <div className="card-sport p-6 space-y-4">
         <div className="flex items-center gap-4">

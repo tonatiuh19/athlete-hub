@@ -410,6 +410,7 @@
       "updateAthlete": "No se pudo actualizar el atleta",
       "loadEvents": "No se pudieron cargar los eventos",
       "createEvent": "No se pudo crear el evento",
+      "loadOnboardingIntake": "No se pudieron cargar las preferencias de registro",
       "loadOrganizers": "No se pudieron cargar los organizadores",
       "createOrganizer": "No se pudo crear el organizador",
       "loadOrganizer": "No se pudo cargar el organizador",
@@ -646,6 +647,7 @@
       "titleOrganizer": "Mis eventos",
       "subtitle": "Revisa estado, inscripciones y páginas públicas",
       "subtitleOrganizer": "Tus eventos reales por defecto. Cambia a Simulaciones para probar el checkout con Stripe test.",
+      "subtitleOrganizerSimple": "Gestiona borradores, inscripciones y páginas públicas de tus eventos.",
       "searchPlaceholder": "Buscar eventos…",
       "statusFilter": "Estado",
       "statusAll": "Todos los estados",
@@ -662,13 +664,34 @@
       "empty": "No se encontraron eventos.",
       "emptyLive": "Aún no hay eventos reales. Crea un evento para empezar.",
       "emptySimulation": "Aún no hay simulaciones. Crea una para probar el checkout con tarjetas Stripe test.",
+      "emptyState": {
+        "liveTitle": "Tu próxima carrera empieza aquí",
+        "liveSubtitle": "Crea un borrador en minutos — categorías, mapas y cobros siguen en las tarjetas de configuración.",
+        "liveHint1": "Alta guiada con título, deporte y ciudad",
+        "liveHint2": "Tarjetas para precios, waivers y media",
+        "liveHint3": "Envía a aprobación Triboo cuando esté listo",
+        "simTitle": "Prueba sin salir en vivo",
+        "simSubtitle": "Las simulaciones usan tarjetas Stripe test para practicar el checkout con seguridad.",
+        "simHint1": "Aisladas del marketplace",
+        "simHint2": "Solo modo test de Stripe",
+        "simHint3": "Reinicia o borra datos generados cuando quieras",
+        "filteredTitle": "Sin coincidencias",
+        "filteredSubtitle": "Prueba limpiar la búsqueda o cambiar el filtro de estado.",
+        "ctaCreate": "Crear mi primer evento"
+      },
       "viewPublic": "Página pública",
+      "viewSubdomain": "{{host}}",
       "manage": "Gestionar",
       "create": "Crear evento",
       "edit": "Editar",
       "createAdmin": "Crear para organizador",
+      "viewCards": "Tarjetas",
       "viewList": "Lista",
       "viewCalendar": "Calendario",
+      "paginationShowing": "Mostrando {{from}}–{{to}} de {{total}}",
+      "paginationPage": "Página {{page}} de {{totalPages}}",
+      "paginationPrev": "Página anterior",
+      "paginationNext": "Página siguiente",
       "calendarPrev": "Mes anterior",
       "calendarNext": "Mes siguiente",
       "calendarMore": "+{{count}} más",
@@ -724,6 +747,73 @@
       "categoriesTitle": "Categorías",
       "eventCapacity": "{{current}} de {{max}} capacidad del evento"
     },
+    "eventConsole": {
+      "shellLabel": "Consola del evento",
+      "loadingTitle": "Cargando evento…",
+      "backToEvents": "Todos los eventos",
+      "vistaPrevia": "Vista previa",
+      "nav": {
+        "overview": "Resumen",
+        "edit": "Editar",
+        "details": "Detalles",
+        "categories": "Categorías",
+        "discounts": "Descuentos",
+        "folios": "Folios / dorsales",
+        "fields": "Campos de inscripción",
+        "waves": "Oleadas",
+        "extras": "Extras",
+        "course": "Recorrido",
+        "media": "Media",
+        "waiver": "Waiver",
+        "waitlistSetup": "Lista de espera (config)",
+        "ops": "Operación",
+        "waitlistOps": "Lista de espera",
+        "checkin": "Check-in",
+        "results": "Resultados",
+        "cobros": "Cobros y pagos",
+        "insights": "Insights",
+        "advanced": "Avanzado"
+      },
+      "groups": {
+        "main": "Resumen",
+        "setup": "Configuración",
+        "operate": "Día de carrera",
+        "money": "Dinero e insights",
+        "more": "Más"
+      },
+      "cobros": {
+        "title": "Cobros y pagos",
+        "subtitle": "Conecta payouts y revisa pagos de este evento.",
+        "payoutsTitle": "Payouts de Stripe",
+        "payoutsHint": "Cuenta bancaria, verificación y listo para cobrar viven en la página de payouts de la organización.",
+        "openPayouts": "Abrir payouts",
+        "paymentsTitle": "Pagos",
+        "paymentsHint": "Revisa cargos y ventas (filtra por evento #{{eventId}} en la página de pagos).",
+        "paymentsHintScoped": "Abre pagos ya filtrados a este evento.",
+        "openPayments": "Abrir pagos",
+        "openPaymentsFiltered": "Ver pagos del evento",
+        "paymentsReady": "Pagos en línea listos",
+        "paymentsBlocked": "Pagos en línea bloqueados",
+        "payoutReady": "Payouts listos",
+        "payoutPending": "Payouts incompletos",
+        "eventFilter": "Filtro de evento",
+        "filteredByEvent": "Evento #{{eventId}}"
+      },
+      "insights": {
+        "title": "Insights",
+        "subtitle": "Engagement de sponsors en la página pública, más analítica de la organización.",
+        "orgAnalytics": "Analítica de la organización"
+      },
+      "advanced": {
+        "title": "Avanzado",
+        "subtitle": "Enlaces públicos, listado, sponsors y herramientas de simulación.",
+        "publicLinks": "Enlaces públicos",
+        "publicLinksDraft": "Los enlaces públicos y de subdominio se habilitan al publicar el evento.",
+        "sponsorsTitle": "Sponsors",
+        "sponsorsHint": "Administra logos y niveles de sponsors en el editor del evento.",
+        "openSponsors": "Editar sponsors"
+      }
+    },
     "adminCreate": {
       "title": "Crear evento",
       "subtitle": "Elige un organizador, configura lo básico y lanza un borrador en segundos",
@@ -753,9 +843,246 @@
       "recommendedHeading": "Recomendado",
       "complete": "Listo para enviar"
     },
+    "eventCreate": {
+      "metaTitle": "Crear evento — Triboo",
+      "metaDescription": "Alta guiada del borrador de tu evento",
+      "title": "Crea tu evento",
+      "subtitle": "Publica en minutos con un asistente de 4 pasos y vista previa en vivo.",
+      "stepLabel": "Paso {{current}} de {{total}}",
+      "stepperLabel": "Progreso de creación del evento",
+      "createDraft": "Crear borrador",
+      "saving": "Guardando…",
+      "autoSaved": "Guardado automáticamente",
+      "saveAndContinue": "Guardar y continuar",
+      "skipTickets": "Omitir por ahora",
+      "fillLater": "Completar después",
+      "skippedBlock": "Puedes agregar esto cuando quieras desde el editor avanzado.",
+      "fieldEndOptional": "Fecha de fin (opcional)",
+      "fieldVenueOptional": "Nombre del venue (opcional)",
+      "venuePlaceholder": "Parque, estadio, línea de salida…",
+      "wizardSteps": {
+        "info": {
+          "label": "Información",
+          "hint": "Datos básicos",
+          "heading": "Información del evento",
+          "subtitle": "Título, deporte, fechas y ubicación para tu página pública.",
+          "formTitle": "Detalles del evento",
+          "formHint": "Los campos obligatorios crean tu borrador con enlace reservado.",
+          "locationTitle": "Ubicación del evento",
+          "locationHint": "Elige una ciudad del catálogo para mapas y coordenadas precisas.",
+          "backLabel": "Atrás"
+        },
+        "tickets": {
+          "label": "Inscripciones",
+          "hint": "Categorías y precios",
+          "heading": "Configura tus inscripciones",
+          "subtitle": "Agrega categorías — puedes ajustar precios y cupos después.",
+          "formTitle": "Categorías de inscripción",
+          "formHint": "Empieza con 2–3 categorías principales. Las plantillas prellenan nombre y distancia.",
+          "templates": "Plantillas rápidas",
+          "addTicket": "Agregar categoría",
+          "added": "Tus categorías",
+          "empty": "Aún no hay categorías. Elige una plantilla, agrega una personalizada u omite por ahora.",
+          "customCategory": "Categoría personalizada",
+          "customHint": "Solo nombre y precio — distancia, cupos y reglas de edad se configuran después en el editor del evento.",
+          "advancedLegendTitle": "Más opciones después",
+          "advancedLegendBody": "Al terminar el asistente podrás agregar ondas de salida, límites de cupo, reglas de edad o género, cupones, folios de dorsal, listas de espera y ventanas de inscripción desde el editor completo del evento.",
+          "backLabel": "Atrás: Información"
+        },
+        "customize": {
+          "label": "Personalizar",
+          "hint": "Página, ruta y media",
+          "heading": "Personaliza tu página",
+          "subtitle": "Toque opcional — portada y un teaser corto para el listado.",
+          "formTitle": "Hazlo tuyo",
+          "formHint": "Todo aquí es opcional. Omite cualquier bloque y complétalo después.",
+          "heroTitle": "Portada y galería",
+          "heroHint": "Una foto es la portada. Con más fotos, los atletas ven una galería con carrusel en la página del evento.",
+          "galleryBehavior": "1 foto = portada · 2 o más = galería con carrusel y controles prev/siguiente (igual que la página pública).",
+          "galleryUpload": "Subir fotos",
+          "galleryUploadHint": "Hasta {{max}} imágenes · {{width}}×{{height}} px recomendado",
+          "galleryMax": "Máximo {{max}} fotos en el asistente.",
+          "galleryModeLabel": "Galería · {{count}} fotos",
+          "galleryAddMore": "Agregar foto",
+          "galleryAddForCarousel": "Agregar otra foto para la galería",
+          "coverBadge": "Portada",
+          "listingThumb": "Miniatura",
+          "shortDescTitle": "Descripción corta",
+          "shortDescHint": "Una o dos frases visibles en la tarjeta y el hero del evento.",
+          "shortDescPlaceholder": "Un medio maratón escénico por la sierra…",
+          "advancedHint": "Ruta (GPX), patrocinadores, waivers y orden fino de la galería están en el editor avanzado después de este asistente.",
+          "backLabel": "Atrás: Inscripciones"
+        },
+        "publish": {
+          "label": "Publicar",
+          "hint": "Vista previa y lanzamiento",
+          "heading": "Revisar y publicar",
+          "subtitle": "Envía a revisión de Triboo cuando lo obligatorio esté listo.",
+          "formTitle": "¿Listo para lanzar?",
+          "formHint": "Verificamos lo esencial antes de que tu evento esté en el marketplace.",
+          "backLabel": "Atrás: Personalizar"
+        }
+      },
+      "preview": {
+        "title": "Vista previa en vivo",
+        "realPageHint": "Mismo diseño que verán los atletas — toca para ampliar",
+        "placeholderTitle": "Nombre de tu evento",
+        "placeholderSport": "Deporte",
+        "placeholderOrganizer": "Tu organización",
+        "noHero": "Vista previa de portada",
+        "noDescription": "Agrega la descripción completa en el editor avanzado después.",
+        "priceTbd": "Agrega categorías para mostrar precios",
+        "free": "Gratis",
+        "registerCta": "Inscribirme ahora",
+        "registerDisabled": "Solo vista previa — la inscripción abre al publicar",
+        "athleteBanner": "Vista de atleta — inscripción desactivada",
+        "draftBadge": "Borrador",
+        "authPlaceholder": "Iniciar sesión",
+        "expand": "Abrir vista completa",
+        "themeLabel": "Tema de vista previa",
+        "themeLight": "Vista previa modo claro",
+        "themeDark": "Vista previa modo oscuro",
+        "deviceLabel": "Tamaño de dispositivo",
+        "fullscreenTitle": "Vista previa de la página pública",
+        "fullscreenHint": "Así verán tu evento los atletas en la página pública.",
+        "device": {
+          "phone": "Vista móvil",
+          "tablet": "Vista tablet",
+          "desktop": "Vista escritorio"
+        }
+      },
+      "tips": {
+        "title": "Consejo",
+        "info": "Sé claro con el título y revisa la fecha de inicio — los atletas las usan para planear.",
+        "tickets": "Manténlo simple: 2–3 categorías base. Ondas, cupones y folios pueden ir después.",
+        "customize": "Una buena portada aumenta inscripciones. La vista previa se actualiza mientras escribes.",
+        "publish": "Las categorías pagadas requieren cobros configurados. Puedes guardar borrador y terminar cobros antes."
+      },
+      "publish": {
+        "checkDetails": "Título, deporte y fecha de inicio",
+        "checkLocation": "Ubicación con coordenadas en mapa",
+        "checkCategories": "Al menos una categoría de inscripción",
+        "checkPayouts": "Cuenta de cobros lista para entradas pagadas",
+        "notReady": "Completa los puntos de arriba antes de enviar a aprobación."
+      },
+      "errors": {
+        "invalidCity": "Selecciona una ciudad del catálogo."
+      },
+      "subdomain": {
+        "label": "Enlace del evento",
+        "hint": "Obligatorio. Será tu URL corta y no se podrá cambiar después.",
+        "suggestions": "Sugerencias",
+        "checking": "Comprobando disponibilidad…",
+        "available": "Disponible",
+        "placeholder": "mi-carrera",
+        "errors": {
+          "required": "Elige un subdominio.",
+          "too_short": "Mínimo 3 caracteres.",
+          "too_long": "Demasiado largo (máx. 63).",
+          "invalid_chars": "Solo minúsculas, números y guiones.",
+          "reserved": "Ese nombre está reservado.",
+          "taken": "Ya está en uso — prueba otro.",
+          "network": "No se pudo comprobar. Intenta de nuevo."
+        }
+      }
+    },
+    "eventSetup": {
+      "metaTitle": "Configurar {{title}} — Triboo",
+      "metaDescription": "Completa tu evento con tarjetas de configuración",
+      "title": "Configuración del evento",
+      "backToHub": "Volver al evento",
+      "backToCards": "Volver a las tarjetas",
+      "advancedEdit": "Editor avanzado",
+      "openAdvanced": "Abrir editor clásico por pestañas",
+      "progressLabel": "Progreso",
+      "progressHint": "Completa lo requerido (detalles, categorías, cobros si es de pago) antes de enviar.",
+      "progressReady": "Lo requerido está listo — puedes enviar a aprobación.",
+      "subdomainLabel": "Enlace del evento (fijo)",
+      "subdomainDraftHint": "Reservado. Los atletas podrán abrirlo cuando el evento esté publicado.",
+      "subdomainLiveHint": "Enlace corto — abre la página pública del evento.",
+      "openSubdomain": "Abrir enlace corto",
+      "stepBadge": "Paso {{n}}",
+      "continue": "Continuar",
+      "review": "Revisar",
+      "openOpsHub": "Abrir hub de operaciones",
+      "cards": {
+        "details": {
+          "title": "Detalles",
+          "body": "Título, fechas, ubicación, descripción y ventana de check-in."
+        },
+        "categories": {
+          "title": "Categorías y precios",
+          "body": "Distancias, precios y cupo — al menos una categoría activa."
+        },
+        "payouts": {
+          "title": "Cobros",
+          "body": "Conecta Stripe para vender categorías de pago."
+        },
+        "discounts": {
+          "title": "Cupones",
+          "body": "Códigos de descuento y cortesías."
+        },
+        "folios": {
+          "title": "Folios y dorsales",
+          "body": "Rangos de numeración para ventas y cortesías."
+        },
+        "waiver": {
+          "title": "Exención",
+          "body": "Waiver digital que el atleta acepta al inscribirse."
+        },
+        "course": {
+          "title": "Mapa del recorrido",
+          "body": "Dibuja o sube la ruta para el mapa público."
+        },
+        "media": {
+          "title": "Fotos y galería",
+          "body": "Hero, banner y galería de la página pública."
+        },
+        "fields": {
+          "title": "Campos extra",
+          "body": "Preguntas adicionales en el formulario de inscripción."
+        },
+        "waves": {
+          "title": "Oleadas",
+          "body": "Salidas escalonadas y horarios."
+        },
+        "waitlist": {
+          "title": "Lista de espera",
+          "body": "Ofrece lugares cuando se agote el cupo."
+        },
+        "extras": {
+          "title": "Complementos",
+          "body": "Playeras, transporte y otros extras de pago."
+        },
+        "sponsors": {
+          "title": "Patrocinadores",
+          "body": "Logos y niveles en la página del evento."
+        }
+      }
+    },
     "eventEdit": {
       "createTitle": "Crear evento",
       "editTitle": "Editar evento",
+      "tabOverview": "Resumen",
+      "guideLabel": "Guía de configuración",
+      "allSections": "Todas las secciones",
+      "overview": {
+        "subtitle": "Configura lo esencial primero. Las herramientas avanzadas son opcionales y no bloquean la publicación.",
+        "progressTitle": "Progreso del evento",
+        "progressHint": "Completa los pasos obligatorios para enviar a aprobación.",
+        "continueSetup": "Continuar configuración",
+        "backToOverview": "Volver al resumen",
+        "categoriesLabel": "Categorías activas",
+        "noCategories": "Aún no hay categorías — agrega al menos una para publicar.",
+        "manageCategories": "Administrar categorías",
+        "payoutsTitle": "Pagos",
+        "payoutsReady": "Stripe Connect listo para categorías de pago.",
+        "payoutsPending": "Termina la configuración de pagos antes de publicar categorías de pago.",
+        "openPayouts": "Abrir pagos",
+        "recommendedTitle": "Recomendado antes del lanzamiento",
+        "advancedTitle": "Configuración avanzada",
+        "advancedHint": "Herramientas opcionales — cupones, folios, oleadas, patrocinadores y más. Omite lo que no necesites."
+      },
       "subtitle": "Configura detalles, categorías y patrocinadores antes de publicar",
       "detailsHelp": "Información principal del evento en la página pública. Define coordenadas del venue para sincronizar mapa y ubicación.",
       "fieldLat": "Latitud",
@@ -930,7 +1257,21 @@
       "validation": {
         "required": "Requerido",
         "endBeforeStart": "La fecha de fin debe ser igual o posterior a la de inicio.",
-        "cityFromCatalog": "Elige una ciudad de la lista — no se pueden guardar ciudades en texto libre."
+        "cityFromCatalog": "Elige una ciudad de la lista — no se pueden guardar ciudades en texto libre.",
+        "minLength": "Demasiado corto",
+        "fieldType": "Elige un tipo de campo válido",
+        "selectOptions": "Los campos de selección necesitan al menos una opción",
+        "optionRequired": "El texto de la opción es obligatorio",
+        "capacityMin": "La capacidad no puede ser negativa",
+        "discountCode": "El código debe tener al menos 2 caracteres (letras, números, _ o -)",
+        "discountType": "Elige porcentaje o monto fijo",
+        "percentRange": "El porcentaje debe estar entre 1 y 100",
+        "amountPositive": "El monto fijo debe ser mayor a 0 (centavos)",
+        "maxUsesMin": "El máximo de usos debe ser al menos 1",
+        "invalidUrl": "Ingresa una URL válida o déjala vacía",
+        "sortOrder": "El orden es obligatorio",
+        "categoryName": "El nombre de la categoría es obligatorio",
+        "categoryPrice": "Ingresa un precio válido (0 o más)"
       },
       "fieldCheckInSection": "Ventana de check-in QR",
       "fieldCheckInSectionHint": "Cuándo se puede escanear a los atletas en el venue. Deja ambos vacíos para abrir a medianoche del primer día y cerrar a la hora de fin del evento.",
@@ -1073,7 +1414,9 @@
         "master10k": "10K Master 40+",
         "master10kDesc": "10 km · edad mínima 40",
         "female10k": "10K Femenil",
-        "female10kDesc": "10 km · solo mujeres"
+        "female10kDesc": "10 km · solo mujeres",
+        "kids": "Carrera kids",
+        "kidsDesc": "3 km · hasta 12 años"
       },
       "categoryWaitlist": "Activar lista de espera cuando se agote",
       "categoryRegOpens": "Apertura de inscripción (opcional)",
@@ -1253,7 +1596,9 @@
           "duplicate": "“{{field}}” ya se captura para cada inscrito — quita este campo para no preguntarlo dos veces.",
           "derived": "“{{field}}” se puede calcular con la fecha de nacimiento — casi nunca necesitas una pregunta aparte.",
           "profile_optional": "“{{field}}” existe en el perfil del atleta pero es opcional. Conserva este campo solo si debes requerirlo en este evento."
-        }
+        },
+        "showGuide": "Mostrar guía de campos incluidos",
+        "hideGuide": "Ocultar guía de campos"
       },
       "fieldLabel": "Etiqueta del campo",
       "fieldRequired": "Obligatorio",
@@ -2565,7 +2910,9 @@
       "phoneOptional": "Teléfono de la organización (opcional)"
     },
     "intake": {
-      "hint": "Nos ayuda a personalizar tu bienvenida — puedes omitir y decidir después.",
+      "hint": "Opcional — nos ayuda a personalizar tu bienvenida. Puedes dejarlo en blanco y crear tu cuenta.",
+      "eventNameOptional": "Nombre del evento (opcional)",
+      "eventNamePlaceholder": "ej. Cofre de Perote 2026",
       "sport": "Tipo de deporte",
       "sportPlaceholder": "Elige un deporte",
       "dateOptional": "Fecha aproximada (opcional)",
@@ -2573,8 +2920,7 @@
       "sizeUnder100": "Menos de 100",
       "size100to500": "100–500",
       "size500Plus": "500+",
-      "submit": "Crear cuenta",
-      "skip": "Lo decido después"
+      "submit": "Crear cuenta"
     },
     "verify": {
       "subtitle": "Ingresa el código de 6 dígitos que enviamos a {{email}}.",
@@ -2584,7 +2930,8 @@
       "resending": "Enviando…"
     },
     "errors": {
-      "invalidCity": "Selecciona una ciudad de la lista."
+      "invalidCity": "Selecciona una ciudad de la lista.",
+      "eventNameTooLong": "El nombre del evento debe tener 200 caracteres o menos."
     },
     "onboarding": {
       "metaTitle": "Bienvenido — organizador Triboo",
@@ -2603,6 +2950,7 @@
     "adminIntake": {
       "title": "Registro autogestionado",
       "registeredAt": "Registrado {{date}}",
+      "eventName": "Nombre del evento",
       "sport": "Deporte de interés",
       "roughDate": "Fecha aproximada",
       "expectedSize": "Tamaño esperado",
@@ -2870,6 +3218,10 @@
   "eventDetail": {
     "loading": "Cargando evento…",
     "notFound": "Evento no encontrado o ya no está disponible.",
+    "vanity": {
+      "redirecting": "Abriendo evento…",
+      "notFound": "Este enlace aún no está disponible. Te llevamos a Triboo…"
+    },
     "backToEvents": "Volver a eventos",
     "attendeesRegistered": "inscritos",
     "waiverRequired": "Se requiere responsiva digital al inscribirse",
@@ -2892,6 +3244,27 @@
     "registerCta": "Inscribirme",
     "registerGroupCta": "Inscribir a mi familia / grupo",
     "registerUnavailable": "Inscripción no disponible",
+    "msiAvailableShort": "MSI disponible",
+    "waiverRequiredShort": "Responsiva requerida",
+    "hostedBy": "Organizado por",
+    "eventStartsIn": "El evento inicia en",
+    "countdownDays": "Días",
+    "countdownHours": "Horas",
+    "countdownDaysShort": "Días",
+    "countdownHoursShort": "Hrs",
+    "countdownMin": "Min",
+    "countdownSec": "Seg",
+    "countdownMinutes": "Minutos",
+    "countdownSeconds": "Segundos",
+    "mapLocation": "Ubicación",
+    "getTickets": "Consigue tus boletos",
+    "generalAdmission": "Admisión general",
+    "limitedSlots": "Cupo limitado",
+    "registerForLocation": "Inscríbete para ver la ubicación exacta",
+    "galleryPrev": "Imagen anterior",
+    "galleryNext": "Imagen siguiente",
+    "galleryPause": "Pausar galería",
+    "galleryPlay": "Reproducir galería",
     "paymentsPausedTitle": "Pago en línea temporalmente no disponible",
     "paymentsPausedBody": "El organizador aún está configurando los cobros seguros. Las categorías de pago no pueden comprarse en línea por ahora. Vuelve pronto o contacta al organizador.",
     "paymentsPausedFreeCategoriesHint": "Las categorías gratuitas más abajo pueden seguir disponibles.",

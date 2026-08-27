@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { ExternalLink, Globe, Loader2, Save } from "lucide-react";
 import MetaHelmet from "@/components/MetaHelmet";
 import PortalErrorAlert from "@/components/athlete/PortalErrorAlert";
+import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import { StaffPageSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -204,22 +205,25 @@ export default function StaffSiteSettings() {
         description={t("staffPortal.siteSettings.subtitle")}
       />
 
-      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-        <div className="space-y-2">
+      <StaffPageHeader
+        eyebrow={
           <div className="inline-flex items-center gap-2 rounded-full border border-border bg-card/60 px-3 py-1 text-xs text-muted-foreground">
             <Globe className="w-3.5 h-3.5 text-primary" />
             {t("staffPortal.siteSettings.eyebrow")}
           </div>
-          <h1 className="text-2xl md:text-3xl font-bold">{t("staffPortal.siteSettings.title")}</h1>
-          <p className="text-sm text-muted-foreground max-w-xl">{t("staffPortal.siteSettings.subtitle")}</p>
-        </div>
-        <Button asChild variant="outline" size="sm" className="shrink-0">
-          <Link to="/contact" target="_blank" rel="noopener noreferrer">
-            <ExternalLink className="w-4 h-4 mr-2" />
-            {t("staffPortal.siteSettings.previewContact")}
-          </Link>
-        </Button>
-      </div>
+        }
+        titleSize="large"
+        title={t("staffPortal.siteSettings.title")}
+        subtitle={t("staffPortal.siteSettings.subtitle")}
+        actions={
+          <Button asChild variant="outline" size="sm" className="shrink-0">
+            <Link to="/contact" target="_blank" rel="noopener noreferrer">
+              <ExternalLink className="w-4 h-4 mr-2" />
+              {t("staffPortal.siteSettings.previewContact")}
+            </Link>
+          </Button>
+        }
+      />
 
       {error ? <PortalErrorAlert error={t(error)} /> : null}
       {saveError ? <PortalErrorAlert error={t(saveError)} /> : null}

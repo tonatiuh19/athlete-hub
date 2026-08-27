@@ -5,6 +5,11 @@ import EventAssetUpload from "@/components/staff/EventAssetUpload";
 import StaffEventExtraFieldBuilder from "@/components/staff/StaffEventExtraFieldBuilder";
 import StaffCheckoutSectionLegend from "@/components/staff/StaffCheckoutSectionLegend";
 import StaffFormMissingChips from "@/components/staff/StaffFormMissingChips";
+import {
+  FieldGroup,
+  FieldRow,
+  SectionShell,
+} from "@/components/staff/event-edit/primitives";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -226,57 +231,59 @@ export default function StaffEventExtrasSection({
   const deleteHasSales = (deleteTarget?.sold_count ?? 0) > 0;
 
   return (
-    <div className="space-y-8">
-      <div className="space-y-2">
-        <div className="flex items-center gap-2">
-          <Gift className="w-5 h-5 text-primary" />
-          <h2 className="text-lg font-semibold">{t("staffPortal.eventEdit.extrasTitle")}</h2>
-        </div>
-        <p className="text-sm text-muted-foreground max-w-2xl">
-          {t("staffPortal.eventEdit.extrasIntro")}
-        </p>
-        <StaffCheckoutSectionLegend variant="extras" />
-      </div>
+    <SectionShell
+      title={
+        <span className="inline-flex items-center gap-1.5">
+          <Gift className="w-4 h-4 text-primary" />
+          {t("staffPortal.eventEdit.extrasTitle")}
+        </span>
+      }
+      hint={t("staffPortal.eventEdit.extrasIntro")}
+    >
+      <StaffCheckoutSectionLegend variant="extras" />
 
       {extraError ? (
-        <p className="text-sm text-destructive" role="alert">
+        <p className="text-xs text-destructive" role="alert">
           {extraError}
         </p>
       ) : null}
 
       {canManage ? (
-        <div className="space-y-3">
-          <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-            <Sparkles className="w-4 h-4 text-primary" />
-            {t("staffPortal.eventEdit.extraTemplatesHeading")}
-          </div>
-          <div className="flex flex-wrap gap-2">
+        <FieldGroup
+          title={
+            <span className="inline-flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-primary" />
+              {t("staffPortal.eventEdit.extraTemplatesHeading")}
+            </span>
+          }
+        >
+          <div className="flex flex-wrap gap-1.5">
             {EVENT_EXTRA_TEMPLATES.map((template) => (
               <Button
                 key={template.id}
                 type="button"
                 variant="outline"
                 size="sm"
-                className="rounded-full border-primary/25 hover:border-primary/50 hover:bg-primary/5"
+                className="h-8 text-xs border-primary/25 hover:border-primary/50 hover:bg-primary/5"
                 onClick={() => applyTemplate(template)}
               >
                 {t(`staffPortal.eventEdit.extraTemplates.${template.nameKey}`)}
               </Button>
             ))}
           </div>
-        </div>
+        </FieldGroup>
       ) : null}
 
       {activeExtras.length === 0 ? (
-        <p className="text-sm text-muted-foreground rounded-xl border border-dashed border-border p-6 text-center">
+        <p className="text-xs text-muted-foreground rounded-md border border-dashed border-border px-3 py-4 text-center">
           {t("staffPortal.eventEdit.extrasEmpty")}
         </p>
       ) : (
-        <ul className="space-y-3">
+        <ul className="space-y-2">
           {activeExtras.map((extra) => (
             <li
               key={extra.id}
-              className="rounded-xl border border-border bg-card/40 p-4 space-y-3"
+              className="rounded-md border border-border bg-background/40 p-2.5 space-y-2.5"
             >
               {editingExtraId === extra.id ? (
                 <ExtraFormFields
@@ -384,42 +391,48 @@ export default function StaffEventExtrasSection({
       )}
 
       {canManage ? (
-        <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 md:p-5 space-y-4">
-          <p className="text-sm font-semibold flex items-center gap-2">
-            <Plus className="w-4 h-4" />
-            {t("staffPortal.eventEdit.addExtra")}
-          </p>
-          <ExtraFormFields
-            draft={newExtra}
-            priceMxn={newPriceMxn}
-            categories={activeCategories}
-            fieldsLocked={false}
-            isAdmin={isAdmin}
-            onDraftChange={(d) => setNewExtra((prev) => ({ ...prev, ...d }))}
-            onPriceChange={setNewPriceMxn}
-            onImageSelect={(file) => {
-              pendingImageRef.current = file;
-            }}
-            onImageClear={() => {
-              pendingImageRef.current = null;
-            }}
-            t={t}
-          />
-          <StaffFormMissingChips
-            items={newExtraMissing}
-            showCompleteState={canAddExtra}
-          />
-          <Button
-            type="button"
-            disabled={savingExtra || uploadingImage || !canAddExtra}
-            onClick={handleAdd}
-          >
-            {savingExtra || uploadingImage ? (
-              <Loader2 className="w-4 h-4 animate-spin mr-2" />
-            ) : null}
-            {t("staffPortal.eventEdit.addExtraCta")}
-          </Button>
-        </div>
+        <FieldGroup
+          title={
+            <span className="inline-flex items-center gap-1.5">
+              <Plus className="w-3.5 h-3.5" />
+              {t("staffPortal.eventEdit.addExtra")}
+            </span>
+          }
+        >
+          <div className="rounded-md border border-primary/20 bg-primary/5 p-2.5 space-y-2.5">
+            <ExtraFormFields
+              draft={newExtra}
+              priceMxn={newPriceMxn}
+              categories={activeCategories}
+              fieldsLocked={false}
+              isAdmin={isAdmin}
+              onDraftChange={(d) => setNewExtra((prev) => ({ ...prev, ...d }))}
+              onPriceChange={setNewPriceMxn}
+              onImageSelect={(file) => {
+                pendingImageRef.current = file;
+              }}
+              onImageClear={() => {
+                pendingImageRef.current = null;
+              }}
+              t={t}
+            />
+            <StaffFormMissingChips
+              items={newExtraMissing}
+              showCompleteState={canAddExtra}
+            />
+            <Button
+              type="button"
+              size="sm"
+              disabled={savingExtra || uploadingImage || !canAddExtra}
+              onClick={handleAdd}
+            >
+              {savingExtra || uploadingImage ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+              ) : null}
+              {t("staffPortal.eventEdit.addExtraCta")}
+            </Button>
+          </div>
+        </FieldGroup>
       ) : null}
 
       <AlertDialog
@@ -464,7 +477,7 @@ export default function StaffEventExtrasSection({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </SectionShell>
   );
 }
 
@@ -504,23 +517,26 @@ function ExtraFormFields({
   };
 
   return (
-    <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="sm:col-span-2 space-y-1.5">
-          <Label>{t("staffPortal.eventEdit.extraName")}</Label>
+    <div className="space-y-2.5">
+      <div className="grid gap-2.5 sm:grid-cols-2">
+        <FieldRow
+          fullWidth
+          label={t("staffPortal.eventEdit.extraName")}
+          id="extra-new-name"
+        >
           <Input
             id="extra-new-name"
             value={draft.name ?? ""}
             onChange={(e) => onDraftChange({ name: e.target.value })}
             placeholder={t("staffPortal.eventEdit.extraNamePlaceholder")}
           />
-        </div>
+        </FieldRow>
 
-        <div className="sm:col-span-2 space-y-1.5">
-          <Label>{t("staffPortal.eventEdit.extraImage")}</Label>
-          <p className="text-xs text-muted-foreground">
-            {t("staffPortal.eventEdit.extraImageHint")}
-          </p>
+        <FieldRow
+          fullWidth
+          label={t("staffPortal.eventEdit.extraImage")}
+          hint={t("staffPortal.eventEdit.extraImageHint")}
+        >
           <EventAssetUpload
             kind="image"
             compact
@@ -532,7 +548,7 @@ function ExtraFormFields({
               onDraftChange({ image_url: null });
             }}
           />
-        </div>
+        </FieldRow>
 
         <div className="sm:col-span-2 flex items-center gap-2">
           <Checkbox
@@ -544,13 +560,12 @@ function ExtraFormFields({
               if (free) onPriceChange("");
             }}
           />
-          <Label htmlFor="extra-is-free" className="text-sm font-normal">
+          <Label htmlFor="extra-is-free" className="text-xs font-normal">
             {t("staffPortal.eventEdit.extraFreeToggle")}
           </Label>
         </div>
 
-        <div className="space-y-1.5">
-          <Label>{t("staffPortal.eventEdit.extraPriceMxn")}</Label>
+        <FieldRow label={t("staffPortal.eventEdit.extraPriceMxn")}>
           <Input
             inputMode="decimal"
             value={priceMxn}
@@ -558,10 +573,9 @@ function ExtraFormFields({
             onChange={(e) => onPriceChange(e.target.value)}
             placeholder="0"
           />
-        </div>
+        </FieldRow>
 
-        <div className="space-y-1.5">
-          <Label>{t("staffPortal.eventEdit.extraType")}</Label>
+        <FieldRow label={t("staffPortal.eventEdit.extraType")}>
           <Select
             value={draft.extra_type ?? "custom"}
             onValueChange={(v) => onDraftChange({ extra_type: v as EventExtraType })}
@@ -577,10 +591,9 @@ function ExtraFormFields({
               ))}
             </SelectContent>
           </Select>
-        </div>
+        </FieldRow>
 
-        <div className="space-y-1.5">
-          <Label>{t("staffPortal.eventEdit.extraMaxPerAthlete")}</Label>
+        <FieldRow label={t("staffPortal.eventEdit.extraMaxPerAthlete")}>
           <Input
             type="number"
             min={1}
@@ -590,10 +603,9 @@ function ExtraFormFields({
               onDraftChange({ max_per_athlete: Math.max(1, Number(e.target.value) || 1) })
             }
           />
-        </div>
+        </FieldRow>
 
-        <div className="space-y-1.5">
-          <Label>{t("staffPortal.eventEdit.extraCapacity")}</Label>
+        <FieldRow label={t("staffPortal.eventEdit.extraCapacity")}>
           <Input
             type="number"
             min={1}
@@ -605,25 +617,25 @@ function ExtraFormFields({
             }
             placeholder={t("staffPortal.eventEdit.unlimited")}
           />
-        </div>
+        </FieldRow>
 
-        <div className="sm:col-span-2 space-y-1.5">
-          <Label>{t("staffPortal.eventEdit.extraDescription")}</Label>
-          <p className="text-xs text-muted-foreground">
-            {t("staffPortal.eventEdit.extraDescriptionHint")}
-          </p>
+        <FieldRow
+          fullWidth
+          label={t("staffPortal.eventEdit.extraDescription")}
+          hint={t("staffPortal.eventEdit.extraDescriptionHint")}
+        >
           <Textarea
             rows={2}
             value={draft.description ?? ""}
             onChange={(e) => onDraftChange({ description: e.target.value || null })}
             placeholder={t("staffPortal.eventEdit.extraDescriptionPlaceholder")}
           />
-        </div>
+        </FieldRow>
 
-        <div className="sm:col-span-2 space-y-2 rounded-lg border border-border/70 p-3">
-          <Label>{t("staffPortal.eventEdit.extraScopeTitle")}</Label>
-          <div className="flex flex-col gap-2">
-            <label className="flex items-center gap-2 text-sm">
+        <div className="sm:col-span-2 space-y-1.5 rounded-md border border-border/70 p-2.5">
+          <Label className="text-xs">{t("staffPortal.eventEdit.extraScopeTitle")}</Label>
+          <div className="flex flex-col gap-1.5">
+            <label className="flex items-center gap-2 text-xs">
               <input
                 type="radio"
                 name="extra-scope"
@@ -632,7 +644,7 @@ function ExtraFormFields({
               />
               {t("staffPortal.eventEdit.extraScopeAll")}
             </label>
-            <label className="flex items-center gap-2 text-sm">
+            <label className="flex items-center gap-2 text-xs">
               <input
                 type="radio"
                 name="extra-scope"
@@ -646,14 +658,14 @@ function ExtraFormFields({
             </label>
           </div>
           {categories.length === 0 ? (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-[11px] text-muted-foreground">
               {t("staffPortal.eventEdit.extraScopeNoCategories")}
             </p>
           ) : null}
           {scopeType === "selected_categories" && categories.length > 0 ? (
-            <div className="grid gap-2 sm:grid-cols-2 pt-1">
+            <div className="grid gap-1.5 sm:grid-cols-2 pt-0.5">
               {categories.map((cat) => (
-                <label key={cat.id} className="flex items-center gap-2 text-sm">
+                <label key={cat.id} className="flex items-center gap-2 text-xs">
                   <Checkbox
                     checked={selectedCategoryIds.includes(cat.id)}
                     onCheckedChange={(checked) => toggleCategory(cat.id, checked === true)}
@@ -665,11 +677,10 @@ function ExtraFormFields({
           ) : null}
         </div>
 
-        <div className="space-y-1.5">
-          <Label>{t("staffPortal.eventEdit.extraSalesCloses")}</Label>
-          <p className="text-xs text-muted-foreground">
-            {t("staffPortal.eventEdit.extraSalesClosesHint")}
-          </p>
+        <FieldRow
+          label={t("staffPortal.eventEdit.extraSalesCloses")}
+          hint={t("staffPortal.eventEdit.extraSalesClosesHint")}
+        >
           <Input
             type="datetime-local"
             value={toDatetimeLocal(draft.sales_closes_at)}
@@ -679,7 +690,7 @@ function ExtraFormFields({
               })
             }
           />
-        </div>
+        </FieldRow>
       </div>
 
       <StaffEventExtraFieldBuilder

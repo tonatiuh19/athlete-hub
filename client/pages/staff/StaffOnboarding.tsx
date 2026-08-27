@@ -2,6 +2,7 @@ import { useNavigate, Navigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { CheckCircle2, Circle, PartyPopper } from "lucide-react";
 import MetaHelmet from "@/components/MetaHelmet";
+import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import { Button } from "@/components/ui/button";
 import { useAppSelector } from "@/store/hooks";
 import { dismissOrganizerOnboarding } from "@/utils/organizerOnboardingStorage";
@@ -35,7 +36,7 @@ export default function StaffOnboarding() {
   };
 
   return (
-    <div className="max-w-2xl mx-auto px-4 py-8 md:py-12 animate-slide-up">
+    <div className="max-w-2xl mx-auto px-4 py-8 md:py-12 animate-slide-up space-y-6">
       <MetaHelmet
         title={t("organizerSignup.onboarding.metaTitle")}
         description={t("organizerSignup.onboarding.metaDescription")}
@@ -43,21 +44,21 @@ export default function StaffOnboarding() {
         noindex
       />
 
-      <div className="rounded-2xl border border-border bg-card/60 p-6 md:p-8 space-y-6">
-        <div className="flex items-start gap-4">
-          <div className="rounded-full bg-primary/10 p-3">
-            <PartyPopper className="w-6 h-6 text-primary" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold mb-2">
-              {t("organizerSignup.onboarding.title", { name: displayName })}
-            </h1>
-            <p className="text-muted-foreground">{t("organizerSignup.onboarding.subtitle")}</p>
-          </div>
-        </div>
+      <StaffPageHeader
+        title={t("organizerSignup.onboarding.title", { name: displayName })}
+        subtitle={t("organizerSignup.onboarding.subtitle")}
+      />
 
+      <div className="rounded-2xl border border-border bg-card/60 p-6 md:p-8 space-y-6">
         <div className="space-y-3 rounded-xl border border-border bg-background/60 p-4">
-          <p className="text-sm font-medium">{t("organizerSignup.onboarding.checklistTitle")}</p>
+          <div className="flex items-start gap-4">
+            <div className="rounded-full bg-primary/10 p-3 shrink-0">
+              <PartyPopper className="w-6 h-6 text-primary" />
+            </div>
+            <p className="text-sm font-medium pt-1">
+              {t("organizerSignup.onboarding.checklistTitle")}
+            </p>
+          </div>
           <ul className="space-y-2">
             {checklist.map((item) => (
               <li key={item} className="flex items-center gap-2 text-sm text-muted-foreground">

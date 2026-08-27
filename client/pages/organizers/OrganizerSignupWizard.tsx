@@ -53,7 +53,7 @@ function stepNumber(step: OrganizerSignupStep): number {
 }
 
 export default function OrganizerSignupWizard() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -129,7 +129,8 @@ export default function OrganizerSignupWizard() {
       phone: form.phone,
       city: form.city,
     },
-    enableReinitialize: true,
+    // Do NOT enableReinitialize: GeoCitySelector patches Redux mid-step; reinitting
+    // would wipe in-progress name/email/phone that are not yet in the store.
     validateOnBlur: false,
     validateOnChange: false,
     validationSchema: Yup.object({
@@ -155,24 +156,31 @@ export default function OrganizerSignupWizard() {
 
   const intakeForm = useFormik({
     initialValues: {
+      eventName: form.eventName,
       sportTypeId: form.sportTypeId != null ? String(form.sportTypeId) : "",
       roughDate: form.roughDate,
       expectedSize: form.expectedSize,
-      acceptedTerms: false,
+      acceptedTerms: true,
     },
     enableReinitialize: true,
     validationSchema: Yup.object({
+      eventName: Yup.string()
+        .trim()
+        .max(200, t("organizerSignup.errors.eventNameTooLong")),
       acceptedTerms: legalTermsAcceptanceSchema(t),
     }),
     onSubmit: async (values) => {
       dispatch(
         patchOrganizerSignupForm({
+          eventName: values.eventName.trim(),
           sportTypeId: values.sportTypeId ? Number(values.sportTypeId) : null,
           roughDate: values.roughDate,
           expectedSize: values.expectedSize as OrganizerExpectedSizeBand | "",
         }),
       );
-      const result = await dispatch(registerOrganizerSelfService());
+      const result = await dispatch(
+        registerOrganizerSelfService({ locale: i18n.language }),
+      );
       if (registerOrganizerSelfService.rejected.match(result)) {
         return;
       }
@@ -196,21 +204,6 @@ export default function OrganizerSignupWizard() {
       }
     },
   });
-
-  const handleSkipIntake = async () => {
-    if (!intakeForm.values.acceptedTerms) {
-      intakeForm.setFieldError("acceptedTerms", t("legal.errors.mustAccept"));
-      return;
-    }
-    dispatch(
-      patchOrganizerSignupForm({
-        sportTypeId: null,
-        roughDate: "",
-        expectedSize: "",
-      }),
-    );
-    await dispatch(registerOrganizerSelfService());
-  };
 
   const sizeOptions: { value: OrganizerExpectedSizeBand; label: string }[] = [
     { value: "<100", label: t("organizerSignup.intake.sizeUnder100") },
@@ -360,6 +353,11 @@ export default function OrganizerSignupWizard() {
                     geoStateId: sel.stateId,
                     geoCityId: sel.geoCityId,
                     city: sel.city,
+                    // Keep Redux aligned with in-progress Formik fields so any
+                    // future reinitialize / back-nav never drops typed values.
+                    name: orgForm.values.name,
+                    email: orgForm.values.email,
+                    phone: orgForm.values.phone,
                   }),
                 );
                 orgForm.setFieldValue("city", sel.city);
@@ -395,6 +393,21 @@ export default function OrganizerSignupWizard() {
             <div>
               <h1 className="text-2xl font-bold mb-1">{stepTitle}</h1>
               <p className="text-sm text-muted-foreground">{t("organizerSignup.intake.hint")}</p>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="intake-event-name">
+                {t("organizerSignup.intake.eventNameOptional")}
+              </Label>
+              <Input
+                id="intake-event-name"
+                className="h-12"
+                placeholder={t("organizerSignup.intake.eventNamePlaceholder")}
+                maxLength={200}
+                {...intakeForm.getFieldProps("eventName")}
+              />
+              {intakeForm.submitCount > 0 && intakeForm.errors.eventName ? (
+                <p className="text-xs text-destructive">{intakeForm.errors.eventName}</p>
+              ) : null}
             </div>
             <div className="space-y-1.5">
               <Label>{t("organizerSignup.intake.sport")}</Label>
@@ -461,15 +474,6 @@ export default function OrganizerSignupWizard() {
               submitLabel={t("organizerSignup.intake.submit")}
               loading={registering}
             />
-            <Button
-              type="button"
-              variant="ghost"
-              className="w-full"
-              disabled={registering}
-              onClick={() => void handleSkipIntake()}
-            >
-              {t("organizerSignup.intake.skip")}
-            </Button>
           </form>
         )}
 

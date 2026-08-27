@@ -35,6 +35,8 @@ interface StaffPaymentsPanelProps {
   onSellerFilterChange?: (value: string) => void;
   onSelectPayment?: (paymentId: number) => void;
   onSelectAthlete?: (athleteId: number) => void;
+  /** Prefill event filter (e.g. from `/staff/payments?eventId=`). */
+  initialEventId?: number;
 }
 
 export default function StaffPaymentsPanel({
@@ -43,6 +45,7 @@ export default function StaffPaymentsPanel({
   onSellerFilterChange,
   onSelectPayment,
   onSelectAthlete,
+  initialEventId,
 }: StaffPaymentsPanelProps) {
   const { t, i18n } = useTranslation();
   const dispatch = useAppDispatch();
@@ -61,7 +64,11 @@ export default function StaffPaymentsPanel({
   const [debounced, setDebounced] = useState("");
   const [status, setStatus] = useState("all");
   const [provider, setProvider] = useState("all");
-  const [eventId, setEventId] = useState("all");
+  const [eventId, setEventId] = useState(() =>
+    initialEventId != null && Number.isFinite(initialEventId)
+      ? String(initialEventId)
+      : "all",
+  );
   const [internalSellerFilter, setInternalSellerFilter] = useState("all");
   const sellerFilter = sellerFilterProp ?? internalSellerFilter;
   const setSellerFilter = onSellerFilterChange ?? setInternalSellerFilter;
@@ -72,6 +79,13 @@ export default function StaffPaymentsPanel({
   const organizerRole = user?.type === "organizer" ? user.role : undefined;
   const canRefund = canRefundStaffPayments(isAdmin, organizerRole);
   const showSellerFilters = !isAdmin && canViewAllStaffPayments(isAdmin, organizerRole);
+
+  useEffect(() => {
+    if (initialEventId != null && Number.isFinite(initialEventId)) {
+      setEventId(String(initialEventId));
+      setPage(1);
+    }
+  }, [initialEventId, setPage]);
 
   useEffect(() => {
     if (isAdmin) {

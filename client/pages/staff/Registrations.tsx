@@ -3,6 +3,7 @@ import { ClipboardList } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import MetaHelmet from "@/components/MetaHelmet";
 import StaffGlobalRegistrationsPanel from "@/components/staff/StaffGlobalRegistrationsPanel";
+import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import { useAppSelector } from "@/store/hooks";
 
 /** Organizer-only registrations page. Admins use /staff/athletes?tab=registrations */
@@ -24,15 +25,11 @@ export default function StaffRegistrations() {
         title={t("staffPortal.registrations.title")}
         description={t("staffPortal.registrations.subtitle")}
       />
-      <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-          <ClipboardList className="w-7 h-7 text-primary" />
-          {t("staffPortal.registrations.title")}
-        </h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          {t("staffPortal.registrations.subtitle")}
-        </p>
-      </div>
+      <StaffPageHeader
+        icon={ClipboardList}
+        title={t("staffPortal.registrations.title")}
+        subtitle={t("staffPortal.registrations.subtitle")}
+      />
 
       <StaffGlobalRegistrationsPanel role="organizer" />
     </div>

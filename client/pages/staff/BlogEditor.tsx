@@ -3,7 +3,6 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { useFormik } from "formik";
 import { useTranslation } from "react-i18next";
 import {
-  ArrowLeft,
   Check,
   Eye,
   ExternalLink,
@@ -13,6 +12,7 @@ import {
 } from "lucide-react";
 import MetaHelmet from "@/components/MetaHelmet";
 import PortalErrorAlert from "@/components/athlete/PortalErrorAlert";
+import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import { StaffPageSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
 import BlogImageUpload from "@/components/blog/BlogImageUpload";
 import BlogPublishPreviewDialog from "@/components/blog/BlogPublishPreviewDialog";
@@ -522,74 +522,69 @@ export default function BlogEditor() {
         }
       />
 
-      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-        <div>
-          <Button variant="ghost" size="sm" asChild className="mb-2 -ml-2 text-muted-foreground">
-            <Link to="/staff/blog">
-              <ArrowLeft className="w-4 h-4 mr-1.5" />
-              {t("staffPortal.blog.backToList")}
-            </Link>
-          </Button>
-          <h1 className="text-2xl font-bold text-foreground">{pageTitle}</h1>
-          {formik.dirty ? (
-            <p className="text-xs text-muted-foreground mt-1">
-              {t("staffPortal.blog.unsavedChanges")}
-            </p>
-          ) : null}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {!isNew && staffPost?.status === "published" ? (
-            <Button variant="outline" size="sm" asChild>
-              <a href={publicPath} target="_blank" rel="noopener noreferrer">
-                <ExternalLink className="w-4 h-4 mr-1.5" />
-                {t("staffPortal.blog.actions.viewLive")}
-              </a>
+      <StaffPageHeader
+        back={{ to: "/staff/blog", label: t("staffPortal.blog.backToList") }}
+        backAs="button"
+        title={pageTitle}
+        status={
+          formik.dirty ? (
+            <span>{t("staffPortal.blog.unsavedChanges")}</span>
+          ) : undefined
+        }
+        actions={
+          <>
+            {!isNew && staffPost?.status === "published" ? (
+              <Button variant="outline" size="sm" asChild>
+                <a href={publicPath} target="_blank" rel="noopener noreferrer">
+                  <ExternalLink className="w-4 h-4 mr-1.5" />
+                  {t("staffPortal.blog.actions.viewLive")}
+                </a>
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!formik.values.title.trim()}
+              onClick={() => openPreview("preview")}
+            >
+              <Eye className="w-4 h-4 mr-1.5" />
+              {t("staffPortal.blog.actions.preview")}
             </Button>
-          ) : null}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={!formik.values.title.trim()}
-            onClick={() => openPreview("preview")}
-          >
-            <Eye className="w-4 h-4 mr-1.5" />
-            {t("staffPortal.blog.actions.preview")}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={isBusy || !formik.values.title.trim()}
-            onClick={() => saveWithStatus("draft")}
-          >
-            {isBusy && formik.values.status === "draft" ? (
-              <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
-            ) : (
-              <Save className="w-4 h-4 mr-1.5" />
-            )}
-            {uploadingImages
-              ? t("staffPortal.blog.actions.uploading")
-              : t("staffPortal.blog.actions.saveDraft")}
-          </Button>
-          <Button
-            type="button"
-            className="btn-primary"
-            size="sm"
-            disabled={
-              isBusy ||
-              !formik.values.title.trim() ||
-              Boolean(slugTaken) ||
-              slugCheck.checking
-            }
-            onClick={() => openPreview("publish")}
-          >
-            <Check className="w-4 h-4 mr-1.5" />
-            {t("staffPortal.blog.actions.publish")}
-          </Button>
-        </div>
-      </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isBusy || !formik.values.title.trim()}
+              onClick={() => saveWithStatus("draft")}
+            >
+              {isBusy && formik.values.status === "draft" ? (
+                <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+              ) : (
+                <Save className="w-4 h-4 mr-1.5" />
+              )}
+              {uploadingImages
+                ? t("staffPortal.blog.actions.uploading")
+                : t("staffPortal.blog.actions.saveDraft")}
+            </Button>
+            <Button
+              type="button"
+              className="btn-primary"
+              size="sm"
+              disabled={
+                isBusy ||
+                !formik.values.title.trim() ||
+                Boolean(slugTaken) ||
+                slugCheck.checking
+              }
+              onClick={() => openPreview("publish")}
+            >
+              <Check className="w-4 h-4 mr-1.5" />
+              {t("staffPortal.blog.actions.publish")}
+            </Button>
+          </>
+        }
+      />
 
       {staffPostError ? <PortalErrorAlert error={staffPostError} /> : null}
       {saveError ? <PortalErrorAlert error={saveError} /> : null}

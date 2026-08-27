@@ -4,6 +4,7 @@ import { Banknote } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import MetaHelmet from "@/components/MetaHelmet";
 import StaffPayoutSetupWizard from "@/components/staff/StaffPayoutSetupWizard";
+import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import { StaffFormSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
 import { useToast } from "@/hooks/use-toast";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
@@ -60,13 +61,11 @@ export default function StaffPayouts() {
         description={t("staffPortal.payouts.subtitle")}
       />
 
-      <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-          <Banknote className="w-7 h-7 text-primary" />
-          {t("staffPortal.payouts.title")}
-        </h1>
-        <p className="text-sm text-muted-foreground mt-1">{t("staffPortal.payouts.subtitle")}</p>
-      </div>
+      <StaffPageHeader
+        icon={Banknote}
+        title={t("staffPortal.payouts.title")}
+        subtitle={t("staffPortal.payouts.subtitle")}
+      />
 
       {loadingPayoutStatus && !payoutStatus ? (
         <div className="card-sport p-5 sm:p-6" aria-busy="true">

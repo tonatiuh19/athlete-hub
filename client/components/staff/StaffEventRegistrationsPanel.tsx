@@ -3,6 +3,7 @@ import { format } from "date-fns";
 import { CheckCircle2, Search, Upload, XCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import PortalErrorAlert from "@/components/athlete/PortalErrorAlert";
+import { SectionShell } from "@/components/staff/event-edit/primitives";
 import StaffAddRegistrationDialog from "@/components/staff/StaffAddRegistrationDialog";
 import StaffRegistrationDetailSheet from "@/components/staff/StaffRegistrationDetailSheet";
 import StaffRegistrationExportDialog from "@/components/staff/StaffRegistrationExportDialog";
@@ -326,11 +327,13 @@ export default function StaffEventRegistrationsPanel({
         </div>
       ) : null}
 
-      <div id="staff-event-bulk-bib-import" className="card-sport p-5 space-y-3">
-        <h2 className="font-semibold text-sm">{t("staffPortal.registrations.bulkBibTitle")}</h2>
-        <p className="text-xs text-muted-foreground">{t("staffPortal.registrations.bulkBibHint")}</p>
+      <SectionShell
+        id="staff-event-bulk-bib-import"
+        title={t("staffPortal.registrations.bulkBibTitle")}
+        hint={t("staffPortal.registrations.bulkBibHint")}
+      >
         {eventBibMode === "folio" ? (
-          <p className="text-xs rounded-lg border border-border/70 bg-muted/30 px-3 py-2 text-muted-foreground">
+          <p className="text-[11px] rounded-md border border-border/70 bg-muted/30 px-2.5 py-1.5 text-muted-foreground">
             {t("staffPortal.eventEdit.bibMode.importOverrideHint")}
           </p>
         ) : null}
@@ -341,9 +344,9 @@ export default function StaffEventRegistrationsPanel({
           rows={3}
           className="font-mono text-xs"
         />
-        {bulkBibError ? <p className="text-sm text-destructive">{bulkBibError}</p> : null}
+        {bulkBibError ? <p className="text-xs text-destructive">{bulkBibError}</p> : null}
         {bulkBibResult ? (
-          <p className="text-sm text-accent">
+          <p className="text-xs text-accent">
             {t("staffPortal.registrations.bulkBibSuccess", { count: bulkBibResult.updated })}
           </p>
         ) : null}
@@ -357,11 +360,11 @@ export default function StaffEventRegistrationsPanel({
           <Upload className="w-4 h-4 mr-2" />
           {importingBulkBibs ? t("common.loading") : t("staffPortal.registrations.bulkBibImport")}
         </Button>
-      </div>
+      </SectionShell>
 
       <PortalErrorAlert error={eventHubRegistrationsError} onRetry={reload} />
 
-      <div className="card-sport p-6">
+      <SectionShell className="!p-2 md:!p-3">
         <DataGrid<OrganizerRegistrationRow>
           data={eventHubRegistrations}
           columns={columns}
@@ -376,13 +379,13 @@ export default function StaffEventRegistrationsPanel({
           onRowClick={(r) => setSelectedRegistrationId(r.id)}
           noBleeding
           mobileCard={(r) => (
-            <div className="card-sport p-4 space-y-2">
+            <div className="rounded-md border border-border/70 bg-card/40 p-2.5 space-y-1.5">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="font-semibold truncate">
+                  <div className="font-semibold text-sm truncate">
                     {r.athlete_first_name} {r.athlete_last_name}
                   </div>
-                  <div className="text-xs font-mono text-primary mt-1">
+                  <div className="text-[11px] font-mono text-primary mt-0.5">
                     {r.registration_number}
                     {folioEqualsBib || r.bib_number
                       ? ` · ${r.bib_number || r.registration_number}`
@@ -394,7 +397,7 @@ export default function StaffEventRegistrationsPanel({
             </div>
           )}
         />
-      </div>
+      </SectionShell>
 
       <StaffRegistrationDetailSheet
         eventId={eventId}

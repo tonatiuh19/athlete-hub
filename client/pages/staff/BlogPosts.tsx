@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { FileText, Pencil, Plus, Trash2 } from "lucide-react";
 import MetaHelmet from "@/components/MetaHelmet";
 import PortalErrorAlert from "@/components/athlete/PortalErrorAlert";
+import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import { StaffBlogCardsSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
 import { Badge } from "@/components/ui/badge";
 import { BlogOriginBadge } from "@/components/blog/BlogOriginBadge";
@@ -64,21 +65,19 @@ export default function BlogPosts() {
         noindex
       />
 
-      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2">
-            <FileText className="w-7 h-7 text-primary" />
-            {isAdmin ? t("staffPortal.blog.titleAdmin") : t("staffPortal.blog.titleOrganizer")}
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1">{t("staffPortal.blog.subtitle")}</p>
-        </div>
-        <Button asChild className="btn-primary shrink-0">
-          <Link to="/staff/blog/new">
-            <Plus className="w-4 h-4 mr-2" />
-            {t("staffPortal.blog.newPost")}
-          </Link>
-        </Button>
-      </div>
+      <StaffPageHeader
+        icon={FileText}
+        title={isAdmin ? t("staffPortal.blog.titleAdmin") : t("staffPortal.blog.titleOrganizer")}
+        subtitle={t("staffPortal.blog.subtitle")}
+        actions={
+          <Button asChild className="btn-primary shrink-0">
+            <Link to="/staff/blog/new">
+              <Plus className="w-4 h-4 mr-2" />
+              {t("staffPortal.blog.newPost")}
+            </Link>
+          </Button>
+        }
+      />
 
       {staffError ? (
         <PortalErrorAlert

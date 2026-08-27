@@ -3,9 +3,9 @@ import { useTranslation } from "react-i18next";
 import { Loader2, Plus, Save, Trash2 } from "lucide-react";
 import RichHtmlEditor from "@/components/blog/RichHtmlEditor";
 import EventAssetUpload from "@/components/staff/EventAssetUpload";
+import { FieldRow, SectionShell } from "@/components/staff/event-edit/primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -138,23 +138,21 @@ export default function StaffEventWaiversSection({
   const canSave = drafts.length === 0 || drafts.some(isDraftValid);
 
   return (
-    <div className="card-sport p-6 space-y-4">
-      <div>
-        <h2 className="font-semibold">{t("staffPortal.eventEdit.waiverTitle")}</h2>
-        <p className="text-sm text-muted-foreground mt-1">
+    <SectionShell
+      title={t("staffPortal.eventEdit.waiverTitle")}
+      hint={
+        <>
           {t("staffPortal.eventEdit.waiverSubtitle")}
-        </p>
-        <p className="text-xs text-muted-foreground mt-2">
-          {t("staffPortal.eventEdit.waiverMultiHint")}
-        </p>
-      </div>
-
-      {waiverError ? <p className="text-sm text-destructive">{waiverError}</p> : null}
+          <span className="block mt-0.5">{t("staffPortal.eventEdit.waiverMultiHint")}</span>
+        </>
+      }
+    >
+      {waiverError ? <p className="text-xs text-destructive">{waiverError}</p> : null}
 
       {drafts.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("staffPortal.eventEdit.waiverEmpty")}</p>
+        <p className="text-xs text-muted-foreground">{t("staffPortal.eventEdit.waiverEmpty")}</p>
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-3">
           {drafts.map((d, index) => {
             const showHtml =
               d.content_type === "html" || d.content_type === "both";
@@ -164,10 +162,10 @@ export default function StaffEventWaiversSection({
             return (
               <div
                 key={d._key}
-                className="rounded-xl border border-border/60 p-4 space-y-4 bg-card/40"
+                className="rounded-md border border-border/60 p-2.5 space-y-2.5 bg-background/40"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                     {t("staffPortal.eventEdit.waiverItemLabel", { index: index + 1 })}
                   </span>
                   {canManage && drafts.length > 1 ? (
@@ -175,26 +173,24 @@ export default function StaffEventWaiversSection({
                       type="button"
                       variant="ghost"
                       size="icon"
-                      className="text-destructive shrink-0"
+                      className="h-7 w-7 text-destructive shrink-0"
                       onClick={() => removeDraft(d._key)}
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Trash2 className="w-3.5 h-3.5" />
                     </Button>
                   ) : null}
                 </div>
 
-                <div className="space-y-2">
-                  <Label>{t("staffPortal.eventEdit.waiverName")}</Label>
+                <FieldRow label={t("staffPortal.eventEdit.waiverName")}>
                   <Input
                     placeholder={t("staffPortal.eventEdit.waiverName")}
                     value={d.title}
                     disabled={!canManage}
                     onChange={(e) => updateDraft(d._key, { title: e.target.value })}
                   />
-                </div>
+                </FieldRow>
 
-                <div className="space-y-2">
-                  <Label>{t("staffPortal.eventEdit.waiverContentType")}</Label>
+                <FieldRow label={t("staffPortal.eventEdit.waiverContentType")}>
                   <Select
                     value={d.content_type ?? "html"}
                     disabled={!canManage}
@@ -219,22 +215,20 @@ export default function StaffEventWaiversSection({
                       </SelectItem>
                     </SelectContent>
                   </Select>
-                </div>
+                </FieldRow>
 
                 {showHtml ? (
-                  <div className="space-y-2">
-                    <Label>{t("staffPortal.eventEdit.waiverContent")}</Label>
+                  <FieldRow label={t("staffPortal.eventEdit.waiverContent")}>
                     <RichHtmlEditor
                       value={d.content_html ?? ""}
                       onChange={(html) => updateDraft(d._key, { content_html: html })}
                       placeholder={t("staffPortal.eventEdit.waiverContentPlaceholder")}
                     />
-                  </div>
+                  </FieldRow>
                 ) : null}
 
                 {showPdf ? (
-                  <div className="space-y-2">
-                    <Label>{t("staffPortal.eventEdit.waiverPdf")}</Label>
+                  <FieldRow label={t("staffPortal.eventEdit.waiverPdf")}>
                     <EventAssetUpload
                       kind="document"
                       previewUrl={d.pdf_url ?? null}
@@ -251,11 +245,11 @@ export default function StaffEventWaiversSection({
                         updateDraft(d._key, { pdf_url: null });
                       }}
                     />
-                  </div>
+                  </FieldRow>
                 ) : null}
 
                 {d.id && waivers.find((w) => w.id === d.id) ? (
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-[11px] text-muted-foreground">
                     {t("staffPortal.eventEdit.waiverVersion", {
                       version: waivers.find((w) => w.id === d.id)!.version,
                     })}
@@ -272,21 +266,22 @@ export default function StaffEventWaiversSection({
           <Button
             type="button"
             variant="outline"
+            size="sm"
             onClick={() => setDrafts((prev) => [...prev, EMPTY_WAIVER()])}
           >
-            <Plus className="w-4 h-4 mr-2" />
+            <Plus className="w-3.5 h-3.5 mr-1.5" />
             {t("staffPortal.eventEdit.addWaiver")}
           </Button>
-          <Button type="button" onClick={handleSave} disabled={busy || !canSave}>
+          <Button type="button" size="sm" onClick={handleSave} disabled={busy || !canSave}>
             {busy ? (
-              <Loader2 className="w-4 h-4 animate-spin mr-2" />
+              <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
             ) : (
-              <Save className="w-4 h-4 mr-2" />
+              <Save className="w-3.5 h-3.5 mr-1.5" />
             )}
             {t("staffPortal.eventEdit.saveWaivers")}
           </Button>
         </div>
       ) : null}
-    </div>
+    </SectionShell>
   );
 }

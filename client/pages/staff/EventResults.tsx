@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
-import { ArrowLeft, Loader2, Send, Timer, Trophy, Upload } from "lucide-react";
+import { Loader2, Send, Timer, Trophy, Upload } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import MetaHelmet from "@/components/MetaHelmet";
 import PortalErrorAlert from "@/components/athlete/PortalErrorAlert";
+import { useEventConsole } from "@/components/staff/event-console/EventConsoleContext";
+import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import StaffStatusBadge from "@/components/staff/StaffStatusBadge";
 import { StaffTableSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
 import { Button } from "@/components/ui/button";
@@ -20,6 +22,7 @@ import {
 } from "@/store/slices/staffPortalSlice";
 import { formatRaceTimeMs } from "@/utils/formatRaceTime";
 import type { ResultSplitRow, StaffRole } from "@shared/api";
+import { cn } from "@/lib/utils";
 
 function parseCsvResults(text: string) {
   const lines = text
@@ -58,6 +61,7 @@ export default function StaffEventResults() {
   const eventId = Number(eventIdParam);
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
+  const inEventConsole = Boolean(useEventConsole()?.active);
   const { role } = useAppSelector((s) => s.staffAuth);
   const {
     eventDetail,
@@ -168,28 +172,37 @@ export default function StaffEventResults() {
   };
 
   return (
-    <div className="max-w-5xl mx-auto w-full min-w-0 overflow-x-clip space-y-6">
+    <div
+      className={cn(
+        "w-full min-w-0 overflow-x-clip space-y-6",
+        !inEventConsole && "max-w-5xl mx-auto",
+      )}
+    >
       <MetaHelmet
         title={t("staffPortal.results.title")}
         description={t("staffPortal.results.subtitle")}
       />
 
-      <div>
-        <Link
-          to={`/staff/events/${eventId}/edit`}
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-primary mb-2"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          {t("staffPortal.eventEdit.back")}
-        </Link>
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-          <Trophy className="w-7 h-7 text-primary" />
-          {t("staffPortal.results.title")}
-        </h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          {event?.title ?? t("staffPortal.results.subtitle")}
-        </p>
-      </div>
+      {inEventConsole ? (
+        <div className="space-y-1">
+          <h1 className="text-2xl font-bold tracking-tight">
+            {t("staffPortal.results.title")}
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            {event?.title ?? t("staffPortal.results.subtitle")}
+          </p>
+        </div>
+      ) : (
+        <StaffPageHeader
+          back={{
+            to: `/staff/events/${eventId}/edit`,
+            label: t("staffPortal.eventEdit.back"),
+          }}
+          icon={Trophy}
+          title={t("staffPortal.results.title")}
+          subtitle={event?.title ?? t("staffPortal.results.subtitle")}
+        />
+      )}
 
       <PortalErrorAlert error={resultsError} onRetry={reload} />
 

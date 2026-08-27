@@ -93,12 +93,10 @@ function EventImageContextPreview({
 
           {context.variant === "detail-hero" ? (
             <>
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-bg-dark via-bg-dark/60 to-bg-dark/20" />
-              <div className="absolute inset-x-0 bottom-0 space-y-2 p-3">
-                <div className="h-1.5 w-16 rounded bg-primary/70" />
-                <div className="h-3 w-2/3 rounded bg-white/90" />
-                <div className="h-2 w-1/2 rounded bg-white/45" />
-              </div>
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/25 via-transparent to-transparent" />
+              <span className="absolute bottom-2 left-2 z-10 rounded-full border border-border bg-background/85 px-2 py-0.5 text-[8px] font-medium text-foreground">
+                {t("staffPortal.eventEdit.imageCrop.mockSport")}
+              </span>
             </>
           ) : null}
 

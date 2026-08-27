@@ -3,6 +3,7 @@ import { ClipboardList, UserCircle, Users } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import MetaHelmet from "@/components/MetaHelmet";
 import StaffAthletesAccountsPanel from "@/components/staff/StaffAthletesAccountsPanel";
+import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import StaffGlobalRegistrationsPanel from "@/components/staff/StaffGlobalRegistrationsPanel";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAppSelector } from "@/store/hooks";
@@ -36,13 +37,11 @@ export default function StaffAthletes() {
         title={t("staffPortal.athletes.title")}
         description={t("staffPortal.people.subtitle")}
       />
-      <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-          <Users className="w-7 h-7 text-primary" />
-          {t("staffPortal.athletes.title")}
-        </h1>
-        <p className="text-sm text-muted-foreground mt-1">{t("staffPortal.people.subtitle")}</p>
-      </div>
+      <StaffPageHeader
+        icon={Users}
+        title={t("staffPortal.athletes.title")}
+        subtitle={t("staffPortal.people.subtitle")}
+      />
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as PeopleTab)}>
         <TabsList className="w-full sm:w-auto flex-wrap h-auto">

@@ -133,6 +133,17 @@ export interface GeoCitiesResponse {
   cities: GeoCity[];
 }
 
+export interface GeoResolvedPlace {
+  lat: number;
+  lng: number;
+  label: string;
+  source: "event" | "venue" | "geo_cities" | "nominatim";
+}
+
+export interface GeoResolvePlaceResponse {
+  place: GeoResolvedPlace | null;
+}
+
 export interface SearchSuggestEvent {
   slug: string;
   title: string;
@@ -216,6 +227,8 @@ export interface EventMediaAsset {
 export interface EventDetailEvent {
   id: number;
   slug: string;
+  /** Vanity host label; public nice link {subdomain}.triboosport.com */
+  subdomain?: string | null;
   title: string;
   short_description?: string;
   description?: string;
@@ -404,6 +417,19 @@ export interface EventWaiverPublic {
   content_type: "html" | "pdf" | "both";
   version: number;
   sort_order?: number;
+}
+
+export interface EventSubdomainResolveResponse {
+  subdomain: string;
+  slug: string;
+  title: string;
+  canonical_path: string;
+}
+
+export interface EventSubdomainAvailableResponse {
+  available: boolean;
+  subdomain: string;
+  error?: string;
 }
 
 export interface EventDetailResponse {
@@ -1103,6 +1129,7 @@ export interface StaffEventRow {
   sport_name?: string;
   organizer_name?: string;
   location_city?: string;
+  hero_image_url?: string | null;
   has_paid_categories?: boolean;
   payments_available?: boolean;
   is_simulation?: boolean;
@@ -1400,6 +1427,8 @@ export interface StaffEventDetail {
   organizer_id: number;
   sport_type_id: number;
   slug: string;
+  /** Vanity host label → https://{subdomain}.triboosport.com (immutable) */
+  subdomain?: string | null;
   title: string;
   short_description?: string | null;
   description?: string | null;
@@ -1570,6 +1599,8 @@ export type {
 export interface StaffEventUpsertRequest {
   title: string;
   slug?: string;
+  /** Required on create; ignored/rejected on update (immutable). */
+  subdomain?: string;
   sport_type_id: number;
   short_description?: string | null;
   description?: string | null;
@@ -1910,6 +1941,7 @@ export interface AdminOrganizerCreateRequest {
 export type OrganizerExpectedSizeBand = "<100" | "100-500" | "500+";
 
 export interface OrganizerOnboardingIntake {
+  event_name?: string | null;
   sport_type_id?: number | null;
   rough_date?: string | null;
   expected_size?: OrganizerExpectedSizeBand | null;

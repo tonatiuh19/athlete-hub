@@ -187,7 +187,10 @@ export async function registerSelfServiceOrganizer(
   }
 
   const intakeRaw = input.intake ?? {};
+  const eventNameRaw =
+    typeof intakeRaw.event_name === "string" ? intakeRaw.event_name.trim() : "";
   const intake: OrganizerOnboardingIntake = {
+    event_name: eventNameRaw ? eventNameRaw.slice(0, 200) : null,
     sport_type_id:
       intakeRaw.sport_type_id != null ? Number(intakeRaw.sport_type_id) : null,
     rough_date: intakeRaw.rough_date ? String(intakeRaw.rough_date).slice(0, 10) : null,

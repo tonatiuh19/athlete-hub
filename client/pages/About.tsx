@@ -162,7 +162,7 @@ export default function AboutPage() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.55, delay: 0.05 }}
-            className="text-3xl sm:text-4xl md:text-6xl font-bold text-foreground tracking-tight leading-[1.1]"
+            className="text-3xl sm:text-4xl md:text-6xl font-bold text-white tracking-tight leading-[1.1]"
           >
             {t("about.hero.title")}
             <span className="block triboo-shimmer-text mt-2 pb-1">{t("about.hero.titleHighlight")}</span>
@@ -171,7 +171,7 @@ export default function AboutPage() {
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, delay: 0.12 }}
-            className="text-muted-foreground text-base md:text-xl mt-6 max-w-2xl mx-auto leading-relaxed"
+            className="text-white/75 text-base md:text-xl mt-6 max-w-2xl mx-auto leading-relaxed"
           >
             {t("about.hero.subtitle")}
           </motion.p>

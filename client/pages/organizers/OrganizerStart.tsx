@@ -107,10 +107,11 @@ export default function OrganizerStart() {
           <p className="text-xs uppercase tracking-[0.2em] text-primary font-semibold mb-4">
             {t("organizerSignup.start.eyebrow")}
           </p>
-          <h1 className="text-3xl md:text-5xl font-bold leading-tight text-foreground">
+          {/* Dark hero: light text (not text-foreground — invisible in light theme). */}
+          <h1 className="text-3xl md:text-5xl font-bold leading-tight text-white">
             {t("organizerSignup.start.title")}
           </h1>
-          <p className="text-base md:text-lg text-muted-foreground max-w-2xl mx-auto leading-relaxed mt-5">
+          <p className="text-base md:text-lg text-white/75 max-w-2xl mx-auto leading-relaxed mt-5">
             {t("organizerSignup.start.subtitle")}
           </p>
 
@@ -121,12 +122,17 @@ export default function OrganizerStart() {
                 <ArrowRight className="ml-2 h-4 w-4" />
               </Link>
             </Button>
-            <Button asChild variant="outline" size="lg" className="h-12 px-8 w-full sm:w-auto">
+            <Button
+              asChild
+              variant="outline"
+              size="lg"
+              className="h-12 px-8 w-full sm:w-auto border-white/30 bg-white/10 text-white hover:bg-white/15 hover:text-white"
+            >
               <Link to="/staff/login">{t("organizerSignup.start.signIn")}</Link>
             </Button>
           </div>
 
-          <p className="text-sm text-muted-foreground mt-5 flex items-center justify-center gap-2">
+          <p className="text-sm text-white/65 mt-5 flex items-center justify-center gap-2">
             <Sparkles className="w-3.5 h-3.5 text-primary shrink-0" />
             {t("organizerSignup.start.reviewNote")}
           </p>

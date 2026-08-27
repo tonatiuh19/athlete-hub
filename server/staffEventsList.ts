@@ -1,4 +1,5 @@
 import type { Pool, RowDataPacket } from "mysql2/promise";
+import { normalizeCdnUploadUrl } from "./cdnUpload.js";
 import { EVENT_REGISTRATION_COUNT_SQL } from "./registrationCounts.js";
 
 export type StaffEventsSortDir = "ASC" | "DESC";
@@ -110,6 +111,7 @@ export interface StaffEventListRow {
   location_city?: string | null;
   sport_name?: string | null;
   organizer_name?: string | null;
+  hero_image_url?: string | null;
   is_simulation?: boolean;
 }
 
@@ -176,7 +178,7 @@ export async function listStaffEvents(
 
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT e.id, e.slug, e.title, e.status, e.visibility, e.start_date, e.organizer_id,
-            e.is_simulation,
+            e.is_simulation, e.hero_image_url,
             ${EVENT_REGISTRATION_COUNT_SQL} AS registration_count,
             e.location_city, st.name AS sport_name, o.name AS organizer_name
      FROM events e
@@ -200,6 +202,9 @@ export async function listStaffEvents(
     location_city: row.location_city != null ? String(row.location_city) : null,
     sport_name: row.sport_name != null ? String(row.sport_name) : null,
     organizer_name: row.organizer_name != null ? String(row.organizer_name) : null,
+    hero_image_url: row.hero_image_url
+      ? normalizeCdnUploadUrl(String(row.hero_image_url))
+      : null,
     is_simulation: Number(row.is_simulation ?? 0) === 1,
   }));
 

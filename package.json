@@ -12,7 +12,7 @@
     "test:watch": "vitest --config vitest.config.ts tests/smoke",
     "format.fix": "prettier --write .",
     "typecheck": "tsc",
-    "deploy:prod": "tsx scripts/deploy-prod.ts",
+    "deploy:prod": "npx tsx scripts/deploy-prod.ts",
     "reset:test-athlete": "node scripts/reset-test-athlete.mjs",
     "seed:inegi-municipios": "node scripts/fetch-inegi-municipios.mjs"
   },

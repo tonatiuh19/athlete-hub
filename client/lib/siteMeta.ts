@@ -1,4 +1,5 @@
 import { LOCALE_HTML_LANG, type AppLocale } from "@shared/i18n";
+import { parseEventSubdomainFromHost } from "@shared/eventSubdomain";
 
 export const SITE_NAME = "Triboo Sport";
 export const SITE_TAGLINE =
@@ -58,12 +59,45 @@ export interface ResolvedMetaImage extends MetaSocialImage {
 
 /** Resolve public site origin for canonical / OG URLs */
 export function getSiteOrigin(): string {
-  if (typeof window !== "undefined" && window.location?.origin) {
-    return window.location.origin.replace(/\/$/, "");
-  }
   const fromEnv = import.meta.env.VITE_PUBLIC_APP_URL;
-  if (typeof fromEnv === "string" && fromEnv.length > 0) {
+  const envOrigin =
+    typeof fromEnv === "string" && fromEnv.trim().length > 0
+      ? fromEnv.replace(/\/$/, "")
+      : null;
+
+  if (typeof window !== "undefined" && window.location?.hostname) {
+    // Vanity event hosts must not become the SEO/canonical origin
+    if (parseEventSubdomainFromHost(window.location.hostname)) {
+      return getCanonicalSiteOrigin();
+    }
+    if (window.location.origin) {
+      return window.location.origin.replace(/\/$/, "");
+    }
+  }
+  if (envOrigin) return envOrigin;
+  return "http://localhost:8080";
+}
+
+/** Prefer configured public URL (apex) — used when leaving vanity hosts. */
+export function getCanonicalSiteOrigin(): string {
+  const fromEnv = import.meta.env.VITE_PUBLIC_APP_URL;
+  if (typeof fromEnv === "string" && fromEnv.trim().length > 0) {
     return fromEnv.replace(/\/$/, "");
+  }
+  if (typeof window !== "undefined" && window.location?.hostname) {
+    const host = window.location.hostname.toLowerCase();
+    const protocol = window.location.protocol || "https:";
+    const port = window.location.port ? `:${window.location.port}` : "";
+    // Strip vanity label → known apex when env is missing (dev / misconfig)
+    if (host.endsWith(".triboosport.com")) {
+      return "https://triboosport.com";
+    }
+    if (host.endsWith(".localhost")) {
+      return `${protocol}//localhost${port}`;
+    }
+    if (window.location.origin) {
+      return window.location.origin.replace(/\/$/, "");
+    }
   }
   return "http://localhost:8080";
 }

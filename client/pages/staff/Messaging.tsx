@@ -4,6 +4,7 @@ import * as Yup from "yup";
 import { useTranslation } from "react-i18next";
 import { CheckCircle2, Loader2, Mail, Send } from "lucide-react";
 import MetaHelmet from "@/components/MetaHelmet";
+import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import { StaffFormSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -70,17 +71,11 @@ export default function StaffMessaging() {
         description={t("staffPortal.messaging.subtitle")}
       />
 
-      <div className="flex items-start gap-4">
-        <div className="p-3 rounded-xl bg-cyan/10 border border-cyan/25">
-          <Mail className="w-6 h-6 text-primary" />
-        </div>
-        <div>
-          <h1 className="text-2xl font-bold">{t("staffPortal.messaging.title")}</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            {t("staffPortal.messaging.subtitle")}
-          </p>
-        </div>
-      </div>
+      <StaffPageHeader
+        icon={Mail}
+        title={t("staffPortal.messaging.title")}
+        subtitle={t("staffPortal.messaging.subtitle")}
+      />
 
       {eventsError ? (
         <p className="text-sm text-destructive">{eventsError}</p>

@@ -3,6 +3,7 @@ import { Building2, Shield, UserCog } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import MetaHelmet from "@/components/MetaHelmet";
 import StaffOrganizersPanel from "@/components/staff/StaffOrganizersPanel";
+import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import StaffPlatformAdminsPanel from "@/components/staff/StaffPlatformAdminsPanel";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAppSelector } from "@/store/hooks";
@@ -40,13 +41,11 @@ export default function StaffPeople() {
         title={t("staffPortal.staffManagement.title")}
         description={t("staffPortal.staffManagement.subtitle")}
       />
-      <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-          <UserCog className="w-7 h-7 text-primary" />
-          {t("staffPortal.staffManagement.title")}
-        </h1>
-        <p className="text-sm text-muted-foreground mt-1">{t("staffPortal.staffManagement.subtitle")}</p>
-      </div>
+      <StaffPageHeader
+        icon={UserCog}
+        title={t("staffPortal.staffManagement.title")}
+        subtitle={t("staffPortal.staffManagement.subtitle")}
+      />
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as StaffTab)}>
         <TabsList className="w-full sm:w-auto flex-wrap h-auto">

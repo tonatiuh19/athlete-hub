@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { format } from "date-fns";
 import {
-  ArrowLeft,
   Building2,
   Calendar,
   Check,
@@ -18,6 +17,7 @@ import { useTranslation } from "react-i18next";
 import { useToast } from "@/hooks/use-toast";
 import MetaHelmet from "@/components/MetaHelmet";
 import PortalErrorAlert from "@/components/athlete/PortalErrorAlert";
+import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import { StaffEventCardsSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -32,6 +32,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import GeoCitySelector from "@/components/geo/GeoCitySelector";
+import EventSubdomainPicker, {
+  isEventSubdomainLiveAvailable,
+  type EventSubdomainAvailabilityState,
+} from "@/components/staff/EventSubdomainPicker";
 import { isCatalogCitySelectionValid } from "@/utils/geoCityValidation";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { fetchGeoStates } from "@/store/slices/geoSlice";
@@ -41,6 +45,10 @@ import {
   fetchAdminOrganizers,
 } from "@/store/slices/staffPortalSlice";
 import type { AdminOrganizerRow } from "@shared/api";
+import {
+  isStaleTitleYearAutoSubdomain,
+  primaryEventSubdomainFromTitle,
+} from "@shared/eventSubdomain";
 import { getDateFnsLocale } from "@/utils/dateLocale";
 import { cn } from "@/lib/utils";
 
@@ -72,6 +80,13 @@ export default function AdminCreateEventPage() {
   const [debouncedOrgQ, setDebouncedOrgQ] = useState("");
   const [selectedOrg, setSelectedOrg] = useState<AdminOrganizerRow | null>(null);
   const [title, setTitle] = useState("");
+  const [subdomain, setSubdomain] = useState("");
+  const [subdomainAvail, setSubdomainAvail] =
+    useState<EventSubdomainAvailabilityState>({
+      status: "idle",
+      subdomain: "",
+    });
+  const autoSubdomainRef = useRef<string | null>(null);
   const [sportId, setSportId] = useState("1");
   const [startDate, setStartDate] = useState("");
   const [geoStateId, setGeoStateId] = useState<number | null>(null);
@@ -97,7 +112,36 @@ export default function AdminCreateEventPage() {
 
   const previewSlug = useMemo(() => slugPreview(title) || "your-event", [title]);
   const sportName = sportTypes.find((s) => String(s.id) === sportId)?.name ?? "";
-  const canSubmit = selectedOrg && title.trim().length >= 3 && startDate;
+  const canSubmit =
+    selectedOrg &&
+    title.trim().length >= 3 &&
+    startDate &&
+    isEventSubdomainLiveAvailable(subdomain, subdomainAvail);
+
+  useEffect(() => {
+    const primary = primaryEventSubdomainFromTitle(title);
+    const stillAuto =
+      !subdomain ||
+      autoSubdomainRef.current === subdomain ||
+      isStaleTitleYearAutoSubdomain(subdomain, title);
+
+    if (!stillAuto) return;
+
+    if (!primary) {
+      if (subdomain) {
+        autoSubdomainRef.current = null;
+        setSubdomain("");
+      }
+      return;
+    }
+
+    if (subdomain !== primary) {
+      autoSubdomainRef.current = primary;
+      setSubdomain(primary);
+    } else {
+      autoSubdomainRef.current = primary;
+    }
+  }, [title, subdomain]);
 
   if (role !== "admin") {
     return <Navigate to="/staff/events" replace />;
@@ -117,6 +161,7 @@ export default function AdminCreateEventPage() {
       createAdminEvent({
         organizer_id: selectedOrg.id,
         title: title.trim(),
+        subdomain: subdomain.trim(),
         sport_type_id: Number(sportId) || 1,
         start_date: new Date(startDate).toISOString(),
         short_description: shortDesc.trim() || null,
@@ -141,26 +186,13 @@ export default function AdminCreateEventPage() {
       <div className="relative overflow-hidden border-b border-cyan/10 bg-gradient-to-br from-cyan/10 via-background to-purple-accent/5">
         <div className="absolute -top-24 -right-24 w-72 h-72 rounded-full bg-cyan/10 blur-3xl" />
         <div className="max-w-6xl mx-auto px-4 py-8 relative">
-          <Link
-            to="/staff/events"
-            className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-primary mb-4"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            {t("staffPortal.eventEdit.back")}
-          </Link>
-          <div className="flex items-start gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-cyan/15 border border-cyan/30 flex items-center justify-center shrink-0">
-              <Sparkles className="w-6 h-6 text-primary" />
-            </div>
-            <div>
-              <h1 className="text-2xl md:text-3xl font-bold tracking-tight">
-                {t("staffPortal.adminCreate.title")}
-              </h1>
-              <p className="text-muted-foreground mt-1 max-w-xl">
-                {t("staffPortal.adminCreate.subtitle")}
-              </p>
-            </div>
-          </div>
+          <StaffPageHeader
+            back={{ to: "/staff/events", label: t("staffPortal.eventEdit.back") }}
+            icon={Sparkles}
+            titleSize="large"
+            title={t("staffPortal.adminCreate.title")}
+            subtitle={t("staffPortal.adminCreate.subtitle")}
+          />
         </div>
       </div>
 
@@ -244,6 +276,20 @@ export default function AdminCreateEventPage() {
                 placeholder={t("staffPortal.adminCreate.titlePlaceholder")}
               />
             </div>
+
+            <EventSubdomainPicker
+              title={title}
+              startDate={startDate}
+              city={city}
+              value={subdomain}
+              onChange={(v) => {
+                if (autoSubdomainRef.current !== v) {
+                  autoSubdomainRef.current = null;
+                }
+                setSubdomain(v);
+              }}
+              onAvailabilityChange={setSubdomainAvail}
+            />
 
             <div className="grid sm:grid-cols-2 gap-4">
               <div className="space-y-2">

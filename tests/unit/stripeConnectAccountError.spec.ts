@@ -33,7 +33,7 @@ describe("isUnrecoverableStripeConnectAccountError", () => {
 });
 
 describe("stripeConnect sync must not wipe account ids", () => {
-  it("sync/restricted path keeps stripe_account_id (source guard)", async () => {
+  it("sync failure keeps stripe_account_id and does not auto-restrict", async () => {
     const { readFileSync } = await import("node:fs");
     const { join } = await import("node:path");
     const src = readFileSync(
@@ -41,9 +41,6 @@ describe("stripeConnect sync must not wipe account ids", () => {
       "utf8",
     );
     expect(src).toContain("markOrganizerStripeConnectRestricted");
-    expect(src).toMatch(
-      /marking Connect restricted \(keeping \$\{row\.stripe_account_id\}\)/,
-    );
     // Must not auto-NULL account ids on sync/retrieve failures.
     expect(src).not.toMatch(
       /clearing inaccessible Connect account for organizer/,
@@ -53,6 +50,8 @@ describe("stripeConnect sync must not wipe account ids", () => {
       src.indexOf("async function retrieveConnectAccountSafe"),
     );
     expect(syncFn).not.toMatch(/stripe_account_id = NULL/);
-    expect(syncFn).toContain("markOrganizerStripeConnectRestricted");
+    // account_invalid / key mismatch must not poison ready organizers.
+    expect(syncFn).not.toContain("markOrganizerStripeConnectRestricted");
+    expect(syncFn).toMatch(/not auto-restricting/);
   });
 });

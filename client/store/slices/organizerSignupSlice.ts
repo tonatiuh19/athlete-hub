@@ -26,6 +26,7 @@ export interface OrganizerSignupForm {
   geoStateId: number | null;
   geoCityId: number | null;
   sportTypeId: number | null;
+  eventName: string;
   roughDate: string;
   expectedSize: OrganizerExpectedSizeBand | "";
 }
@@ -42,6 +43,7 @@ const initialForm: OrganizerSignupForm = {
   geoStateId: null,
   geoCityId: null,
   sportTypeId: null,
+  eventName: "",
   roughDate: "",
   expectedSize: "",
 };
@@ -62,7 +64,10 @@ const initialState: OrganizerSignupState = {
   registeredOrganizer: null,
 };
 
-function buildRegisterPayload(form: OrganizerSignupForm): PublicOrganizerRegisterRequest {
+function buildRegisterPayload(
+  form: OrganizerSignupForm,
+  locale: string,
+): PublicOrganizerRegisterRequest {
   const orgEmail = form.email.trim() || form.ownerEmail.trim();
   return {
     owner_first_name: form.ownerFirstName.trim(),
@@ -74,8 +79,9 @@ function buildRegisterPayload(form: OrganizerSignupForm): PublicOrganizerRegiste
     phone: form.phone.trim() || undefined,
     city: form.city.trim(),
     country: "MX",
-    locale: getStoredLocale() || normalizeLocale(undefined),
+    locale: normalizeLocale(locale),
     intake: {
+      event_name: form.eventName.trim() || null,
       sport_type_id: form.sportTypeId,
       rough_date: form.roughDate.trim() || null,
       expected_size: form.expectedSize || null,
@@ -85,14 +91,18 @@ function buildRegisterPayload(form: OrganizerSignupForm): PublicOrganizerRegiste
 
 export const registerOrganizerSelfService = createAsyncThunk<
   PublicOrganizerRegisterResponse,
-  void,
+  { locale?: string } | void,
   { state: { organizerSignup: OrganizerSignupState }; rejectValue: string }
->("organizerSignup/register", async (_, { getState, rejectWithValue }) => {
+>("organizerSignup/register", async (arg, { getState, rejectWithValue }) => {
   const { form } = getState().organizerSignup;
+  const locale =
+    (arg && typeof arg === "object" ? arg.locale : undefined) ||
+    getStoredLocale() ||
+    normalizeLocale(undefined);
   try {
     const { data } = await api.post<PublicOrganizerRegisterResponse>(
       "/public/organizers/register",
-      buildRegisterPayload(form),
+      buildRegisterPayload(form, locale),
     );
     return data;
   } catch (e: unknown) {

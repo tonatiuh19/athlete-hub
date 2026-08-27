@@ -3,8 +3,8 @@ import { Link, useLocation } from "react-router-dom";
 import { motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import TribooLogo from "@/components/brand/TribooLogo";
+import NavUserAvatar from "@/components/nav/NavUserAvatar";
 import { cn } from "@/lib/utils";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { fetchAthleteMe } from "@/store/slices/athleteAuthSlice";
 import { useIsDarkTheme } from "@/hooks/use-is-dark-theme";
@@ -16,55 +16,6 @@ const NAV_SECTIONS = [
   { key: "home.navCommunities", href: "/communities" },
   { key: "home.navLeaderboards", href: "/#leaderboards" },
 ] as const;
-
-function NavUserAvatar({
-  firstName,
-  lastName,
-  avatarUrl,
-  onLightSurface,
-}: {
-  firstName: string;
-  lastName: string;
-  avatarUrl?: string;
-  onLightSurface: boolean;
-}) {
-  const initials =
-    `${firstName.charAt(0)}${lastName.charAt(0)}`.toUpperCase() || "?";
-  const hasAvatar = Boolean(avatarUrl?.trim());
-
-  const avatarShell = cn(
-    "h-8 w-8 shrink-0 rounded-full ring-2",
-    onLightSurface
-      ? "ring-primary/30 ring-offset-2 ring-offset-background"
-      : "ring-white/25 ring-offset-2 ring-offset-transparent shadow-glow-triboo",
-  );
-
-  if (hasAvatar) {
-    return (
-      <Avatar className={avatarShell}>
-        <AvatarImage src={avatarUrl} alt="" />
-        <AvatarFallback
-          delayMs={0}
-          className="bg-triboo-gradient text-primary-foreground text-[11px] font-bold"
-        >
-          {initials}
-        </AvatarFallback>
-      </Avatar>
-    );
-  }
-
-  return (
-    <div
-      className={cn(
-        avatarShell,
-        "flex items-center justify-center bg-triboo-gradient text-primary-foreground text-[11px] font-bold tracking-tight",
-      )}
-      aria-hidden
-    >
-      {initials}
-    </div>
-  );
-}
 
 export default function HomeNavbar() {
   const { t } = useTranslation();

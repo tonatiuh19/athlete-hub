@@ -16,6 +16,7 @@ import { useTranslation } from "react-i18next";
 import MetaHelmet from "@/components/MetaHelmet";
 import PortalErrorAlert from "@/components/athlete/PortalErrorAlert";
 import StaffProfileAvatarUpload from "@/components/staff/StaffProfileAvatarUpload";
+import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import { StaffPageSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -107,13 +108,11 @@ export default function StaffProfile() {
         description={t("staffPortal.profile.subtitle")}
       />
 
-      <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-          <User className="w-7 h-7 text-primary" />
-          {t("staffPortal.profile.title")}
-        </h1>
-        <p className="text-sm text-muted-foreground mt-1">{t("staffPortal.profile.subtitle")}</p>
-      </div>
+      <StaffPageHeader
+        icon={User}
+        title={t("staffPortal.profile.title")}
+        subtitle={t("staffPortal.profile.subtitle")}
+      />
 
       <PortalErrorAlert error={profileError} onRetry={() => role && dispatch(fetchStaffMe(role))} />
 

@@ -1,3 +1,7 @@
+import {
+  normalizeEventSubdomain,
+  validateEventSubdomainFormat,
+} from "../shared/eventSubdomain.js";
 import type {
   Express,
   NextFunction,
@@ -216,11 +220,10 @@ async function uniqueEventSlug(
   while (n < 100) {
     const slug = n === 0 ? candidate : `${candidate}-${n}`;
     const params: (string | number)[] = [slug];
-    let sql =
-      "SELECT id FROM events WHERE slug = ? AND deleted_at IS NULL LIMIT 1";
+    // Match uk_events_slug_global (unique across soft-deleted rows too)
+    let sql = "SELECT id FROM events WHERE slug = ? LIMIT 1";
     if (excludeEventId != null) {
-      sql =
-        "SELECT id FROM events WHERE slug = ? AND id <> ? AND deleted_at IS NULL LIMIT 1";
+      sql = "SELECT id FROM events WHERE slug = ? AND id <> ? LIMIT 1";
       params.push(excludeEventId);
     }
     const [rows] = await pool.query<RowDataPacket[]>(sql, params);
@@ -228,6 +231,74 @@ async function uniqueEventSlug(
     n += 1;
   }
   return `${candidate}-${Date.now()}`;
+}
+
+async function assertEventSubdomainAvailable(
+  pool: Pool,
+  raw: string,
+  excludeEventId?: number,
+): Promise<{ ok: true; subdomain: string } | { ok: false; error: string }> {
+  const subdomain = normalizeEventSubdomain(raw);
+  const formatErr = validateEventSubdomainFormat(subdomain);
+  if (formatErr === "required") {
+    return { ok: false, error: "subdomain required" };
+  }
+  if (formatErr === "too_short") {
+    return { ok: false, error: "subdomain too short (min 3)" };
+  }
+  if (formatErr === "too_long") {
+    return { ok: false, error: "subdomain too long (max 63)" };
+  }
+  if (formatErr === "invalid_chars" || formatErr === "reserved") {
+    return {
+      ok: false,
+      error:
+        formatErr === "reserved"
+          ? "subdomain is reserved"
+          : "subdomain must be lowercase letters, numbers, and hyphens",
+    };
+  }
+  const params: (string | number)[] = [subdomain];
+  // Match uk_events_subdomain (unique across soft-deleted rows too)
+  let sql = "SELECT id FROM events WHERE subdomain = ? LIMIT 1";
+  if (excludeEventId != null) {
+    sql = "SELECT id FROM events WHERE subdomain = ? AND id <> ? LIMIT 1";
+    params.push(excludeEventId);
+  }
+  const [rows] = await pool.query<RowDataPacket[]>(sql, params);
+  if (rows.length > 0) {
+    return { ok: false, error: "subdomain already taken" };
+  }
+  return { ok: true, subdomain };
+}
+
+function isMysqlDuplicateEntry(err: unknown): boolean {
+  if (typeof err !== "object" || err == null) return false;
+  const e = err as { code?: string; errno?: number };
+  return e.code === "ER_DUP_ENTRY" || e.errno === 1062;
+}
+
+/** Map insert unique violations to a clear 400 (do not blame subdomain for slug/uuid). */
+function eventCreateDuplicateError(err: unknown): string {
+  const msg = String(
+    typeof err === "object" && err != null && "message" in err
+      ? (err as { message?: unknown }).message
+      : err,
+  ).toLowerCase();
+  if (msg.includes("uk_events_subdomain") || msg.includes("subdomain")) {
+    return "subdomain already taken";
+  }
+  if (
+    msg.includes("uk_events_slug_global") ||
+    msg.includes("uk_events_organizer_slug") ||
+    msg.includes("slug")
+  ) {
+    return "slug already taken";
+  }
+  if (msg.includes("public_uuid")) {
+    return "event create conflict, please retry";
+  }
+  return "duplicate entry";
 }
 
 function parseFinishTimeToMs(value: unknown): number | null {
@@ -396,13 +467,13 @@ async function fetchStaffEventDetail(
   eventId: number,
 ): Promise<RowDataPacket | null> {
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT e.id, e.public_uuid, e.organizer_id, e.sport_type_id, e.slug, e.title,
+    `SELECT e.id, e.public_uuid, e.organizer_id, e.sport_type_id, e.slug, e.subdomain, e.title,
             e.short_description, e.description, e.status, e.visibility, e.featured,
             e.start_date, e.end_date, e.registration_opens_at, e.registration_closes_at,
             e.check_in_opens_at, e.check_in_closes_at,
             e.timezone, e.location_name, e.location_city, e.location_state, e.location_country,
             e.location_lat, e.location_lng,
-            e.hero_image_url, e.requires_waiver, e.fee_presentation, e.msi_enabled, e.service_fee_percent,
+            e.hero_image_url, e.banner_image_url, e.requires_waiver, e.fee_presentation, e.msi_enabled, e.service_fee_percent,
             e.submitted_for_approval_at, e.approval_rejection_reason,
             ${EVENT_REGISTRATION_COUNT_SQL} AS registration_count, e.max_registrations,
             e.max_registrations_per_order, e.bib_mode, e.auto_deactivate_after_event, e.is_simulation,
@@ -3062,6 +3133,8 @@ function parseOptionalCoord(value: unknown): number | null {
 type ParsedEventBody = {
   title: string;
   slug?: string;
+  /** Present when client sent subdomain (create required; update immutable). */
+  subdomain?: string;
   sport_type_id: number;
   short_description: string | null;
   description: string | null;
@@ -3278,10 +3351,16 @@ function parseEventBody(
 
   const msi_enabled = Boolean(body.msi_enabled);
 
+  let subdomain: string | undefined;
+  if (body.subdomain !== undefined && body.subdomain !== null) {
+    subdomain = normalizeEventSubdomain(String(body.subdomain));
+  }
+
   return {
     data: {
       title,
       slug: body.slug ? String(body.slug).trim().slice(0, 120) : undefined,
+      subdomain,
       sport_type_id,
       short_description: body.short_description
         ? String(body.short_description).trim().slice(0, 500)
@@ -3650,7 +3729,11 @@ export function registerStaffPortalRoutes(
         .toLowerCase(),
       firstName: String(req.body?.owner_first_name ?? "").trim(),
       audience: "organizer",
-      preferredLanguage: req.body?.locale,
+      preferredLanguage:
+        req.body?.locale ??
+        (typeof req.headers["accept-language"] === "string"
+          ? req.headers["accept-language"].split(",")[0]?.trim()
+          : undefined),
     });
 
     void notifyActiveAdmins((firstName, locale) =>
@@ -3873,6 +3956,23 @@ export function registerStaffPortalRoutes(
 
   // ── Organizer: event detail ──────────────────────────────────────────────
   app.get(
+    "/api/organizer/events/subdomain-available",
+    requireOrganizer,
+    async (req: AuthedRequest, res) => {
+      const raw = String(req.query.subdomain ?? "");
+      const check = await assertEventSubdomainAvailable(pool, raw);
+      if (check.ok === false) {
+        return res.json({
+          available: false,
+          subdomain: normalizeEventSubdomain(raw),
+          error: check.error,
+        });
+      }
+      res.json({ available: true, subdomain: check.subdomain });
+    },
+  );
+
+  app.get(
     "/api/organizer/events/:eventId",
     requireOrganizer,
     async (req: AuthedRequest, res) => {
@@ -3951,6 +4051,16 @@ export function registerStaffPortalRoutes(
       if (locationErr) {
         return res.status(400).json({ error: locationErr });
       }
+      if (data.subdomain == null || data.subdomain === "") {
+        return res.status(400).json({ error: "subdomain required" });
+      }
+      const subdomainCheck = await assertEventSubdomainAvailable(
+        pool,
+        data.subdomain,
+      );
+      if (subdomainCheck.ok === false) {
+        return res.status(400).json({ error: subdomainCheck.error });
+      }
       const baseSlug = slugify(data.slug || data.title);
       const slug = await uniqueEventSlug(pool, baseSlug);
 
@@ -3962,39 +4072,48 @@ export function registerStaffPortalRoutes(
         return res.status(400).json({ error: "Invalid sport_type_id" });
       }
 
-      const [result] = await pool.query<ResultSetHeader>(
-        `INSERT INTO events (
-           public_uuid, organizer_id, sport_type_id, slug, title, short_description, description,
+      let newEventId: number;
+      try {
+        const [result] = await pool.query<ResultSetHeader>(
+          `INSERT INTO events (
+           public_uuid, organizer_id, sport_type_id, slug, subdomain, title, short_description, description,
            status, visibility, featured, start_date, end_date, registration_opens_at,
            registration_closes_at, check_in_opens_at, check_in_closes_at,
            location_name, location_city, location_state, location_lat, location_lng,
            hero_image_url, banner_image_url, max_registrations, max_registrations_per_order, bib_mode,
            requires_waiver, auto_deactivate_after_event
-         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        [
-          newPublicUuid(),
-          organizerId,
-          data.sport_type_id,
-          slug,
-          data.title,
-          data.short_description,
-          data.description,
-          "draft",
-          data.visibility,
-          0,
-          data.start_date,
-          data.end_date,
-          data.registration_opens_at,
-          data.registration_closes_at,
-          data.check_in_opens_at,
-          data.check_in_closes_at,
-          ...eventBodySqlValues(data),
-          data.requires_waiver ? 1 : 0,
-          data.auto_deactivate_after_event ? 1 : 0,
-        ],
-      );
+         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          [
+            newPublicUuid(),
+            organizerId,
+            data.sport_type_id,
+            slug,
+            subdomainCheck.subdomain,
+            data.title,
+            data.short_description,
+            data.description,
+            "draft",
+            data.visibility,
+            0,
+            data.start_date,
+            data.end_date,
+            data.registration_opens_at,
+            data.registration_closes_at,
+            data.check_in_opens_at,
+            data.check_in_closes_at,
+            ...eventBodySqlValues(data),
+            data.requires_waiver ? 1 : 0,
+            data.auto_deactivate_after_event ? 1 : 0,
+          ],
+        );
+        newEventId = result.insertId;
+      } catch (err) {
+        if (isMysqlDuplicateEntry(err)) {
+          return res.status(400).json({ error: eventCreateDuplicateError(err) });
+        }
+        throw err;
+      }
 
-      const newEventId = result.insertId;
       const access = await getMemberEventAccess(
         pool,
         req.auth!.id,
@@ -4047,7 +4166,7 @@ export function registerStaffPortalRoutes(
       }
 
       const [[currentEvent]] = await pool.query<RowDataPacket[]>(
-        "SELECT status, featured FROM events WHERE id = ? AND organizer_id = ? AND deleted_at IS NULL LIMIT 1",
+        "SELECT status, featured, subdomain FROM events WHERE id = ? AND organizer_id = ? AND deleted_at IS NULL LIMIT 1",
         [eventId, organizerId],
       );
       if (!currentEvent) {
@@ -4061,6 +4180,17 @@ export function registerStaffPortalRoutes(
         return res.status(400).json({ error: parsed.error });
       }
       const { data } = parsed;
+      if (
+        data.subdomain !== undefined &&
+        data.subdomain !== "" &&
+        data.subdomain !==
+          normalizeEventSubdomain(String(currentEvent.subdomain ?? ""))
+      ) {
+        return res.status(400).json({
+          error: "subdomain cannot be changed after create",
+          code: "subdomain_immutable",
+        });
+      }
       const locationErr = await applyOrganizerEventLocation(data);
       if (locationErr) {
         return res.status(400).json({ error: locationErr });
@@ -4689,6 +4819,19 @@ export function registerStaffPortalRoutes(
     },
   );
 
+  app.get(
+    "/api/organizer/onboarding-intake",
+    requireOrganizer,
+    async (req: AuthedRequest, res) => {
+      const organizerId = req.auth!.organizerId;
+      if (!organizerId) {
+        return res.status(403).json({ error: "Organizer context missing" });
+      }
+      const intake = await fetchOrganizerOnboardingIntake(pool, organizerId);
+      res.json({ intake });
+    },
+  );
+
   // ── Organizer: team ──────────────────────────────────────────────────────
   app.get(
     "/api/organizer/members",
@@ -5198,6 +5341,17 @@ export function registerStaffPortalRoutes(
         return res.status(400).json({ error: parsed.error });
       }
       const { data } = parsed;
+      if (
+        data.subdomain !== undefined &&
+        data.subdomain !== "" &&
+        data.subdomain !==
+          normalizeEventSubdomain(String(event.subdomain ?? ""))
+      ) {
+        return res.status(400).json({
+          error: "subdomain cannot be changed after create",
+          code: "subdomain_immutable",
+        });
+      }
 
       let slug = data.slug ? slugify(data.slug) : undefined;
       if (slug) {
@@ -7000,6 +7154,16 @@ export function registerStaffPortalRoutes(
         return res.status(400).json({ error: parsed.error });
       }
       const { data } = parsed;
+      if (data.subdomain == null || data.subdomain === "") {
+        return res.status(400).json({ error: "subdomain required" });
+      }
+      const subdomainCheck = await assertEventSubdomainAvailable(
+        pool,
+        data.subdomain,
+      );
+      if (subdomainCheck.ok === false) {
+        return res.status(400).json({ error: subdomainCheck.error });
+      }
       const baseSlug = slugify(data.slug || data.title);
       const slug = await uniqueEventSlug(pool, baseSlug);
 
@@ -7011,40 +7175,48 @@ export function registerStaffPortalRoutes(
         return res.status(400).json({ error: "Invalid sport_type_id" });
       }
 
-      const [result] = await pool.query<ResultSetHeader>(
-        `INSERT INTO events (
-           public_uuid, organizer_id, sport_type_id, slug, title, short_description, description,
+      try {
+        const [result] = await pool.query<ResultSetHeader>(
+          `INSERT INTO events (
+           public_uuid, organizer_id, sport_type_id, slug, subdomain, title, short_description, description,
            status, visibility, featured, start_date, end_date, registration_opens_at,
            registration_closes_at, check_in_opens_at, check_in_closes_at,
            location_name, location_city, location_state, location_lat, location_lng,
            hero_image_url, banner_image_url, max_registrations, max_registrations_per_order, bib_mode,
            requires_waiver, auto_deactivate_after_event
-         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        [
-          newPublicUuid(),
-          organizer_id,
-          data.sport_type_id,
-          slug,
-          data.title,
-          data.short_description,
-          data.description,
-          "draft",
-          data.visibility,
-          data.featured ? 1 : 0,
-          data.start_date,
-          data.end_date,
-          data.registration_opens_at,
-          data.registration_closes_at,
-          data.check_in_opens_at,
-          data.check_in_closes_at,
-          ...eventBodySqlValues(data),
-          data.requires_waiver ? 1 : 0,
-          data.auto_deactivate_after_event ? 1 : 0,
-        ],
-      );
+         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          [
+            newPublicUuid(),
+            organizer_id,
+            data.sport_type_id,
+            slug,
+            subdomainCheck.subdomain,
+            data.title,
+            data.short_description,
+            data.description,
+            "draft",
+            data.visibility,
+            data.featured ? 1 : 0,
+            data.start_date,
+            data.end_date,
+            data.registration_opens_at,
+            data.registration_closes_at,
+            data.check_in_opens_at,
+            data.check_in_closes_at,
+            ...eventBodySqlValues(data),
+            data.requires_waiver ? 1 : 0,
+            data.auto_deactivate_after_event ? 1 : 0,
+          ],
+        );
 
-      const event = await fetchStaffEventDetail(pool, result.insertId);
-      res.status(201).json({ event, categories: [] });
+        const event = await fetchStaffEventDetail(pool, result.insertId);
+        res.status(201).json({ event, categories: [] });
+      } catch (err) {
+        if (isMysqlDuplicateEntry(err)) {
+          return res.status(400).json({ error: eventCreateDuplicateError(err) });
+        }
+        throw err;
+      }
     },
   );
 

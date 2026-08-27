@@ -17,6 +17,7 @@ import type {
   EventWaiverRow,
   OrganizerAnalyticsResponse,
   OrganizerMemberRow,
+  OrganizerOnboardingIntake,
   OrganizerRegistrationRow,
   PaginatedAdminAthletesResponse,
   PaginatedRegistrationsResponse,
@@ -1030,6 +1031,42 @@ export const createOrganizerEvent = createAsyncThunk<
     return data as StaffEventDetailResponse;
   } catch (e: unknown) {
     return rejectWithValue(rejectMessage(e, "staffPortal.errors.createEvent"));
+  }
+});
+
+export const checkEventSubdomainAvailable = createAsyncThunk<
+  { available: boolean; subdomain: string; error?: string },
+  string,
+  { rejectValue: string }
+>("staffPortal/checkSubdomain", async (raw, { rejectWithValue }) => {
+  try {
+    const { data } = await api.get<{
+      available: boolean;
+      subdomain: string;
+      error?: string;
+    }>("/events/subdomain-available", { params: { subdomain: raw } });
+    return data;
+  } catch (e: unknown) {
+    return rejectWithValue(
+      rejectMessage(e, "staffPortal.eventCreate.subdomain.errors.taken"),
+    );
+  }
+});
+
+export const fetchOrganizerOnboardingIntake = createAsyncThunk<
+  OrganizerOnboardingIntake | null,
+  void,
+  { rejectValue: string }
+>("staffPortal/onboardingIntake", async (_, { rejectWithValue }) => {
+  try {
+    const { data } = await api.get<{ intake: OrganizerOnboardingIntake | null }>(
+      "/organizer/onboarding-intake",
+    );
+    return data.intake ?? null;
+  } catch (e: unknown) {
+    return rejectWithValue(
+      rejectMessage(e, "staffPortal.errors.loadOnboardingIntake"),
+    );
   }
 });
 

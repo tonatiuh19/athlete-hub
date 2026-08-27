@@ -519,9 +519,17 @@ paths:
                   default: MX
                 locale:
                   type: string
+                  description: >
+                    UI locale from the signup form (es|en). Drives welcome-email
+                    language and owner preferred_language. Falls back to
+                    Accept-Language when omitted.
                 intake:
                   type: object
                   properties:
+                    event_name:
+                      type: string
+                      nullable: true
+                      maxLength: 200
                     sport_type_id:
                       type: integer
                       nullable: true
@@ -688,6 +696,43 @@ paths:
         "200":
           description: Cities list with state metadata
 
+  /geo/resolve-place:
+    get:
+      tags: [Geo]
+      summary: Resolve coordinates for an event place pin
+      description: >
+        Uses event lat/lng when provided, otherwise geo_cities catalog coords,
+        otherwise Nominatim geocoding (Mexico-biased).
+      parameters:
+        - name: country
+          in: query
+          schema:
+            type: string
+            default: MX
+        - name: city
+          in: query
+          schema:
+            type: string
+        - name: state
+          in: query
+          schema:
+            type: string
+        - name: name
+          in: query
+          schema:
+            type: string
+        - name: lat
+          in: query
+          schema:
+            type: number
+        - name: lng
+          in: query
+          schema:
+            type: number
+      responses:
+        "200":
+          description: Resolved place or null
+
   /events/filters/cities:
     get:
       tags: [Marketplace]
@@ -695,6 +740,49 @@ paths:
       responses:
         "200":
           description: Array of geo cities with id, city, state, lat, lng, and event_count
+
+  /events/subdomain-available:
+    get:
+      tags: [Marketplace]
+      summary: Check whether an event vanity subdomain is available
+      parameters:
+        - name: subdomain
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 3
+            maxLength: 63
+      responses:
+        "200":
+          description: Availability result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventSubdomainAvailableResponse"
+
+  /events/subdomain/{subdomain}:
+    get:
+      tags: [Marketplace]
+      summary: Resolve vanity host to canonical /events/{slug} path
+      description: >
+        Returns published/completed non-simulation events with visibility
+        public or unlisted. Private events and drafts return 404.
+      parameters:
+        - name: subdomain
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Published event mapping
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventSubdomainResolveResponse"
+        "404":
+          description: Not found
 
   /search/suggest:
     get:
@@ -1603,10 +1691,15 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/StaffEventUpsertRequest"
+              allOf:
+                - $ref: "#/components/schemas/StaffEventUpsertRequest"
+                - type: object
+                  required: [title, subdomain, sport_type_id, start_date]
       responses:
         "201":
           description: Event created
+        "400":
+          description: Validation error (e.g. subdomain required / already taken)
 
   /organizer/events/{eventId}:
     get:
@@ -1642,6 +1735,8 @@ paths:
       responses:
         "200":
           description: Updated event
+        "400":
+          description: Validation error (includes subdomain_immutable when subdomain changes)
     delete:
       tags: [Organizer]
       summary: Soft-delete event (cancels open registrations; prefer deactivate-listing)
@@ -2607,6 +2702,18 @@ paths:
         "400":
           description: Invalid columns / too many rows
 
+  /organizer/onboarding-intake:
+    get:
+      tags: [Organizer]
+      summary: Signup intake prefs for prefill (event name, sport, rough date)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Intake JSON or null
+        "403":
+          description: Not an organizer
+
   /organizer/members:
     get:
       tags: [Organizer]
@@ -3016,12 +3123,19 @@ paths:
           application/json:
             schema:
               type: object
-              required: [organizer_id, title, sport_type_id, start_date]
+              required: [organizer_id, title, subdomain, sport_type_id, start_date]
               properties:
                 organizer_id:
                   type: integer
                 title:
                   type: string
+                subdomain:
+                  type: string
+                  description: >
+                    Required. Globally unique vanity host label for
+                    `{subdomain}.triboosport.com`. Immutable after create.
+                  minLength: 3
+                  maxLength: 63
                 sport_type_id:
                   type: integer
                 start_date:
@@ -3062,6 +3176,8 @@ paths:
       responses:
         "201":
           description: Event created as draft
+        "400":
+          description: Validation error (e.g. subdomain already taken)
 
   /admin/analytics:
     get:
@@ -4532,8 +4648,34 @@ components:
       description: >
         folio = registration folio is also the race bib (dorsal); separate = folio and bib independent.
         New events default to folio; existing events migrate to separate.
+    EventSubdomainAvailableResponse:
+      type: object
+      properties:
+        available:
+          type: boolean
+        subdomain:
+          type: string
+        error:
+          type: string
+          description: Format or taken error code when available=false
+    EventSubdomainResolveResponse:
+      type: object
+      properties:
+        subdomain:
+          type: string
+        slug:
+          type: string
+        title:
+          type: string
+        canonical_path:
+          type: string
+          example: /events/mi-carrera
     StaffEventUpsertRequest:
       type: object
+      description: >
+        On create, title / subdomain / sport_type_id / start_date are required
+        (enforced by API). On PATCH, subdomain is immutable — a different value
+        returns 400 with code subdomain_immutable.
       properties:
         title:
           type: string
@@ -4547,6 +4689,13 @@ components:
           format: date-time
         slug:
           type: string
+        subdomain:
+          type: string
+          description: >
+            Required on create. Globally unique vanity host label for
+            `{subdomain}.triboosport.com`. Immutable after create.
+          minLength: 3
+          maxLength: 63
         short_description:
           type: string
         description:

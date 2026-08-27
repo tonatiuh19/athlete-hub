@@ -13,6 +13,7 @@ import { useTranslation } from "react-i18next";
 import StaffStatusBadge from "@/components/staff/StaffStatusBadge";
 import StaffRegistrationPurchasedExtras from "@/components/staff/StaffRegistrationPurchasedExtras";
 import StaffQrScanner from "@/components/staff/StaffQrScanner";
+import { SectionShell } from "@/components/staff/event-edit/primitives";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -221,17 +222,19 @@ export default function StaffCheckInPanel({ eventId, role = "organizer" }: Staff
   };
 
   return (
-    <div className="card-sport p-5 space-y-4">
-      <div className="flex items-center gap-2">
-        <QrCode className="w-5 h-5 text-primary" />
-        <h2 className="font-semibold">{t("staffPortal.checkIn.title")}</h2>
-      </div>
-      <p className="text-sm text-muted-foreground">
-        {eventId != null
+    <SectionShell
+      title={
+        <span className="inline-flex items-center gap-2">
+          <QrCode className="w-4 h-4 text-primary" />
+          {t("staffPortal.checkIn.title")}
+        </span>
+      }
+      hint={
+        eventId != null
           ? t("staffPortal.checkIn.subtitle")
-          : t("staffPortal.checkIn.subtitleGlobal")}
-      </p>
-
+          : t("staffPortal.checkIn.subtitleGlobal")
+      }
+    >
       {windowBanner}
 
       <StaffQrScanner
@@ -427,6 +430,6 @@ export default function StaffCheckInPanel({ eventId, role = "organizer" }: Staff
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </SectionShell>
   );
 }

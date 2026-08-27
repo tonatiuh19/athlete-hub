@@ -22,6 +22,7 @@ const registerBody = {
   country: "MX",
   locale: "es",
   intake: {
+    event_name: "Maratón Self Service",
     sport_type_id: STAFF_SCENARIO.sportTypeId,
     rough_date: "2026-11",
     expected_size: "100-500",
@@ -36,6 +37,8 @@ const eventBody = {
   visibility: "public",
   requires_waiver: false,
 };
+
+const createSubdomain = "self-service-smoke-marathon";
 
 describe("HTTP smoke: organizer self-service registration", () => {
   afterEach(async () => {
@@ -90,7 +93,7 @@ describe("HTTP smoke: organizer self-service registration", () => {
     const eventRes = await request(app)
       .post("/api/organizer/events")
       .set("Authorization", authHeader)
-      .send(eventBody);
+      .send({ ...eventBody, subdomain: createSubdomain });
 
     expect(eventRes.status).toBe(201);
     expect(eventRes.body.event.status).toBe("draft");
@@ -117,7 +120,7 @@ describe("HTTP smoke: organizer self-service registration", () => {
     const eventRes = await request(app)
       .post("/api/organizer/events")
       .set("Authorization", authHeader)
-      .send(eventBody);
+      .send({ ...eventBody, subdomain: `${createSubdomain}-suspended` });
 
     expect(eventRes.status).toBe(403);
     expect(eventRes.body.code).toBe("organizer_suspended");

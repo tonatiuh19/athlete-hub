@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import MetaHelmet from "@/components/MetaHelmet";
 import PortalErrorAlert from "@/components/athlete/PortalErrorAlert";
 import StaffFormMissingChips from "@/components/staff/StaffFormMissingChips";
+import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import StaffStatusBadge from "@/components/staff/StaffStatusBadge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -122,13 +123,11 @@ export default function StaffTeam() {
         title={t("staffPortal.team.title")}
         description={t("staffPortal.team.subtitle")}
       />
-      <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-          <Users className="w-7 h-7 text-primary" />
-          {t("staffPortal.team.title")}
-        </h1>
-        <p className="text-sm text-muted-foreground mt-1">{t("staffPortal.team.subtitle")}</p>
-      </div>
+      <StaffPageHeader
+        icon={Users}
+        title={t("staffPortal.team.title")}
+        subtitle={t("staffPortal.team.subtitle")}
+      />
 
       <PortalErrorAlert error={teamError} onRetry={reload} />
 

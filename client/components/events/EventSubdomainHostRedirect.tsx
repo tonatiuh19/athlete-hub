@@ -1,0 +1,96 @@
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Loader2 } from "lucide-react";
+import { useAppDispatch } from "@/store/hooks";
+import { resolveEventBySubdomain } from "@/store/slices/marketplaceSlice";
+import { getCanonicalSiteOrigin } from "@/lib/siteMeta";
+import { parseEventSubdomainFromHost } from "@shared/eventSubdomain";
+
+/**
+ * On `{subdomain}.triboosport.com` (or `*.localhost` in dev), send visitors to
+ * the canonical apex path `/events/{slug}` (product: path stays SEO canonical).
+ */
+export default function EventSubdomainHostRedirect() {
+  const { t } = useTranslation();
+  const dispatch = useAppDispatch();
+  const [phase, setPhase] = useState<"idle" | "resolving" | "failed">("idle");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const host = window.location.hostname;
+    const subdomain = parseEventSubdomainFromHost(host);
+    if (!subdomain) return;
+
+    const path = window.location.pathname || "/";
+    // Never bootstrap vanity hosts for API traffic
+    if (path.startsWith("/api")) return;
+
+    const apex = getCanonicalSiteOrigin();
+    const search = window.location.search || "";
+    const hash = window.location.hash || "";
+
+    // Already on an event path — still jump to apex so cookies/OG stay there
+    if (path.startsWith("/events/")) {
+      window.location.replace(`${apex}${path}${search}${hash}`);
+      return;
+    }
+
+    // Staff / athlete portal / auth on vanity → apex same path
+    if (
+      path.startsWith("/staff") ||
+      path.startsWith("/portal") ||
+      path.startsWith("/login") ||
+      path.startsWith("/sign-in") ||
+      path.startsWith("/sign-up")
+    ) {
+      window.location.replace(`${apex}${path}${search}${hash}`);
+      return;
+    }
+
+    let cancelled = false;
+    setPhase("resolving");
+    void dispatch(resolveEventBySubdomain(subdomain)).then((result) => {
+      if (cancelled) return;
+      if (resolveEventBySubdomain.fulfilled.match(result)) {
+        const target =
+          result.payload.canonical_path || `/events/${result.payload.slug}`;
+        window.location.replace(`${apex}${target}${search}${hash}`);
+        return;
+      }
+      setPhase("failed");
+      // Soft fallback: unpublished / unknown vanity → apex home
+      window.setTimeout(() => {
+        if (!cancelled) {
+          window.location.replace(`${apex}/`);
+        }
+      }, 1600);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [dispatch]);
+
+  if (phase === "idle") return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-[100] flex flex-col items-center justify-center gap-3 bg-background px-6 text-center"
+      role="status"
+      aria-live="polite"
+    >
+      {phase === "resolving" ? (
+        <>
+          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+          <p className="text-sm text-muted-foreground">
+            {t("eventDetail.vanity.redirecting")}
+          </p>
+        </>
+      ) : (
+        <p className="text-sm text-muted-foreground max-w-sm">
+          {t("eventDetail.vanity.notFound")}
+        </p>
+      )}
+    </div>
+  );
+}

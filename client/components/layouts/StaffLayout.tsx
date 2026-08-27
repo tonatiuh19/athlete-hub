@@ -1,5 +1,12 @@
 import { Suspense, useEffect, useState } from "react";
-import { Link, NavLink, Navigate, Outlet, useNavigate } from "react-router-dom";
+import {
+  Link,
+  NavLink,
+  Navigate,
+  Outlet,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
   LogOut,
@@ -10,13 +17,12 @@ import {
 } from "lucide-react";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import ThemeToggle from "@/components/ThemeToggle";
-import StaffOrganizerPayoutSetupBanner, {
-  useOrganizerPayoutSetupBannerVisible,
-} from "@/components/staff/StaffOrganizerPayoutSetupBanner";
+import { StaffPortalProvider } from "@/components/staff/StaffPortalContext";
 import { StaffPageSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { staffLogout, fetchStaffMe, updateStaffLanguage, updateStaffTheme } from "@/store/slices/staffAuthSlice";
 import { getStaffNav } from "@/utils/staffNav";
+import { isStaffEventConsolePath } from "@/utils/eventConsoleNav";
 import { cn } from "@/lib/utils";
 import type { AppLocale } from "@shared/i18n";
 import { normalizeTheme, type AppTheme } from "@shared/theme";
@@ -33,6 +39,9 @@ export default function StaffLayout() {
   const { token, user, role } = useAppSelector((s) => s.staffAuth);
   const [mobileOpen, setMobileOpen] = useState(false);
   const { setTheme } = useTheme();
+  const location = useLocation();
+  /** Inside an event: org sidebar collapses; event console sidebar is primary. */
+  const eventConsoleMode = isStaffEventConsolePath(location.pathname);
 
   useEffect(() => {
     // Orphaned token without a stored role never hydrates and used to spin forever.
@@ -49,7 +58,6 @@ export default function StaffLayout() {
   }, [user?.preferredTheme, setTheme]);
 
   const organizerRole = user?.type === "organizer" ? user.role : undefined;
-  const showPayoutSticky = useOrganizerPayoutSetupBannerVisible(organizerRole);
 
   if (!token) {
     return <Navigate to="/staff/login" replace />;
@@ -116,8 +124,15 @@ export default function StaffLayout() {
     </>
   );
 
+  const portalValue = {
+    persistLanguage,
+    persistTheme,
+  };
+
   return (
+    <StaffPortalProvider value={portalValue}>
     <div className="min-h-screen bg-background flex overflow-x-clip w-full max-w-full">
+      {!eventConsoleMode ? (
       <aside className="hidden lg:flex w-64 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground fixed inset-y-0">
         <div className="p-6 border-b border-sidebar-border">
           <div className="flex items-center gap-2">
@@ -182,9 +197,16 @@ export default function StaffLayout() {
           </button>
         </div>
       </aside>
+      ) : null}
 
-      <div className="flex-1 lg:ml-64 flex flex-col min-w-0 min-h-screen w-full max-w-full">
-        <header className="lg:hidden sticky top-0 z-40 bg-background border-b px-4 h-14 flex items-center justify-between gap-2 min-w-0">
+      <div
+        className={cn(
+          "flex-1 flex flex-col min-w-0 min-h-screen w-full max-w-full",
+          !eventConsoleMode && "lg:ml-64",
+        )}
+      >
+        {!eventConsoleMode ? (
+        <header className="lg:hidden sticky top-0 z-40 bg-background border-b px-4 h-14 flex items-center justify-between gap-2 min-w-0 shrink-0">
           <span className="font-bold text-sm truncate">{t("staffPortal.nav.console")}</span>
           <div className="flex items-center gap-2 shrink-0">
             <LanguageSwitcher variant="compact" onLanguageChange={persistLanguage} />
@@ -198,8 +220,9 @@ export default function StaffLayout() {
             </button>
           </div>
         </header>
+        ) : null}
 
-        {mobileOpen && (
+        {!eventConsoleMode && mobileOpen && (
           <div className="lg:hidden fixed inset-0 z-50 bg-background/95 backdrop-blur-md p-4 pt-16 overflow-y-auto overscroll-contain">
             <nav className="space-y-1">
               <NavItems mobile />
@@ -245,34 +268,23 @@ export default function StaffLayout() {
 
         <main
           className={cn(
-            "flex-1 p-4 md:p-8 min-w-0 w-full max-w-full overflow-x-clip",
-            !isAdmin && showPayoutSticky && "pb-24 lg:pb-8",
+            "flex-1 min-w-0 w-full max-w-full overflow-x-clip",
+            eventConsoleMode ? "p-0" : "px-4 md:px-8 py-4 md:py-6",
           )}
         >
-          <div className="mx-auto w-full min-w-0 max-w-6xl space-y-6">
-            <div className="hidden lg:flex justify-end gap-2">
-              <ThemeToggle variant="ghost" onThemeChange={persistTheme} />
-              <LanguageSwitcher variant="ghost" onLanguageChange={persistLanguage} />
-            </div>
-            {!isAdmin ? (
-              <StaffOrganizerPayoutSetupBanner
-                organizerRole={organizerRole}
-                className="hidden lg:block"
-              />
-            ) : null}
+          <div
+            className={cn(
+              "mx-auto w-full min-w-0",
+              eventConsoleMode ? "max-w-none" : "max-w-[1600px]",
+            )}
+          >
             <Suspense fallback={<StaffPageFallback />}>
               <Outlet />
             </Suspense>
           </div>
         </main>
-        {!isAdmin ? (
-          <StaffOrganizerPayoutSetupBanner
-            organizerRole={organizerRole}
-            variant="sticky"
-            className="lg:hidden"
-          />
-        ) : null}
       </div>
     </div>
+    </StaffPortalProvider>
   );
 }
