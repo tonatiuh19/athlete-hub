@@ -20,6 +20,11 @@ import {
   formatEventDateTimeRange,
 } from "@/utils/eventDateDisplay";
 import { formatEventDate, formatPriceMxn } from "@/utils/eventFormat";
+import {
+  eventDescriptionHasContent,
+  eventDescriptionIsHtml,
+} from "@/utils/eventDescriptionHtml";
+import { sanitizeHtml } from "@/utils/sanitizeHtml";
 import { cn } from "@/lib/utils";
 
 export interface EventPublicPagePreviewProps {
@@ -125,9 +130,10 @@ export default function EventPublicPagePreview({
   const pageBody = (
     <div
       className={cn(
-        "mx-auto w-full min-w-0 px-4 py-5 sm:py-6",
+        "mx-auto w-full min-w-0 px-3 py-4 sm:px-4 sm:py-6",
         isDesktopLayout ? "max-w-6xl md:px-6 md:py-10 pb-10" : "pb-6",
         useContainedMobileChrome && "pb-4",
+        previewMode && !isDesktopLayout && "px-2.5 py-3",
       )}
     >
         <div
@@ -298,10 +304,19 @@ export default function EventPublicPagePreview({
               <h2 className="text-lg sm:text-xl font-bold text-foreground">
                 {t("eventDetail.about")}
               </h2>
-              {data.description?.trim() ? (
-                <div className="space-y-4 text-muted-foreground leading-relaxed whitespace-pre-wrap break-words text-sm sm:text-base">
-                  {data.description.trim()}
-                </div>
+              {eventDescriptionHasContent(data.description) ? (
+                eventDescriptionIsHtml(data.description) ? (
+                  <div
+                    className="blog-prose text-sm sm:text-base"
+                    dangerouslySetInnerHTML={{
+                      __html: sanitizeHtml(data.description!.trim()),
+                    }}
+                  />
+                ) : (
+                  <div className="space-y-4 text-muted-foreground leading-relaxed whitespace-pre-wrap break-words text-sm sm:text-base">
+                    {data.description!.trim()}
+                  </div>
+                )
               ) : (
                 <p className="text-sm text-muted-foreground rounded-xl border border-dashed border-border px-4 py-6 text-center">
                   {t("staffPortal.eventCreate.preview.noDescription")}

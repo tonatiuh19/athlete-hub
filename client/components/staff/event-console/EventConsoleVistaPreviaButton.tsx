@@ -2,11 +2,11 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Eye } from "lucide-react";
 import EventCreatePreviewDialog from "@/components/staff/event-create/EventCreatePreviewDialog";
-import type { EventPreviewColorScheme } from "@/components/staff/event-create/EventPreviewColorScheme";
 import type { EventCreatePreviewDevice } from "@/components/staff/event-create/types";
 import { Button } from "@/components/ui/button";
 import { useAppSelector } from "@/store/hooks";
 import { buildEventEditPreviewData } from "@/utils/buildEventEditPreviewData";
+import { useInitialEventPreviewScheme } from "@/hooks/use-initial-event-preview-scheme";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -32,8 +32,7 @@ export default function EventConsoleVistaPreviaButton({
   const categories = eventDetail?.categories ?? [];
   const [open, setOpen] = useState(false);
   const [device, setDevice] = useState<EventCreatePreviewDevice>("desktop");
-  const [colorScheme, setColorScheme] =
-    useState<EventPreviewColorScheme>("light");
+  const [colorScheme, setColorScheme] = useInitialEventPreviewScheme();
 
   const buttonVariant =
     variant === "sidebar"

@@ -11,7 +11,7 @@ describe("buildRegistrationConfirmedEmail guest claim", () => {
       categoryName: "10K",
       registrationNumber: "REG-1",
       appUrl: "https://triboo.test",
-      guestClaimUrl: "https://triboo.test/auth/login?claimToken=abc",
+      guestClaimUrl: "https://triboo.test/login?claimToken=abc",
     });
     expect(mail.text).toContain("claimToken=abc");
     expect(mail.html).toContain("claimToken=abc");

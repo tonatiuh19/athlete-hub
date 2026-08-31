@@ -203,9 +203,18 @@ export function buildEventEditVisibleTabs(options: {
   isNew: boolean;
   canManageCategories: boolean;
   canManageSponsors: boolean;
+  isAdmin?: boolean;
 }): Set<string> {
-  const tabs = new Set<string>(["details"]);
+  const tabs = new Set<string>([
+    "details",
+    "location",
+    "checkin",
+    "registration",
+    "description",
+    "images",
+  ]);
   if (!options.isNew) tabs.add("categories");
+  if (options.isAdmin && !options.isNew) tabs.add("policies");
   if (options.canManageCategories) {
     for (const id of [
       "discounts",

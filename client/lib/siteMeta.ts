@@ -3,7 +3,7 @@ import { parseEventSubdomainFromHost } from "@shared/eventSubdomain";
 
 export const SITE_NAME = "Triboo Sport";
 export const SITE_TAGLINE =
-  "Discover and register for sports events across Mexico and Latin America.";
+  "Sports event registration platform for Mexico and Latin America.";
 export const SITE_TWITTER_HANDLE = "@TribooSport";
 
 /** Preferred 1200×630 share image — override via VITE_DEFAULT_OG_IMAGE */
@@ -14,14 +14,14 @@ export const DEFAULT_OG_IMAGE =
 
 export const DEFAULT_OG_IMAGE_WIDTH = 1200;
 export const DEFAULT_OG_IMAGE_HEIGHT = 630;
-export const DEFAULT_OG_IMAGE_ALT = "Triboo Sport — sports events and athlete community";
+export const DEFAULT_OG_IMAGE_ALT = "Triboo Sport — sports event registrations and operations";
 
 export const THEME_COLOR_DARK = "#05070D";
 export const THEME_COLOR_LIGHT = "#f5f6f9";
 export const THEME_COLOR = THEME_COLOR_DARK;
 
 export const DEFAULT_DESCRIPTION =
-  "Connect. Participate. Push your limits. Discover and register for triathlons, marathons, trails, and races across Mexico and Latin America.";
+  "Specialized registration for sports events. Discover triathlons, marathons, trails, and more across Mexico and Latin America—and sign up in minutes.";
 
 export const DEFAULT_KEYWORDS = [
   "Triboo Sport",

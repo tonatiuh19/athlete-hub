@@ -16,6 +16,7 @@ import { isStaffSimulationsEnabled } from "@/utils/staffFeatureFlags";
 import { eventSetupEditPath, isEventSetupSectionId } from "@/utils/eventSetupSections";
 import ClerkRouterProvider from "@/components/auth/ClerkRouterProvider";
 import I18nSync from "@/components/I18nSync";
+import ThemePreferenceSync from "@/components/ThemePreferenceSync";
 import ScrollToTop from "@/components/ScrollToTop";
 import AppMobileTabBar from "@/components/layouts/AppMobileTabBar";
 import RegistrationPaymentReturnHandler from "@/components/events/registration/RegistrationPaymentReturnHandler";
@@ -73,6 +74,9 @@ const EventConsoleCobros = lazy(
 );
 const EventConsoleInsights = lazy(
   () => import("./components/staff/event-console/EventConsoleInsights"),
+);
+const EventConsoleComunicacion = lazy(
+  () => import("./components/staff/event-console/EventConsoleComunicacion"),
 );
 const EventConsoleAdvanced = lazy(
   () => import("./components/staff/event-console/EventConsoleAdvanced"),
@@ -261,6 +265,14 @@ function AppRoutes() {
                 }
               />
               <Route
+                path="comunicacion"
+                element={
+                  <EventConsoleSectionGuard section="comunicacion">
+                    <EventConsoleComunicacion />
+                  </EventConsoleSectionGuard>
+                }
+              />
+              <Route
                 path="advanced"
                 element={
                   <EventConsoleSectionGuard section="advanced">
@@ -295,6 +307,7 @@ function AppRoutes() {
   if (isClerkEnabled) {
     return (
       <BrowserRouter>
+        <ThemePreferenceSync />
         <ScrollToTop />
         <ClerkRouterProvider>
           <RegistrationPaymentReturnHandler />
@@ -307,6 +320,7 @@ function AppRoutes() {
 
   return (
     <BrowserRouter>
+      <ThemePreferenceSync />
       <ScrollToTop />
       <RegistrationPaymentReturnHandler />
       <EventSubdomainHostRedirect />

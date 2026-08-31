@@ -1207,9 +1207,9 @@ export function registerMercadoPagoRoutes(
       if (!(await assertOrganizerCanManagePayouts(req, res))) return;
       const rail = req.body?.payout_rail ?? req.body?.payoutRail;
       if (!isPayoutRail(rail)) {
-        return res
-          .status(400)
-          .json({ error: "payout_rail must be stripe or mercadopago" });
+        return res.status(400).json({
+          error: "payout_rail must be stripe, mercadopago, or manual",
+        });
       }
       if (rail === "mercadopago" && !isMercadoPagoConfigured()) {
         return res.status(503).json({

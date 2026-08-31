@@ -21,6 +21,9 @@ export default function StaffPeople() {
   }
 
   const tab: StaffTab = tabParam === "organizers" ? "organizers" : "admins";
+  const organizerIdParam = Number(searchParams.get("organizerId"));
+  const deepLinkOrganizerId =
+    Number.isFinite(organizerIdParam) && organizerIdParam > 0 ? organizerIdParam : null;
 
   if (role !== "admin") {
     return <Navigate to="/staff" replace />;
@@ -29,6 +32,7 @@ export default function StaffPeople() {
   const setTab = (next: StaffTab) => {
     if (next === "admins") {
       searchParams.delete("tab");
+      searchParams.delete("organizerId");
     } else {
       searchParams.set("tab", next);
     }
@@ -64,7 +68,10 @@ export default function StaffPeople() {
         </TabsContent>
 
         <TabsContent value="organizers" className="mt-4">
-          <StaffOrganizersPanel active={tab === "organizers"} />
+          <StaffOrganizersPanel
+            active={tab === "organizers"}
+            initialOrganizerId={deepLinkOrganizerId}
+          />
         </TabsContent>
       </Tabs>
     </div>

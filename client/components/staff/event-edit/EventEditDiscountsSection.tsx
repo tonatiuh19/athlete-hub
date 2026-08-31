@@ -1,5 +1,6 @@
 import { useFormik } from "formik";
 import { Loader2, Plus, Trash2 } from "lucide-react";
+import { useFormikDirtyReport } from "@/hooks/use-formik-dirty-report";
 import {
   DraftListRow,
   FieldRow,
@@ -35,6 +36,7 @@ export interface EventEditDiscountsSectionProps {
   onToggleActive: (codeId: number, isActive: boolean) => void;
   onDelete: (codeId: number) => void;
   t: EventEditDiscountsTranslate;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 export default function EventEditDiscountsSection({
@@ -46,6 +48,7 @@ export default function EventEditDiscountsSection({
   onToggleActive,
   onDelete,
   t,
+  onDirtyChange,
 }: EventEditDiscountsSectionProps) {
   const formik = useFormik<StaffDiscountCodeInput>({
     initialValues: { ...EMPTY_DISCOUNT_DRAFT },
@@ -63,6 +66,8 @@ export default function EventEditDiscountsSection({
       }
     },
   });
+
+  useFormikDirtyReport(formik.dirty, onDirtyChange);
 
   const err = (path: keyof StaffDiscountCodeInput) => {
     if (formik.submitCount < 1) return null;

@@ -11,6 +11,9 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useToast } from "@/hooks/use-toast";
+import { useSectionDirtyRegistry } from "@/hooks/use-section-dirty-registry";
+import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
+import { useSpaLocationGuard } from "@/hooks/use-spa-location-guard";
 import MetaHelmet from "@/components/MetaHelmet";
 import PortalErrorAlert from "@/components/athlete/PortalErrorAlert";
 import { type RichHtmlEditorHandle } from "@/components/blog/RichHtmlEditor";
@@ -34,14 +37,21 @@ import EventEditGuidedNav, {
 } from "@/components/staff/event-edit/EventEditGuidedNav";
 import EventEditOverview from "@/components/staff/event-edit/EventEditOverview";
 import EventEditDetailsForm from "@/components/staff/event-edit/EventEditDetailsForm";
+import {
+  EVENT_EDIT_DETAIL_SECTIONS,
+  normalizeEventEditDetailTab,
+} from "@/components/staff/event-edit/eventEditDetailSections";
 import EventEditFieldsSection from "@/components/staff/event-edit/EventEditFieldsSection";
 import EventEditWavesSection from "@/components/staff/event-edit/EventEditWavesSection";
 import EventEditDiscountsSection from "@/components/staff/event-edit/EventEditDiscountsSection";
 import EventEditSponsorsSection from "@/components/staff/event-edit/EventEditSponsorsSection";
+import EventEditDiscardDialog from "@/components/staff/event-edit/EventEditDiscardDialog";
 import EventEditMediaSection from "@/components/staff/event-edit/EventEditMediaSection";
 import EventEditWaitlistSection from "@/components/staff/event-edit/EventEditWaitlistSection";
 import { SectionShell } from "@/components/staff/event-edit/primitives";
 import { useEventConsole } from "@/components/staff/event-console/EventConsoleContext";
+import EventConsoleSectionHeader from "@/components/staff/event-console/EventConsoleSectionHeader";
+import { useRegisterEventConsoleNavigationGuard } from "@/components/staff/event-console/EventConsoleNavigationGuardContext";
 import StaffStatusBadge from "@/components/staff/StaffStatusBadge";
 import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import { Button } from "@/components/ui/button";
@@ -136,12 +146,14 @@ import { validateBlogImageFile } from "@/utils/blogImageValidation";
 import {
   canOrganizerCreateEvents,
   canOrganizerEditEvents,
+  staffPayoutSetupPath,
 } from "@/utils/staffNav";
 import {
   parseFormCoordinate,
   validateFormCoordinatePair,
   type FormCoordinateError,
 } from "@/utils/formCoordinates";
+import { isCoursePayloadDirty } from "@/utils/eventEditUnsavedState";
 
 const CHECK_IN_VALIDATION_KEYS: Record<CheckInWindowValidationError, string> = {
   pair_required: "staffPortal.eventEdit.fieldCheckInErrorPair",
@@ -162,6 +174,7 @@ export default function StaffEventEdit() {
   const { eventId: eventIdParam } = useParams<{ eventId: string }>();
   const isNew = isStaffEventCreateRoute(location.pathname, eventIdParam);
   const tabFromUrl = searchParams.get("tab");
+  const normalizedTabFromUrl = normalizeEventEditDetailTab(tabFromUrl) ?? tabFromUrl;
   const eventId = isNew ? null : Number(eventIdParam);
   const navigate = useNavigate();
   const { t, i18n } = useTranslation();
@@ -213,32 +226,35 @@ export default function StaffEventEdit() {
   } = useAppSelector((s) => s.staffPortal);
 
   const [tab, setTab] = useState(() => {
-    if (tabFromUrl) return tabFromUrl;
+    if (normalizedTabFromUrl) return normalizedTabFromUrl;
     return isNew ? "details" : "overview";
   });
 
   const handleTabChange = useCallback(
     (next: string) => {
-      setTab(next);
+      const normalized = normalizeEventEditDetailTab(next) ?? next;
+      setTab(normalized);
       const params = new URLSearchParams(searchParams);
-      if (next === "overview") params.delete("tab");
-      else params.set("tab", next);
+      if (normalized === "overview") params.delete("tab");
+      else params.set("tab", normalized);
       params.delete("from");
       setSearchParams(params, { replace: true });
     },
     [searchParams, setSearchParams],
   );
 
+  const markGeoDirty = useCallback(() => {
+    geoUserTouchedRef.current = true;
+    setGeoDirty(true);
+  }, []);
+
+  // Rewrite legacy ?tab=hero|banner bookmarks to ?tab=images
   useEffect(() => {
-    if (isNew) return;
-    if (!tabFromUrl) {
-      if (tab !== "overview") setTab("overview");
-      return;
-    }
-    if (tabFromUrl !== tab) setTab(tabFromUrl);
-    // Sync URL ↔ tab (including Back / clearing ?tab=)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally ignore `tab`
-  }, [tabFromUrl, isNew]);
+    if (tabFromUrl !== "hero" && tabFromUrl !== "banner") return;
+    const params = new URLSearchParams(searchParams);
+    params.set("tab", "images");
+    setSearchParams(params, { replace: true });
+  }, [tabFromUrl, searchParams, setSearchParams]);
 
   const [courseWizardOpen, setCourseWizardOpen] = useState(false);
   const [publishPreviewOpen, setPublishPreviewOpen] = useState(false);
@@ -266,6 +282,9 @@ export default function StaffEventEdit() {
   const [geoStateId, setGeoStateId] = useState<number | null>(null);
   const [geoCityId, setGeoCityId] = useState<number | null>(null);
   const [geoLegacySearchResolved, setGeoLegacySearchResolved] = useState(false);
+  const [geoDirty, setGeoDirty] = useState(false);
+  const [descriptionAssetsPending, setDescriptionAssetsPending] = useState(false);
+  const { setSectionDirty, anySectionDirty } = useSectionDirtyRegistry();
 
   const eventSchema = useMemo(
     () =>
@@ -331,6 +350,7 @@ export default function StaffEventEdit() {
       }
       const previewUrl = createBlobPreviewUrl(file);
       descriptionPendingByUrlRef.current.set(previewUrl, file);
+      setDescriptionAssetsPending(descriptionPendingByUrlRef.current.size > 0);
       return previewUrl;
     },
     [t, toast],
@@ -548,6 +568,7 @@ export default function StaffEventEdit() {
             }
           }
           descriptionPendingByUrlRef.current.clear();
+          setDescriptionAssetsPending(false);
           void formik.setFieldValue("description", description);
         }
 
@@ -591,6 +612,8 @@ export default function StaffEventEdit() {
               sportTypes,
             );
             descriptionHtmlRef.current = savedValues.description;
+            setGeoDirty(false);
+            setDescriptionAssetsPending(false);
             void formik.resetForm({ values: savedValues });
             toast({ title: t("staffPortal.eventEdit.saveSuccess") });
           } else if (updateStaffEvent.rejected.match(updateResult)) {
@@ -629,10 +652,63 @@ export default function StaffEventEdit() {
     [eventSchema, formik.values],
   );
 
+  const isEventEditDirty = useMemo(
+    () =>
+      formik.dirty ||
+      Boolean(heroPendingFile) ||
+      Boolean(bannerPendingFile) ||
+      descriptionAssetsPending ||
+      geoDirty ||
+      isCoursePayloadDirty(courseDraft, eventCourse) ||
+      anySectionDirty,
+    [
+      formik.dirty,
+      heroPendingFile,
+      bannerPendingFile,
+      descriptionAssetsPending,
+      geoDirty,
+      courseDraft,
+      eventCourse,
+      anySectionDirty,
+    ],
+  );
+
+  const { dialogOpen, discardIntent, confirmDiscard, cancelDiscard, requestNavigation, allowNavigationRef } =
+    useUnsavedChangesGuard(isEventEditDirty);
+
+  useSpaLocationGuard(isEventEditDirty, requestNavigation, allowNavigationRef);
+
+  useEffect(() => {
+    if (isNew) return;
+    const nextTab = normalizedTabFromUrl ?? "overview";
+    if (nextTab !== tab) setTab(nextTab);
+  }, [normalizedTabFromUrl, isNew, tab]);
+
+  const guardedTabChange = useCallback(
+    (next: string) => {
+      if (next === tab) return;
+      requestNavigation(() => handleTabChange(next), "switchTab");
+    },
+    [tab, requestNavigation, handleTabChange],
+  );
+
+  useRegisterEventConsoleNavigationGuard(
+    inEventConsole ? isEventEditDirty : false,
+    requestNavigation,
+  );
+
+  const unsavedStatus = isEventEditDirty ? (
+    <span className="text-xs text-destructive font-medium whitespace-nowrap">
+      {t("staffPortal.eventEdit.unsavedChanges")}
+    </span>
+  ) : null;
+
   const applySavedEventToForm = useCallback(
     (savedEvent: StaffEventDetail) => {
       const values = buildEventEditFormValues(savedEvent, sportTypes);
       descriptionHtmlRef.current = values.description;
+      setGeoDirty(false);
+      setDescriptionAssetsPending(false);
       void formikRef.current?.resetForm({ values });
     },
     [sportTypes],
@@ -641,6 +717,8 @@ export default function StaffEventEdit() {
   useEffect(() => {
     geoUserTouchedRef.current = false;
     geoPickerHydratedRef.current = null;
+    setGeoDirty(false);
+    setDescriptionAssetsPending(false);
     if (isNew) {
       hydratedEventIdRef.current = null;
       return;
@@ -881,16 +959,18 @@ export default function StaffEventEdit() {
     (loadingPayoutGate || eventOrganizerPayoutReady !== true) &&
     (isOrganizer || isAdmin);
 
-  // Banner hidden for now — payout gate still blocks publish when unpaid setup is incomplete.
-  const showPayoutBlockedBanner = false;
+  // Banner when paid ticket types exist and payout setup is incomplete.
+  const showPayoutBlockedBanner = payoutPublishBlocked;
 
   const handlePayoutSetupNavigate = () => {
-    if (isAdmin) {
-      navigate("/staff/people?tab=organizers");
-    } else {
-      navigate("/staff/payouts");
-    }
+    const path = staffPayoutSetupPath(isAdmin, event?.organizer_id);
+    requestNavigation(() => navigate(path));
   };
+
+  const handleOpenOpsHub = useCallback(() => {
+    if (!eventId) return;
+    requestNavigation(() => navigate(`/staff/events/${eventId}/ops`));
+  }, [eventId, navigate, requestNavigation]);
 
   const publishReadiness = useMemo(
     () =>
@@ -955,8 +1035,9 @@ export default function StaffEventEdit() {
         isNew,
         canManageCategories,
         canManageSponsors,
+        isAdmin,
       }),
-    [isNew, canManageCategories, canManageSponsors],
+    [isNew, canManageCategories, canManageSponsors, isAdmin],
   );
 
   useEffect(() => {
@@ -1020,7 +1101,7 @@ export default function StaffEventEdit() {
 
   const guidedNavProps = {
     activeTab: tab,
-    onNavigate: handleTabChange,
+    onNavigate: guardedTabChange,
     readiness: publishReadiness,
     hasPaidCategories,
     visibleTabIds: visibleEditTabs,
@@ -1209,9 +1290,11 @@ export default function StaffEventEdit() {
     return <Navigate to="/staff/events/new" replace />;
   }
 
+  const documentTitle =
+    event?.title ?? t("staffPortal.eventEdit.editTitle");
   const pageTitle =
     tab === "overview"
-      ? event?.title ?? t("staffPortal.eventEdit.editTitle")
+      ? t("staffPortal.eventEdit.tabOverview")
       : t(`staffPortal.eventSetup.cards.${tab}.title`, {
           defaultValue: t("staffPortal.eventEdit.editTitle"),
         });
@@ -1229,119 +1312,138 @@ export default function StaffEventEdit() {
     );
   }
 
+  const publishActions = (
+    <>
+      {showAdminPublish ? (
+        <Button
+          size="sm"
+          className="btn-primary shrink-0"
+          disabled={publishingEvent || publishBlocked}
+          onClick={() => setPublishPreviewOpen(true)}
+        >
+          {publishingEvent || loadingPayoutGate ? (
+            <Loader2 className="w-4 h-4 animate-spin mr-2" />
+          ) : (
+            <Rocket className="w-4 h-4 mr-2" />
+          )}
+          {loadingPayoutGate ? t("staffPortal.payouts.loading") : publishActionLabel}
+        </Button>
+      ) : null}
+      {showOrganizerSubmit ? (
+        <Button
+          size="sm"
+          className="btn-primary shrink-0"
+          disabled={publishingEvent || publishBlocked}
+          onClick={() => setPublishPreviewOpen(true)}
+        >
+          {publishingEvent || loadingPayoutGate ? (
+            <Loader2 className="w-4 h-4 animate-spin mr-2" />
+          ) : (
+            <Rocket className="w-4 h-4 mr-2" />
+          )}
+          {loadingPayoutGate ? t("staffPortal.payouts.loading") : publishActionLabel}
+        </Button>
+      ) : null}
+      {isAdmin && eventStatus === "pending_approval" ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="shrink-0 border-destructive/40 text-destructive hover:bg-destructive/10"
+          disabled={rejectingEventApproval}
+          onClick={() => void handleRejectApproval()}
+        >
+          {rejectingEventApproval ? (
+            <Loader2 className="w-4 h-4 animate-spin mr-2" />
+          ) : null}
+          {t("staffPortal.eventEdit.rejectApproval")}
+        </Button>
+      ) : null}
+    </>
+  );
+
+  const subdomainLive =
+    event?.status === "published" || event?.status === "completed";
+
   const headerBlock = (
     <>
-      <MetaHelmet title={pageTitle} description={t("staffPortal.eventEdit.subtitle")} />
-      <StaffPageHeader
-        back={
-          inEventConsole && tab === "overview"
-            ? undefined
-            : {
-                to:
-                  tab === "overview"
-                    ? "/staff/events"
-                    : eventId
-                      ? eventSetupPath(eventId)
-                      : "/staff/events",
-                label:
-                  tab === "overview"
-                    ? t("staffPortal.eventEdit.back")
-                    : t("staffPortal.eventEdit.overview.backToOverview"),
-              }
-        }
-        title={pageTitle}
-        badge={event ? <StaffStatusBadge status={event.status} /> : undefined}
-        subtitle={
-          tab === "overview"
-            ? t("staffPortal.eventEdit.overview.subtitle")
-            : t(`staffPortal.eventSetup.cards.${tab}.body`, {
-                defaultValue: t("staffPortal.eventEdit.subtitle"),
-              })
-        }
-        trailing={
-          event?.subdomain ? (
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2.5 w-full">
-              <div className="min-w-0 space-y-0.5">
-                <p className="text-[11px] font-medium text-muted-foreground">
-                  {t("staffPortal.eventSetup.subdomainLabel")}
-                </p>
-                <p className="text-sm font-semibold font-mono truncate">
-                  {event.subdomain}.triboosport.com
+      <MetaHelmet title={documentTitle} description={t("staffPortal.eventEdit.subtitle")} />
+      {inEventConsole ? (
+        <EventConsoleSectionHeader
+          title={pageTitle}
+          badge={event ? <StaffStatusBadge status={event.status} /> : undefined}
+          subdomain={event?.subdomain}
+          subdomainLive={subdomainLive}
+          status={unsavedStatus}
+          actions={publishActions}
+        />
+      ) : (
+        <StaffPageHeader
+          back={
+            tab === "overview"
+              ? {
+                  to: "/staff/events",
+                  label: t("staffPortal.eventEdit.back"),
+                  guardedNavigate: requestNavigation,
+                }
+              : {
+                  to: eventId ? eventSetupPath(eventId) : "/staff/events",
+                  label: t("staffPortal.eventEdit.overview.backToOverview"),
+                  guardedNavigate: requestNavigation,
+                }
+          }
+          title={pageTitle}
+          badge={event ? <StaffStatusBadge status={event.status} /> : undefined}
+          subtitle={
+            tab === "overview"
+              ? t("staffPortal.eventEdit.overview.subtitle")
+              : t(`staffPortal.eventSetup.cards.${tab}.body`, {
+                  defaultValue: t("staffPortal.eventEdit.subtitle"),
+                })
+          }
+          status={unsavedStatus}
+          trailing={
+            event?.subdomain ? (
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2.5 w-full">
+                <div className="min-w-0 space-y-0.5">
+                  <p className="text-[11px] font-medium text-muted-foreground">
+                    {t("staffPortal.eventSetup.subdomainLabel")}
+                  </p>
+                  <p className="text-sm font-semibold font-mono truncate">
+                    {event.subdomain}.triboosport.com
+                  </p>
+                </div>
+                <p className="text-xs text-muted-foreground sm:text-right sm:max-w-xs shrink-0">
+                  {subdomainLive
+                    ? t("staffPortal.eventSetup.subdomainLiveHint")
+                    : t("staffPortal.eventSetup.subdomainDraftHint")}
                 </p>
               </div>
-              <p className="text-xs text-muted-foreground sm:text-right sm:max-w-xs shrink-0">
-                {event.status === "published" || event.status === "completed"
-                  ? t("staffPortal.eventSetup.subdomainLiveHint")
-                  : t("staffPortal.eventSetup.subdomainDraftHint")}
-              </p>
-            </div>
-          ) : undefined
-        }
-        actions={
-          <>
-            {showAdminPublish ? (
-              <Button
-                className="btn-primary shrink-0"
-                disabled={publishingEvent || publishBlocked}
-                onClick={() => setPublishPreviewOpen(true)}
-              >
-                {publishingEvent || loadingPayoutGate ? (
-                  <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                ) : (
-                  <Rocket className="w-4 h-4 mr-2" />
-                )}
-                {loadingPayoutGate ? t("staffPortal.payouts.loading") : publishActionLabel}
-              </Button>
-            ) : null}
-            {showOrganizerSubmit ? (
-              <Button
-                className="btn-primary shrink-0"
-                disabled={publishingEvent || publishBlocked}
-                onClick={() => setPublishPreviewOpen(true)}
-              >
-                {publishingEvent || loadingPayoutGate ? (
-                  <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                ) : (
-                  <Rocket className="w-4 h-4 mr-2" />
-                )}
-                {loadingPayoutGate
-                  ? t("staffPortal.payouts.loading")
-                  : publishActionLabel}
-              </Button>
-            ) : null}
-            {isAdmin && eventStatus === "pending_approval" ? (
-              <Button
-                type="button"
-                variant="outline"
-                className="shrink-0 border-destructive/40 text-destructive hover:bg-destructive/10"
-                disabled={rejectingEventApproval}
-                onClick={() => void handleRejectApproval()}
-              >
-                {rejectingEventApproval ? (
-                  <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                ) : null}
-                {t("staffPortal.eventEdit.rejectApproval")}
-              </Button>
-            ) : null}
-            {!isNew && eventId && !inEventConsole ? (
-              <Button asChild variant="outline" className="shrink-0">
-                <Link to={`/staff/events/${eventId}`}>
-                  <LayoutDashboard className="w-4 h-4 mr-2" />
-                  {t("staffPortal.events.manage")}
-                </Link>
-              </Button>
-            ) : null}
-            {!isNew && isOrganizer && eventId && !inEventConsole ? (
-              <Button asChild variant="outline" className="shrink-0">
-                <Link to={`/staff/events/${eventId}/results`}>
-                  <Trophy className="w-4 h-4 mr-2" />
-                  {t("staffPortal.results.manage")}
-                </Link>
-              </Button>
-            ) : null}
-          </>
-        }
-      />
+            ) : undefined
+          }
+          actions={
+            <>
+              {publishActions}
+              {!isNew && eventId ? (
+                <Button asChild variant="outline" size="sm" className="shrink-0">
+                  <Link to={`/staff/events/${eventId}`}>
+                    <LayoutDashboard className="w-4 h-4 mr-2" />
+                    {t("staffPortal.events.manage")}
+                  </Link>
+                </Button>
+              ) : null}
+              {!isNew && isOrganizer && eventId ? (
+                <Button asChild variant="outline" size="sm" className="shrink-0">
+                  <Link to={`/staff/events/${eventId}/results`}>
+                    <Trophy className="w-4 h-4 mr-2" />
+                    {t("staffPortal.results.manage")}
+                  </Link>
+                </Button>
+              ) : null}
+            </>
+          }
+        />
+      )}
     </>
   );
 
@@ -1385,14 +1487,20 @@ export default function StaffEventEdit() {
               ? t("staffPortal.payouts.publishBlockedBannerAdmin")
               : t("staffPortal.payouts.publishBlockedBanner")}
           </p>
-          <Button asChild variant="outline" size="sm" className="border-destructive/40 shrink-0">
-            {isAdmin ? (
-              <Link to="/staff/people?tab=organizers">
-                {t("staffPortal.payouts.publishBlockedCtaAdmin")}
-              </Link>
-            ) : (
-              <Link to="/staff/payouts">{t("staffPortal.payouts.publishBlockedCta")}</Link>
-            )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="border-destructive/40 shrink-0"
+            onClick={() =>
+              requestNavigation(() =>
+                navigate(staffPayoutSetupPath(isAdmin, event?.organizer_id)),
+              )
+            }
+          >
+            {isAdmin
+              ? t("staffPortal.payouts.publishBlockedCtaAdmin")
+              : t("staffPortal.payouts.publishBlockedCta")}
           </Button>
         </div>
       ) : null}
@@ -1403,9 +1511,18 @@ export default function StaffEventEdit() {
     <EventEditorLayout
       header={headerBlock}
       alerts={alertsBlock}
-      navMobile={<EventEditGuidedNav {...guidedNavProps} variant="mobile" />}
-      navDesktop={<EventEditGuidedNav {...guidedNavProps} variant="desktop" />}
+      navMobile={
+        inEventConsole ? undefined : (
+          <EventEditGuidedNav {...guidedNavProps} variant="mobile" />
+        )
+      }
+      navDesktop={
+        inEventConsole ? undefined : (
+          <EventEditGuidedNav {...guidedNavProps} variant="desktop" />
+        )
+      }
       preview={editPreview}
+      showPreview={!inEventConsole || tab !== "overview"}
     >
       <EventPublishPreviewDialog
         open={publishPreviewOpen}
@@ -1435,8 +1552,8 @@ export default function StaffEventEdit() {
         onConfirm={() => void handlePublish()}
       />
 
-      <Tabs value={tab} onValueChange={handleTabChange} className="w-full">
-        <TabsContent value="overview" className="mt-0">
+      <Tabs value={tab} onValueChange={guardedTabChange} className="w-full">
+        <TabsContent value="overview" className="mt-0" forceMount>
           {event ? (
             <EventEditOverview
               event={event}
@@ -1448,69 +1565,78 @@ export default function StaffEventEdit() {
               publishingEvent={publishingEvent}
               canEdit={canEditEvents}
               publishLabel={publishActionLabel}
-              onNavigate={handleTabChange}
+              onNavigate={guardedTabChange}
               onPublish={() => setPublishPreviewOpen(true)}
               onPayoutSetup={handlePayoutSetupNavigate}
+              onOpenOpsHub={handleOpenOpsHub}
             />
           ) : null}
         </TabsContent>
 
-          <TabsContent value="details" className="mt-0">
-            <EventEditDetailsForm
-              formik={formik}
-              t={t}
-              sportTypes={sportTypes}
-              isAdmin={isAdmin}
-              isNew={isNew}
-              endDateBeforeStart={endDateBeforeStart}
-              checkInAutoWindowHint={checkInAutoWindowHint}
-              checkInCapHint={checkInCapHint}
-              citySelectionIncomplete={citySelectionIncomplete}
-              geoStateId={geoStateId}
-              geoCityId={geoCityId}
-              geoLegacySearchResolved={geoLegacySearchResolved}
-              setGeoStateId={setGeoStateId}
-              setGeoCityId={setGeoCityId}
-              setGeoLegacySearchResolved={setGeoLegacySearchResolved}
-              geoUserTouchedRef={geoUserTouchedRef}
-              effectiveFeePresentation={effectiveFeePresentation}
-              eventOrganizerStripeReady={Boolean(eventOrganizerStripeReady)}
-              onFeePresentationChange={handleFeePresentationChange}
-              heroPreviewUrl={heroPreviewUrl}
-              bannerPreviewUrl={bannerPreviewUrl}
-              onHeroSelectFile={(file) => {
-                if (heroPreviewUrl?.startsWith("blob:")) revokeBlobUrl(heroPreviewUrl);
-                setHeroPendingFile(file);
-                setHeroPreviewUrl(createBlobPreviewUrl(file));
-              }}
-              onHeroClear={() => {
-                if (heroPreviewUrl?.startsWith("blob:")) revokeBlobUrl(heroPreviewUrl);
-                setHeroPendingFile(null);
-                setHeroPreviewUrl(null);
-                void formik.setFieldValue("hero_image_url", "");
-              }}
-              onBannerSelectFile={(file) => {
-                if (bannerPreviewUrl?.startsWith("blob:")) revokeBlobUrl(bannerPreviewUrl);
-                setBannerPendingFile(file);
-                setBannerPreviewUrl(createBlobPreviewUrl(file));
-              }}
-              onBannerClear={() => {
-                if (bannerPreviewUrl?.startsWith("blob:")) revokeBlobUrl(bannerPreviewUrl);
-                setBannerPendingFile(null);
-                setBannerPreviewUrl(null);
-                void formik.setFieldValue("banner_image_url", "");
-              }}
-              descriptionEditorRef={descriptionEditorRef}
-              descriptionHtmlRef={descriptionHtmlRef}
-              stageDescriptionImage={stageDescriptionImage}
-              eventDetailsMissing={eventDetailsMissing}
-              savingEvent={savingEvent}
-              uploadingAssets={uploadingAssets}
-            />
-          </TabsContent>
+          {EVENT_EDIT_DETAIL_SECTIONS.filter((section) =>
+            visibleEditTabs.has(section),
+          ).map((section) => (
+            <TabsContent key={section} value={section} className="mt-0" forceMount>
+              <EventEditDetailsForm
+                section={section}
+                formik={formik}
+                t={t}
+                sportTypes={sportTypes}
+                isAdmin={isAdmin}
+                isNew={isNew}
+                endDateBeforeStart={endDateBeforeStart}
+                checkInAutoWindowHint={checkInAutoWindowHint}
+                checkInCapHint={checkInCapHint}
+                citySelectionIncomplete={citySelectionIncomplete}
+                geoStateId={geoStateId}
+                geoCityId={geoCityId}
+                geoLegacySearchResolved={geoLegacySearchResolved}
+                setGeoStateId={setGeoStateId}
+                setGeoCityId={setGeoCityId}
+                setGeoLegacySearchResolved={setGeoLegacySearchResolved}
+                geoUserTouchedRef={geoUserTouchedRef}
+                onGeoUserTouched={markGeoDirty}
+                effectiveFeePresentation={effectiveFeePresentation}
+                eventOrganizerStripeReady={Boolean(eventOrganizerStripeReady)}
+                onFeePresentationChange={handleFeePresentationChange}
+                heroPreviewUrl={heroPreviewUrl}
+                bannerPreviewUrl={bannerPreviewUrl}
+                onHeroSelectFile={(file) => {
+                  if (heroPreviewUrl?.startsWith("blob:")) revokeBlobUrl(heroPreviewUrl);
+                  setHeroPendingFile(file);
+                  setHeroPreviewUrl(createBlobPreviewUrl(file));
+                }}
+                onHeroClear={() => {
+                  if (heroPreviewUrl?.startsWith("blob:")) revokeBlobUrl(heroPreviewUrl);
+                  setHeroPendingFile(null);
+                  setHeroPreviewUrl(null);
+                  void formik.setFieldValue("hero_image_url", "");
+                }}
+                onBannerSelectFile={(file) => {
+                  if (bannerPreviewUrl?.startsWith("blob:"))
+                    revokeBlobUrl(bannerPreviewUrl);
+                  setBannerPendingFile(file);
+                  setBannerPreviewUrl(createBlobPreviewUrl(file));
+                }}
+                onBannerClear={() => {
+                  if (bannerPreviewUrl?.startsWith("blob:"))
+                    revokeBlobUrl(bannerPreviewUrl);
+                  setBannerPendingFile(null);
+                  setBannerPreviewUrl(null);
+                  void formik.setFieldValue("banner_image_url", "");
+                }}
+                descriptionEditorRef={descriptionEditorRef}
+                descriptionHtmlRef={descriptionHtmlRef}
+                stageDescriptionImage={stageDescriptionImage}
+                eventDetailsMissing={eventDetailsMissing}
+                savingEvent={savingEvent}
+                uploadingAssets={uploadingAssets}
+              />
+            </TabsContent>
+          ))}
 
           {!isNew ? (
-            <TabsContent value="categories" className="mt-0 space-y-4">
+            <TabsContent value="categories" className="mt-0 space-y-4" forceMount>
               {eventId ? (
                 <StaffEventCategoriesSection
                   eventId={eventId}
@@ -1519,13 +1645,14 @@ export default function StaffEventEdit() {
                   staffRole={staffRole}
                   feePresentation={effectiveFeePresentation}
                   serviceFeePercent={staffServiceFeePercent}
+                  onDirtyChange={(dirty) => setSectionDirty("categories", dirty)}
                 />
               ) : null}
             </TabsContent>
           ) : null}
 
           {!isNew && canManageCategories ? (
-            <TabsContent value="extras" className="mt-0 space-y-4">
+            <TabsContent value="extras" className="mt-0 space-y-4" forceMount>
               {eventId ? (
                 <StaffEventExtrasSection
                   eventId={eventId}
@@ -1533,13 +1660,14 @@ export default function StaffEventEdit() {
                   categories={eventDetail?.categories ?? []}
                   canManage={canManageCategories}
                   staffRole={staffRole}
+                  onDirtyChange={(dirty) => setSectionDirty("extras", dirty)}
                 />
               ) : null}
             </TabsContent>
           ) : null}
 
           {canManageSponsors ? (
-            <TabsContent value="sponsors" className="mt-0 space-y-4">
+            <TabsContent value="sponsors" className="mt-0 space-y-4" forceMount>
               <EventEditSponsorsSection
                 initialSponsors={sponsorDrafts}
                 sponsorPendingRef={sponsorPendingRef}
@@ -1547,28 +1675,31 @@ export default function StaffEventEdit() {
                 savingSponsors={savingSponsors}
                 uploadingAssets={uploadingAssets}
                 isAdmin={isAdmin}
-                onSave={(sponsors) => void handleSaveSponsors(sponsors)}
+                onSave={handleSaveSponsors}
                 createBlobPreviewUrl={createBlobPreviewUrl}
                 t={t}
+                onDirtyChange={(dirty) => setSectionDirty("sponsors", dirty)}
               />
             </TabsContent>
           ) : null}
 
           {canManageCategories ? (
-            <TabsContent value="fields" className="mt-0 space-y-4">
+            <TabsContent value="fields" className="mt-0 space-y-4" forceMount>
               <EventEditFieldsSection
+                eventId={eventId}
                 initialFields={fieldDrafts}
                 categories={eventDetail?.categories ?? []}
                 fieldsError={fieldsError}
                 savingFields={savingFields}
                 onSave={handleSaveFields}
                 t={t}
+                onDirtyChange={(dirty) => setSectionDirty("fields", dirty)}
               />
             </TabsContent>
           ) : null}
 
           {canManageCategories ? (
-            <TabsContent value="waiver" className="mt-0 space-y-4">
+            <TabsContent value="waiver" className="mt-0 space-y-4" forceMount>
               {eventId ? (
                 <StaffEventWaiversSection
                   eventId={eventId}
@@ -1576,13 +1707,14 @@ export default function StaffEventEdit() {
                   canManage={canManageCategories}
                   staffRole={staffRole}
                   isAdmin={isAdmin}
+                  onDirtyChange={(dirty) => setSectionDirty("waivers", dirty)}
                 />
               ) : null}
             </TabsContent>
           ) : null}
 
           {canManageCategories ? (
-            <TabsContent value="waves" className="mt-0 space-y-4">
+            <TabsContent value="waves" className="mt-0 space-y-4" forceMount>
               <EventEditWavesSection
                 initialWaves={waveDrafts}
                 categories={eventDetail?.categories ?? []}
@@ -1590,12 +1722,13 @@ export default function StaffEventEdit() {
                 savingWaves={savingWaves}
                 onSave={handleSaveWaves}
                 t={t}
+                onDirtyChange={(dirty) => setSectionDirty("waves", dirty)}
               />
             </TabsContent>
           ) : null}
 
           {canManageEventContent ? (
-            <TabsContent value="course" className="mt-0 space-y-4">
+            <TabsContent value="course" className="mt-0 space-y-4" forceMount>
               <SectionShell
                 title={t("staffPortal.eventEdit.courseTitle")}
                 hint={t("staffPortal.eventEdit.courseSubtitleVisual")}
@@ -1622,7 +1755,7 @@ export default function StaffEventEdit() {
           ) : null}
 
           {canManageCategories ? (
-            <TabsContent value="discounts" className="mt-0 space-y-4">
+            <TabsContent value="discounts" className="mt-0 space-y-4" forceMount>
               <EventEditDiscountsSection
                 discountCodes={discountCodes}
                 discountCodesError={discountCodesError}
@@ -1651,12 +1784,13 @@ export default function StaffEventEdit() {
                   );
                 }}
                 t={t}
+                onDirtyChange={(dirty) => setSectionDirty("discounts", dirty)}
               />
             </TabsContent>
           ) : null}
 
           {canManageCategories ? (
-            <TabsContent value="folios" className="mt-0 space-y-4">
+            <TabsContent value="folios" className="mt-0 space-y-4" forceMount>
               <StaffEventBibModePicker
                 groupName="event-bib-mode-folios"
                 value={formik.values.bib_mode}
@@ -1688,6 +1822,7 @@ export default function StaffEventEdit() {
                 </Button>
               </div>
               <StaffEventFolioSegmentsSection
+                eventId={eventId}
                 segments={folioSegments}
                 categories={eventDetail?.categories ?? []}
                 discountCodes={discountCodes}
@@ -1695,12 +1830,13 @@ export default function StaffEventEdit() {
                 error={folioSegmentsError}
                 onSave={handleSaveFolioSegments}
                 t={t}
+                onDirtyChange={(dirty) => setSectionDirty("folios", dirty)}
               />
             </TabsContent>
           ) : null}
 
           {canManageCategories ? (
-            <TabsContent value="waitlist" className="mt-0 space-y-4">
+            <TabsContent value="waitlist" className="mt-0 space-y-4" forceMount>
               <EventEditWaitlistSection
                 waitlistEntries={waitlistEntries}
                 waitlistError={waitlistError}
@@ -1732,7 +1868,7 @@ export default function StaffEventEdit() {
           ) : null}
 
           {canManageCategories ? (
-            <TabsContent value="media" className="mt-0 space-y-4">
+            <TabsContent value="media" className="mt-0 space-y-4" forceMount>
               <EventEditMediaSection
                 initialMedia={mediaDrafts}
                 mediaPendingRef={mediaPendingRef}
@@ -1742,14 +1878,21 @@ export default function StaffEventEdit() {
                 uploadingAssets={uploadingAssets}
                 isAdmin={isAdmin}
                 eventId={eventId}
-                onSave={(media) => void handleSaveMedia(media)}
+                onSave={handleSaveMedia}
                 createBlobPreviewUrl={createBlobPreviewUrl}
                 revokeBlobUrl={revokeBlobUrl}
                 t={t}
+                onDirtyChange={(dirty) => setSectionDirty("media", dirty)}
               />
             </TabsContent>
           ) : null}
       </Tabs>
+      <EventEditDiscardDialog
+        open={dialogOpen}
+        intent={discardIntent}
+        onConfirm={confirmDiscard}
+        onCancel={cancelDiscard}
+      />
     </EventEditorLayout>
   );
 }

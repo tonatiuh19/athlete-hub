@@ -1,6 +1,8 @@
 import { useFormik, getIn } from "formik";
+import { useEffect, useMemo } from "react";
 import StaffCategoryScopePicker from "@/components/staff/StaffCategoryScopePicker";
 import StaffRegistrationFieldsGuide from "@/components/staff/StaffRegistrationFieldsGuide";
+import StaffSetupDependencyEmpty from "@/components/staff/StaffSetupDependencyEmpty";
 import { SectionShell } from "@/components/staff/event-edit/primitives";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -21,6 +23,7 @@ import {
   registrationFieldsFormSchema,
   type RegistrationFieldsFormValues,
 } from "@/utils/eventEditDraftSchemas";
+import { stableJson } from "@/utils/eventEditUnsavedState";
 import type { EventRegistrationFieldInput, StaffEventCategory } from "@shared/api";
 import { AlertTriangle, Loader2, Plus, Save, Trash2 } from "lucide-react";
 
@@ -36,6 +39,9 @@ export interface EventEditFieldsSectionProps {
   savingFields: boolean;
   onSave: (fields: EventRegistrationFieldInput[]) => void;
   t: EventEditFieldsTranslate;
+  /** For empty ticket-type scope deep-link. */
+  eventId?: number | null;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 function fieldError(
@@ -56,6 +62,8 @@ export default function EventEditFieldsSection({
   savingFields,
   onSave,
   t,
+  eventId,
+  onDirtyChange,
 }: EventEditFieldsSectionProps) {
   const formik = useFormik<RegistrationFieldsFormValues>({
     initialValues: {
@@ -65,12 +73,26 @@ export default function EventEditFieldsSection({
     validationSchema: registrationFieldsFormSchema,
     validateOnChange: false,
     validateOnBlur: false,
-    onSubmit: (values) => {
+    onSubmit: (values, helpers) => {
       onSave(values.fields as EventRegistrationFieldInput[]);
+      helpers.resetForm({ values: { fields: values.fields } });
     },
   });
 
   const fields = formik.values.fields as EventRegistrationFieldInput[];
+
+  const fieldsDirty = useMemo(
+    () => formik.dirty || stableJson(fields) !== stableJson(initialFields),
+    [formik.dirty, fields, initialFields],
+  );
+
+  useEffect(() => {
+    onDirtyChange?.(fieldsDirty);
+  }, [onDirtyChange, fieldsDirty]);
+
+  useEffect(() => {
+    return () => onDirtyChange?.(false);
+  }, [onDirtyChange]);
 
   const setFields = (next: EventRegistrationFieldInput[]) => {
     void formik.setFieldValue("fields", next);
@@ -271,6 +293,17 @@ export default function EventEditFieldsSection({
                 categoryIds={f.category_ids ?? []}
                 categories={categories}
                 t={t}
+                emptyAction={
+                  eventId ? (
+                    <StaffSetupDependencyEmpty
+                      message={t("staffPortal.eventEdit.extraScopeNoCategories")}
+                      actionLabel={t(
+                        "staffPortal.eventEdit.extraScopeGoToTicketTypes",
+                      )}
+                      to={`/staff/events/${eventId}/edit?tab=categories`}
+                    />
+                  ) : undefined
+                }
                 onChange={(patch) => {
                   const next = [...fields];
                   next[i] = { ...next[i], ...patch };

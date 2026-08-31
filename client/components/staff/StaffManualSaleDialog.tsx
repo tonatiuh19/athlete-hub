@@ -37,10 +37,23 @@ const schema = Yup.object({
 
 interface StaffManualSaleDialogProps {
   role: StaffRole;
+  /** When set, locks the sale to this event (e.g. Cobros console). */
+  eventId?: number;
   onCreated?: () => void;
+  /** Custom trigger label; defaults to finance.manualSaleCta */
+  triggerLabel?: string;
+  triggerVariant?: "default" | "outline" | "secondary" | "ghost";
+  triggerSize?: "default" | "sm" | "lg" | "icon";
 }
 
-export default function StaffManualSaleDialog({ role, onCreated }: StaffManualSaleDialogProps) {
+export default function StaffManualSaleDialog({
+  role,
+  eventId: lockedEventId,
+  onCreated,
+  triggerLabel,
+  triggerVariant = "default",
+  triggerSize = "default",
+}: StaffManualSaleDialogProps) {
   const { t, i18n } = useTranslation();
   const dispatch = useAppDispatch();
   const {
@@ -52,24 +65,35 @@ export default function StaffManualSaleDialog({ role, onCreated }: StaffManualSa
     loadingEvents,
   } = useAppSelector((s) => s.staffPortal);
   const [open, setOpen] = useState(false);
-  const [pickedEventId, setPickedEventId] = useState("");
+  const [pickedEventId, setPickedEventId] = useState(
+    lockedEventId != null ? String(lockedEventId) : "",
+  );
 
-  const resolvedEventId = pickedEventId ? Number(pickedEventId) : undefined;
+  const resolvedEventId =
+    lockedEventId != null
+      ? lockedEventId
+      : pickedEventId
+        ? Number(pickedEventId)
+        : undefined;
   const categories = eventDetail?.categories ?? [];
 
   useEffect(() => {
     if (!open || role !== "organizer") return;
-    dispatch(fetchOrganizerEvents({ limit: 100, sortBy: "title", sortDir: "ASC" }));
-  }, [open, dispatch, role]);
+    if (lockedEventId == null) {
+      dispatch(fetchOrganizerEvents({ limit: 100, sortBy: "title", sortDir: "ASC" }));
+    }
+  }, [open, dispatch, role, lockedEventId]);
 
   useEffect(() => {
-    if (!open || !pickedEventId) return;
-    dispatch(fetchStaffEventDetail({ eventId: Number(pickedEventId), role }));
-  }, [open, pickedEventId, dispatch, role]);
+    if (!open || resolvedEventId == null) return;
+    dispatch(fetchStaffEventDetail({ eventId: resolvedEventId, role }));
+  }, [open, resolvedEventId, dispatch, role]);
 
   useEffect(() => {
-    if (!open) setPickedEventId("");
-  }, [open]);
+    if (!open) {
+      setPickedEventId(lockedEventId != null ? String(lockedEventId) : "");
+    }
+  }, [open, lockedEventId]);
 
   const formik = useFormik({
     initialValues: {
@@ -110,9 +134,9 @@ export default function StaffManualSaleDialog({ role, onCreated }: StaffManualSa
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button type="button">
+        <Button type="button" variant={triggerVariant} size={triggerSize}>
           <ShoppingBag className="w-4 h-4 mr-2" />
-          {t("staffPortal.finance.manualSaleCta")}
+          {triggerLabel ?? t("staffPortal.finance.manualSaleCta")}
         </Button>
       </DialogTrigger>
       <DialogContent className="max-w-lg">
@@ -121,24 +145,32 @@ export default function StaffManualSaleDialog({ role, onCreated }: StaffManualSa
           <DialogDescription>{t("staffPortal.finance.manualSaleSubtitle")}</DialogDescription>
         </DialogHeader>
         <form onSubmit={formik.handleSubmit} className="space-y-4">
-          <div className="space-y-2">
-            <Label>{t("staffPortal.finance.manualSaleEvent")}</Label>
-            <Select value={pickedEventId} onValueChange={setPickedEventId}>
-              <SelectTrigger>
-                <SelectValue placeholder={t("staffPortal.finance.manualSaleEventPlaceholder")} />
-              </SelectTrigger>
-              <SelectContent>
-                {events.map((event) => (
-                  <SelectItem key={event.id} value={String(event.id)}>
-                    {event.title}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {loadingEvents ? (
-              <p className="text-xs text-muted-foreground">{t("common.loading")}</p>
-            ) : null}
-          </div>
+          {lockedEventId == null ? (
+            <div className="space-y-2">
+              <Label>{t("staffPortal.finance.manualSaleEvent")}</Label>
+              <Select value={pickedEventId} onValueChange={setPickedEventId}>
+                <SelectTrigger>
+                  <SelectValue placeholder={t("staffPortal.finance.manualSaleEventPlaceholder")} />
+                </SelectTrigger>
+                <SelectContent>
+                  {events.map((event) => (
+                    <SelectItem key={event.id} value={String(event.id)}>
+                      {event.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {loadingEvents ? (
+                <p className="text-xs text-muted-foreground">{t("common.loading")}</p>
+              ) : null}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {t("staffPortal.eventConsole.cobros.manualSaleEventLocked", {
+                title: eventDetail?.event?.title ?? `#${lockedEventId}`,
+              })}
+            </p>
+          )}
 
           <div className="space-y-2">
             <Label htmlFor="manual-sale-email">{t("staffPortal.registrations.athleteEmail")}</Label>

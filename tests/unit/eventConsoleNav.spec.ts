@@ -5,6 +5,8 @@ import {
   eventConsoleOpsPath,
   eventConsolePaymentsPath,
   getVisibleEventConsoleNav,
+  getVisibleEventConsoleTree,
+  isEventConsoleBranchActive,
   isEventConsoleNavActive,
   isStaffEventConsolePath,
 } from "@/utils/eventConsoleNav";
@@ -96,6 +98,46 @@ describe("eventConsoleNav", () => {
     expect(timing).toContain("results");
     expect(timing).not.toContain("edit");
     expect(timing).not.toContain("cobros");
+
+    const marketing = getVisibleEventConsoleNav({
+      isAdmin: false,
+      organizerRole: "marketing",
+    }).map((i) => i.id);
+    expect(marketing).toContain("comunicacion");
+  });
+
+  it("exposes edit / tickets / ops as parents with nested children", () => {
+    const tree = getVisibleEventConsoleTree({ isAdmin: true });
+    const edit = tree.find((n) => n.id === "edit")!;
+    const tickets = tree.find((n) => n.id === "tickets")!;
+    const ops = tree.find((n) => n.id === "ops")!;
+    expect(edit.children?.map((c) => c.id)).toEqual([
+      "details",
+      "location",
+      "checkin",
+      "registration",
+      "description",
+      "images",
+      "media",
+      "course",
+      "waiver",
+      "sponsors",
+      "policies",
+    ]);
+    expect(tickets.children?.map((c) => c.id)).toEqual([
+      "categories",
+      "discounts",
+      "folios",
+      "fields",
+      "waves",
+      "extras",
+      "waitlist-setup",
+    ]);
+    expect(ops.children?.map((c) => c.id)).toEqual([
+      "ops-registrations",
+      "ops-waitlist",
+      "ops-checkin",
+    ]);
   });
 
   it("gates route sections the same way as nav", () => {
@@ -117,6 +159,18 @@ describe("eventConsoleNav", () => {
         organizerRole: "marketing",
       }),
     ).toBe(true);
+    expect(
+      canAccessEventConsoleSection("comunicacion", {
+        isAdmin: false,
+        organizerRole: "operations",
+      }),
+    ).toBe(true);
+    expect(
+      canAccessEventConsoleSection("comunicacion", {
+        isAdmin: false,
+        organizerRole: "seller",
+      }),
+    ).toBe(false);
   });
 
   it("builds ops and payments deep links", () => {
@@ -131,15 +185,13 @@ describe("eventConsoleNav", () => {
   });
 
   it("marks edit parent vs tab-specific nav active correctly", () => {
-    const editItem = getVisibleEventConsoleNav({
-      isAdmin: true,
-    }).find((i) => i.id === "edit")!;
-    const categories = getVisibleEventConsoleNav({
-      isAdmin: true,
-    }).find((i) => i.id === "categories")!;
-    const opsWaitlist = getVisibleEventConsoleNav({
-      isAdmin: true,
-    }).find((i) => i.id === "ops-waitlist")!;
+    const tree = getVisibleEventConsoleTree({ isAdmin: true });
+    const editItem = tree.find((i) => i.id === "edit")!;
+    const tickets = tree.find((i) => i.id === "tickets")!;
+    const categories = tickets.children!.find((i) => i.id === "categories")!;
+    const ops = tree.find((i) => i.id === "ops")!;
+    const opsWaitlist = ops.children!.find((i) => i.id === "ops-waitlist")!;
+    const opsRegs = ops.children!.find((i) => i.id === "ops-registrations")!;
 
     expect(
       isEventConsoleNavActive(editItem, "/staff/events/9/edit", ""),
@@ -151,6 +203,20 @@ describe("eventConsoleNav", () => {
         "?tab=categories",
       ),
     ).toBe(false);
+    expect(
+      isEventConsoleBranchActive(
+        editItem,
+        "/staff/events/9/edit",
+        "?tab=categories",
+      ),
+    ).toBe(false);
+    expect(
+      isEventConsoleBranchActive(
+        tickets,
+        "/staff/events/9/edit",
+        "?tab=categories",
+      ),
+    ).toBe(true);
     expect(
       isEventConsoleNavActive(
         categories,
@@ -165,6 +231,12 @@ describe("eventConsoleNav", () => {
         "?tab=waitlist",
       ),
     ).toBe(true);
+    expect(
+      isEventConsoleBranchActive(ops, "/staff/events/9/ops", "?tab=waitlist"),
+    ).toBe(true);
+    expect(
+      isEventConsoleNavActive(opsRegs, "/staff/events/9/ops", ""),
+    ).toBe(true);
   });
 
   it("includes media, waiver, waitlist setup in editor nav", () => {
@@ -172,9 +244,13 @@ describe("eventConsoleNav", () => {
     expect(ids).toEqual(
       expect.arrayContaining([
         "details",
+        "location",
+        "images",
         "media",
         "waiver",
         "waitlist-setup",
+        "sponsors",
+        "policies",
         "ops-checkin",
       ]),
     );

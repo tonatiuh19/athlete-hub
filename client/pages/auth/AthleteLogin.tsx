@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { useAuth } from "@clerk/clerk-react";
 import { useFormik } from "formik";
 import * as Yup from "yup";
 import { useTranslation } from "react-i18next";
@@ -24,6 +23,8 @@ import PasswordStrengthField from "@/components/auth/PasswordStrengthField";
 import AthleteOnboardingFields from "@/components/auth/AthleteOnboardingFields";
 import { ATHLETE_LOGIN_VIDEO_URL } from "@/constants/tribooBrand";
 import ClerkOAuthButtons from "@/components/ClerkOAuthButtons";
+import ClerkLoadedGate from "@/components/auth/ClerkLoadedGate";
+import AthleteLoginClerkResume from "@/components/auth/AthleteLoginClerkResume";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { athletePasswordConfirmSchema } from "@/validation/athletePasswordSchema";
 import {
@@ -39,16 +40,12 @@ import {
   loginAthlete,
   registerAthlete,
 } from "@/store/slices/athleteAuthSlice";
-import { getAthleteToken, isClerkEnabled } from "@/lib/api";
+import { getAthleteToken } from "@/lib/api";
 import { CLERK_SSO_CALLBACK_PATH } from "@/config/clerkUrls";
-import {
-  clearAthleteIntentionalLogout,
-  shouldSkipClerkAthleteResume,
-} from "@/utils/athleteSessionLogout";
+import { isAthleteOauthCompleting } from "@/utils/athleteSsoUx";
 import LegalConsentNotice from "@/components/legal/LegalConsentNotice";
 import { legalTermsAcceptanceSchema } from "@/validation/legalConsentSchema";
-import { resumeClerkAthleteSession } from "@/utils/clerkAthleteSync";
-import { isAthleteOauthCompleting } from "@/utils/athleteSsoUx";
+import { athletePostLoginPath } from "@/utils/athletePostLoginPath";
 
 type AuthStep = "identify" | "login" | "register" | "forgot" | "socialLogin";
 
@@ -57,6 +54,10 @@ export default function AthleteLogin() {
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const location = useLocation();
+  const postLoginPath = athletePostLoginPath({
+    search: location.search,
+    from: (location.state as { from?: string } | null)?.from,
+  });
   const {
     checkingEmail,
     signingIn,
@@ -68,39 +69,13 @@ export default function AthleteLogin() {
   } = useAppSelector((s) => s.athleteAuth);
   const [step, setStep] = useState<AuthStep>("identify");
   const [email, setEmail] = useState("");
-  const { isLoaded: clerkLoaded, isSignedIn, getToken } = useAuth();
-  const clerkResumeAttemptedRef = useRef(false);
   const athleteToken = useAppSelector((s) => s.athleteAuth.token);
 
   useEffect(() => {
     if (athleteToken || getAthleteToken()) {
-      navigate("/portal", { replace: true });
+      navigate(postLoginPath, { replace: true });
     }
-  }, [athleteToken, navigate]);
-
-  useEffect(() => {
-    const intentionalLogout = shouldSkipClerkAthleteResume();
-    if (
-      !isClerkEnabled ||
-      !clerkLoaded ||
-      !isSignedIn ||
-      getAthleteToken() ||
-      clerkResumeAttemptedRef.current ||
-      intentionalLogout
-    ) {
-      if (intentionalLogout) {
-        clearAthleteIntentionalLogout();
-        clerkResumeAttemptedRef.current = true;
-      }
-      return;
-    }
-    clerkResumeAttemptedRef.current = true;
-    void resumeClerkAthleteSession({ dispatch, getToken }).then((resumed) => {
-      if (resumed.ok) {
-        navigate(resumed.path, { replace: true });
-      }
-    });
-  }, [clerkLoaded, dispatch, getToken, isSignedIn, navigate]);
+  }, [athleteToken, navigate, postLoginPath]);
 
   const stats = useMemo(
     () => [
@@ -174,7 +149,7 @@ export default function AthleteLogin() {
     onSubmit: async (values) => {
       const result = await dispatch(loginAthlete({ email, password: values.password }));
       if (loginAthlete.fulfilled.match(result)) {
-        navigate("/portal", { replace: true });
+        navigate(postLoginPath, { replace: true });
       }
     },
   });
@@ -211,7 +186,7 @@ export default function AthleteLogin() {
         }),
       );
       if (registerAthlete.fulfilled.match(result)) {
-        navigate("/portal", { replace: true });
+        navigate(postLoginPath, { replace: true });
       }
     },
   });
@@ -286,6 +261,9 @@ export default function AthleteLogin() {
 
   return (
     <div className="h-[100dvh] overflow-hidden flex w-full max-w-full min-w-0 bg-background">
+      <ClerkLoadedGate>
+        <AthleteLoginClerkResume postLoginPath={postLoginPath} />
+      </ClerkLoadedGate>
       <MetaHelmet
         title={t("auth.athlete.metaTitle")}
         description={t("auth.athlete.metaDescription")}

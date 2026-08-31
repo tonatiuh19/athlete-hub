@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams, Navigate } from "react-router-dom";
+import { ClerkFailed, ClerkLoaded } from "@clerk/clerk-react";
 import { useAuth, useClerk, useSession, useSignIn, useSignUp } from "@clerk/clerk-react";
 import { useTranslation } from "react-i18next";
 import TribooLogo from "@/components/brand/TribooLogo";
@@ -250,5 +251,14 @@ export default function SsoCallback() {
   if (!isClerkEnabled) {
     return <Navigate to="/login" replace />;
   }
-  return <SsoCallbackInner />;
+  return (
+    <>
+      <ClerkFailed>
+        <Navigate to="/login" replace />
+      </ClerkFailed>
+      <ClerkLoaded>
+        <SsoCallbackInner />
+      </ClerkLoaded>
+    </>
+  );
 }

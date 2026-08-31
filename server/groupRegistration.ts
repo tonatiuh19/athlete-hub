@@ -23,6 +23,7 @@ import {
 } from "../shared/groupCheckout.js";
 import type { RegistrationCheckoutResponse } from "../shared/api.js";
 import { normalizeApiDateOnly } from "../shared/api.js";
+import { getRegistrationWindowError } from "../shared/eventLifecycle.js";
 import { CATEGORY_SOLD_COUNT_UNALIASED_SQL } from "./registrationCounts.js";
 import type { GroupCheckoutPaymentMetadata } from "./checkoutMetadata.js";
 import { fetchRegistrationFieldsForCategory } from "./registrationFields.js";
@@ -36,7 +37,7 @@ import {
   insertRegistrationWaiverSignatures,
   validateWaiverSignaturesForEvent,
 } from "./eventWaivers.js";
-import { allocateRegistrationNumber, type RegistrationFolioContext } from "./folioSegments.js";
+import { allocateRegistrationNumber, isFolioBlockFullError, type RegistrationFolioContext } from "./folioSegments.js";
 import {
   fetchEventBibMode,
   resolveRegistrationBibNumber,
@@ -67,6 +68,8 @@ type CategoryRow = RowDataPacket & {
   max_age: number | null;
   gender_restriction: string | null;
   sold_count: number;
+  registration_opens_at: string | Date | null;
+  registration_closes_at: string | Date | null;
 };
 
 async function loadCategory(
@@ -77,6 +80,7 @@ async function loadCategory(
   const [rows] = await db.query<CategoryRow[]>(
     `SELECT id, name, price_cents, capacity, currency, waitlist_enabled,
             min_age, max_age, gender_restriction,
+            registration_opens_at, registration_closes_at,
             ${CATEGORY_SOLD_COUNT_UNALIASED_SQL} AS sold_count
      FROM event_categories
      WHERE id = ? AND event_id = ? AND is_active = 1 LIMIT 1`,
@@ -241,6 +245,9 @@ export async function validateAndPriceGroupCheckout(
   opts: {
     eventId: number;
     eventStartDate: string;
+    eventEndDate?: string | null;
+    eventRegistrationOpensAt?: string | null;
+    eventRegistrationClosesAt?: string | null;
     purchaserAthleteId: number;
     maxPerOrder: number;
     feePercent: number;
@@ -316,6 +323,31 @@ export async function validateAndPriceGroupCheckout(
 
       const category = await loadCategory(conn, opts.eventId, line.categoryId);
       if (!category) return { ok: false, error: { status: 404, body: { error: "Category not found" } } };
+
+      const windowErr = getRegistrationWindowError(
+        {
+          registration_opens_at: opts.eventRegistrationOpensAt ?? null,
+          registration_closes_at: opts.eventRegistrationClosesAt ?? null,
+          start_date: opts.eventStartDate,
+          end_date: opts.eventEndDate ?? null,
+        },
+        {
+          registration_opens_at: (category.registration_opens_at as string | null) ?? null,
+          registration_closes_at: (category.registration_closes_at as string | null) ?? null,
+        },
+      );
+      if (windowErr) {
+        return {
+          ok: false,
+          error: {
+            status: 409,
+            body: {
+              error: `${category.name}: ${windowErr.error}`,
+              code: windowErr.code,
+            },
+          },
+        };
+      }
 
       const fieldRows = await fetchRegistrationFieldsForCategory(
         conn,
@@ -595,7 +627,18 @@ export async function finalizeGroupRegistrationOrder(
       eventYear,
       eventCode,
     };
-    const { registrationNumber, folioSegmentId } = await allocateRegistrationNumber(conn, folioCtx);
+    let registrationNumber: string;
+    let folioSegmentId: number | null;
+    try {
+      const allocated = await allocateRegistrationNumber(conn, folioCtx);
+      registrationNumber = allocated.registrationNumber;
+      folioSegmentId = allocated.folioSegmentId;
+    } catch (err) {
+      if (isFolioBlockFullError(err)) {
+        return { success: false, error: err.message };
+      }
+      throw err;
+    }
     const regUuid = newPublicUuid();
     const qrToken = newQrToken();
     const guestDob = line.guest?.dateOfBirth ?? "";

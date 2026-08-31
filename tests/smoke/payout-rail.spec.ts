@@ -44,6 +44,38 @@ describe("payout rail", () => {
     expect(r.ok).toBe(false);
   });
 
+  it("prefers manual when preferred and manualReady", () => {
+    expect(
+      resolveCheckoutRail({
+        preferred: "manual",
+        stripeReady: false,
+        mpReady: false,
+        manualReady: true,
+      }),
+    ).toEqual({ ok: true, rail: "manual", fallback: false });
+  });
+
+  it("falls back to manual when stripe/mp not ready", () => {
+    expect(
+      resolveCheckoutRail({
+        preferred: "stripe",
+        stripeReady: false,
+        mpReady: false,
+        manualReady: true,
+      }),
+    ).toEqual({ ok: true, rail: "manual", fallback: true });
+  });
+
+  it("blocks when all three rails not ready", () => {
+    const r = resolveCheckoutRail({
+      preferred: "manual",
+      stripeReady: false,
+      mpReady: false,
+      manualReady: false,
+    });
+    expect(r.ok).toBe(false);
+  });
+
   it("uses 13% for MP when no event override", () => {
     expect(
       resolveServiceFeePercentForRail({

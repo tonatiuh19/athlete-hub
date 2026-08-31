@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 
 export type FieldGroupProps = {
   title: ReactNode;
+  /** Always-visible group intro — not a hover tip. */
   hint?: ReactNode;
   children: ReactNode;
   className?: string;
@@ -12,6 +13,7 @@ export type FieldGroupProps = {
 
 /**
  * Labeled group with top border — no nested card padding tax.
+ * Group helpers render as visible muted copy under the title.
  */
 export default function FieldGroup({
   title,
@@ -28,12 +30,12 @@ export default function FieldGroup({
       )}
     >
       <div className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
+        <div className="min-w-0 space-y-1">
           <p className="text-xs font-semibold uppercase tracking-wide text-foreground/80">
             {title}
           </p>
           {hint ? (
-            <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+            <p className="text-xs font-normal normal-case tracking-normal leading-snug text-muted-foreground">
               {hint}
             </p>
           ) : null}

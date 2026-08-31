@@ -12,7 +12,6 @@ import {
   LayoutGrid,
   List,
   MapPin,
-  Pencil,
   Plus,
   Search,
 } from "lucide-react";
@@ -212,7 +211,7 @@ export default function StaffEvents() {
       kind={emptyKind}
       canCreate={canCreate}
       canCreateSim={canCreateSim}
-      createHref={isAdmin ? "/staff/events/create" : "/staff/events/new"}
+      createHref="/staff/events/new"
       onCreateSimulation={
         canCreateSim ? () => setSimDialogOpen(true) : undefined
       }
@@ -254,7 +253,12 @@ export default function StaffEvents() {
               {isAdmin && ev.organizer_name ? ` · ${ev.organizer_name}` : ""}
             </p>
             {eventNeedsPayoutAlert(ev) ? (
-              <StaffPaidEventPayoutAlert isAdmin={isAdmin} compact className="mt-2" />
+              <StaffPaidEventPayoutAlert
+                isAdmin={isAdmin}
+                organizerId={ev.organizer_id}
+                compact
+                className="mt-2"
+              />
             ) : null}
           </div>
         ),
@@ -326,15 +330,7 @@ export default function StaffEvents() {
               onClick={(e) => e.stopPropagation()}
             >
               <LayoutDashboard className="w-3 h-3" />
-              {t("staffPortal.events.manage")}
-            </Link>
-            <Link
-              to={`/staff/events/${ev.id}/edit`}
-              className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-primary"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <Pencil className="w-3 h-3" />
-              {t("staffPortal.events.edit")}
+              {t("staffPortal.events.enter")}
             </Link>
           </div>
         ),
@@ -406,7 +402,7 @@ export default function StaffEvents() {
 
           {isAdmin ? (
             <Button asChild type="button" className="w-full sm:w-auto shrink-0">
-              <Link to="/staff/events/create">
+              <Link to="/staff/events/new">
                 <Plus className="w-4 h-4 mr-2" />
                 {t("staffPortal.events.createAdmin")}
               </Link>
@@ -522,7 +518,10 @@ export default function StaffEvents() {
       <PortalErrorAlert error={eventsError} onRetry={reload} />
 
       {blockedPaymentEvents.length > 0 ? (
-        <StaffPaidEventPayoutAlert isAdmin={isAdmin} />
+        <StaffPaidEventPayoutAlert
+          isAdmin={isAdmin}
+          organizerId={blockedPaymentEvents[0]?.organizer_id}
+        />
       ) : null}
 
       {viewMode === "calendar" ? (
@@ -661,7 +660,11 @@ export default function StaffEvents() {
                 ) : null}
               </p>
               {eventNeedsPayoutAlert(ev) ? (
-                <StaffPaidEventPayoutAlert isAdmin={isAdmin} compact />
+                <StaffPaidEventPayoutAlert
+                  isAdmin={isAdmin}
+                  organizerId={ev.organizer_id}
+                  compact
+                />
               ) : null}
               <div className="flex flex-wrap gap-3 pt-1">
                 {ev.status === "published" ? (
@@ -682,14 +685,7 @@ export default function StaffEvents() {
                   )}
                 >
                   <LayoutDashboard className="w-3.5 h-3.5" />
-                  {t("staffPortal.events.manage")}
-                </Link>
-                <Link
-                  to={`/staff/events/${ev.id}/edit`}
-                  className="inline-flex items-center gap-1 text-xs text-muted-foreground"
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                  {t("staffPortal.events.edit")}
+                  {t("staffPortal.events.enter")}
                 </Link>
               </div>
             </div>

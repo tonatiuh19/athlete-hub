@@ -9,6 +9,27 @@ const api = axios.create({
 
 const ATHLETE_TOKEN_KEY = "athlete_hub_athlete_token";
 const STAFF_TOKEN_KEY = "athlete_hub_staff_token";
+const STAFF_ROLE_KEY = "athlete_hub_staff_role";
+
+/** Clear persisted staff auth (token + role). */
+export function clearStaffSession() {
+  setStaffToken(null);
+  localStorage.removeItem(STAFF_ROLE_KEY);
+}
+
+/**
+ * Only wipe staff session on auth failures — not on wrong-realm 401s
+ * (e.g. admin JWT hitting /organizer/*), which previously logged admins out.
+ */
+export function shouldClearStaffSessionOn401(
+  url: string,
+  errorMessage: unknown,
+): boolean {
+  const msg = typeof errorMessage === "string" ? errorMessage : "";
+  const isHydrate =
+    url.includes("/auth/admin/me") || url.includes("/auth/organizer/me");
+  return isHydrate || msg === "Session expired";
+}
 
 export function getAthleteToken() {
   return localStorage.getItem(ATHLETE_TOKEN_KEY);
@@ -75,9 +96,12 @@ api.interceptors.response.use(
       const realm = err?.config?.headers?.["X-Auth-Realm"];
       const staffContext = realm === "staff" || (!realm && isStaffRoute(url));
       if (staffContext) {
-        setStaffToken(null);
-        if (!window.location.pathname.startsWith("/staff/login")) {
-          window.location.href = "/staff/login";
+        const errorMessage = err?.response?.data?.error;
+        if (shouldClearStaffSessionOn401(url, errorMessage)) {
+          clearStaffSession();
+          if (!window.location.pathname.startsWith("/staff/login")) {
+            window.location.href = "/staff/login";
+          }
         }
       } else {
         setAthleteToken(null);

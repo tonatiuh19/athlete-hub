@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss";
+import plugin from "tailwindcss/plugin";
 
 export default {
   darkMode: "class",
@@ -147,5 +148,14 @@ export default {
       },
     },
   },
-  plugins: [require("tailwindcss-animate")],
+  plugins: [
+    require("tailwindcss-animate"),
+    plugin(({ addVariant }) => {
+      addVariant("dark", [
+        '[data-preview-theme="dark"] &',
+        '&:is(.dark *):not(:is([data-preview-theme="light"] *))',
+        "&.dark:not([data-preview-theme='light']):not(:is([data-preview-theme='light'] *))",
+      ]);
+    }),
+  ],
 } satisfies Config;

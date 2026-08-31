@@ -3,60 +3,32 @@ import {
   ArrowDown,
   ArrowUp,
   Loader2,
+  Pencil,
   Plus,
   Save,
   Trash2,
 } from "lucide-react";
-import StaffCategoryScopePicker from "@/components/staff/StaffCategoryScopePicker";
-import StaffFolioPatternBuilder from "@/components/staff/StaffFolioPatternBuilder";
-import { FieldRow, SectionShell } from "@/components/staff/event-edit/primitives";
+import StaffFolioRuleWizardSheet from "@/components/staff/StaffFolioRuleWizardSheet";
+import { SectionShell } from "@/components/staff/event-edit/primitives";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
+export { createEmptyFolioSegmentDraft } from "@/utils/folioSegmentDraft";
 import type {
-  FolioCounterScope,
-  FolioCouponScope,
   StaffDiscountCodeRow,
   StaffEventCategory,
   StaffFolioSegmentInput,
   StaffFolioSegmentRow,
 } from "@shared/api";
 import {
+  findOverlappingFolioBlocks,
   findShadowedFolioSegmentIds,
+  folioBlockSize,
+  folioPatternPreview,
+  normalizeFolioEndNumber,
   normalizeFolioPatternParts,
-  type FolioPatternPart,
+  normalizeFolioStartNumber,
 } from "@shared/folioSegments";
-
-export function createEmptyFolioSegmentDraft(sortOrder: number): StaffFolioSegmentInput {
-  return {
-    name: "",
-    sort_order: sortOrder,
-    is_active: true,
-    category_scope: "all_categories",
-    category_ids: [],
-    coupon_scope: "any",
-    discount_code_id: null,
-    counter_scope: "segment",
-    prefix_value: "",
-    category_code: "",
-    pattern_tokens: [
-      { kind: "token", token: "PREFIX" },
-      { kind: "literal", value: "-" },
-      { kind: "token", token: "SEQ" },
-    ],
-    seq_padding: 5,
-    start_number: 1,
-  };
-}
+import { stableJson } from "@/utils/eventEditUnsavedState";
 
 function segmentRowToDraft(row: StaffFolioSegmentRow): StaffFolioSegmentInput {
   return {
@@ -74,6 +46,7 @@ function segmentRowToDraft(row: StaffFolioSegmentRow): StaffFolioSegmentInput {
     pattern_tokens: normalizeFolioPatternParts(row.pattern_tokens),
     seq_padding: row.seq_padding,
     start_number: row.start_number,
+    end_number: row.end_number ?? null,
   };
 }
 
@@ -89,40 +62,97 @@ function moveSegment(
   return next.map((segment, sort_order) => ({ ...segment, sort_order }));
 }
 
+function couponLabel(
+  segment: StaffFolioSegmentInput,
+  discountCodes: StaffDiscountCodeRow[],
+  t: (key: string) => string,
+): string {
+  switch (segment.coupon_scope) {
+    case "none":
+      return t("staffPortal.folioSegments.couponNone");
+    case "any_coupon":
+      return t("staffPortal.folioSegments.couponAnyUsed");
+    case "specific_coupon": {
+      const code = discountCodes.find((c) => c.id === segment.discount_code_id);
+      return code?.code ?? t("staffPortal.folioSegments.couponSpecific");
+    }
+    case "any":
+    default:
+      return t("staffPortal.folioSegments.couponAny");
+  }
+}
+
+function ticketScopeLabel(
+  segment: StaffFolioSegmentInput,
+  categories: StaffEventCategory[],
+  t: (key: string, opts?: Record<string, unknown>) => string,
+): string {
+  if (segment.category_scope !== "selected_categories") {
+    return t("staffPortal.folioSegments.scopeAll");
+  }
+  const ids = new Set(segment.category_ids ?? []);
+  const names = categories
+    .filter((c) => ids.has(c.id))
+    .map((c) => c.name);
+  if (names.length === 0) {
+    return t("staffPortal.folioSegments.scopeSelected");
+  }
+  if (names.length <= 2) return names.join(", ");
+  return t("staffPortal.folioSegments.scopeSelectedCount", {
+    count: names.length,
+  });
+}
+
 export interface StaffEventFolioSegmentsSectionProps {
   segments: StaffFolioSegmentRow[];
+  eventId: number;
   categories: StaffEventCategory[];
   discountCodes: StaffDiscountCodeRow[];
   saving?: boolean;
   error?: string | null;
   onSave: (segments: StaffFolioSegmentInput[]) => void;
   t: (key: string, opts?: Record<string, unknown>) => string;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 export default function StaffEventFolioSegmentsSection({
   segments,
+  eventId,
   categories,
   discountCodes,
   saving = false,
   error,
   onSave,
   t,
+  onDirtyChange,
 }: StaffEventFolioSegmentsSectionProps) {
   const [drafts, setDrafts] = useState<StaffFolioSegmentInput[]>(() =>
-    segments.length > 0
-      ? segments.map(segmentRowToDraft)
-      : [],
+    segments.length > 0 ? segments.map(segmentRowToDraft) : [],
   );
-  const [expandedIndex, setExpandedIndex] = useState<number | null>(
-    segments.length > 0 ? 0 : null,
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+
+  useEffect(() => {
+    setDrafts(segments.length > 0 ? segments.map(segmentRowToDraft) : []);
+  }, [segments]);
+
+  const savedDrafts = useMemo(
+    () => (segments.length > 0 ? segments.map(segmentRowToDraft) : []),
+    [segments],
+  );
+
+  const foliosDirty = useMemo(
+    () => stableJson(drafts) !== stableJson(savedDrafts),
+    [drafts, savedDrafts],
   );
 
   useEffect(() => {
-    setDrafts(
-      segments.length > 0 ? segments.map(segmentRowToDraft) : [],
-    );
-    setExpandedIndex(segments.length > 0 ? 0 : null);
-  }, [segments]);
+    onDirtyChange?.(foliosDirty);
+  }, [onDirtyChange, foliosDirty]);
+
+  useEffect(() => {
+    return () => onDirtyChange?.(false);
+  }, [onDirtyChange]);
 
   const shadowedIds = useMemo(
     () =>
@@ -142,38 +172,61 @@ export default function StaffEventFolioSegmentsSection({
     [drafts],
   );
 
-  const updateDraft = (index: number, patch: Partial<StaffFolioSegmentInput>) => {
-    setDrafts((current) =>
-      current.map((segment, i) => (i === index ? { ...segment, ...patch } : segment)),
-    );
+  const rangeOverlaps = useMemo(
+    () => findOverlappingFolioBlocks(drafts),
+    [drafts],
+  );
+
+  const canSave =
+    drafts.length > 0 &&
+    rangeOverlaps.length === 0 &&
+    drafts.every((segment) => {
+      const start = normalizeFolioStartNumber(segment.start_number);
+      const end = normalizeFolioEndNumber(segment.end_number);
+      return (
+        segment.name.trim() &&
+        segment.counter_scope &&
+        (end == null || end >= start) &&
+        (segment.coupon_scope !== "specific_coupon" || segment.discount_code_id) &&
+        (segment.category_scope !== "selected_categories" ||
+          (segment.category_ids?.length ?? 0) > 0)
+      );
+    });
+
+  const openCreate = () => {
+    setEditingIndex(null);
+    setWizardOpen(true);
   };
 
-  const updatePattern = (index: number, pattern_tokens: FolioPatternPart[]) => {
-    updateDraft(index, { pattern_tokens });
-  };
-
-  const handleAdd = () => {
-    const next = [...drafts, createEmptyFolioSegmentDraft(drafts.length)];
-    setDrafts(next);
-    setExpandedIndex(next.length - 1);
+  const openEdit = (index: number) => {
+    setEditingIndex(index);
+    setWizardOpen(true);
   };
 
   const handleRemove = (index: number) => {
-    const next = drafts
-      .filter((_, i) => i !== index)
-      .map((segment, sort_order) => ({ ...segment, sort_order }));
-    setDrafts(next);
-    setExpandedIndex(next.length === 0 ? null : Math.min(index, next.length - 1));
+    setDrafts((current) =>
+      current
+        .filter((_, i) => i !== index)
+        .map((segment, sort_order) => ({ ...segment, sort_order })),
+    );
   };
 
-  const canSave = drafts.every(
-    (segment) =>
-      segment.name.trim() &&
-      segment.counter_scope &&
-      (segment.coupon_scope !== "specific_coupon" || segment.discount_code_id) &&
-      (segment.category_scope !== "selected_categories" ||
-        (segment.category_ids?.length ?? 0) > 0),
-  );
+  const handleWizardApply = (segment: StaffFolioSegmentInput) => {
+    setDrafts((current) => {
+      if (editingIndex == null) {
+        return [
+          ...current,
+          { ...segment, sort_order: current.length },
+        ];
+      }
+      return current.map((row, i) =>
+        i === editingIndex ? { ...segment, sort_order: i } : row,
+      );
+    });
+  };
+
+  const wizardInitial =
+    editingIndex != null ? (drafts[editingIndex] ?? null) : null;
 
   return (
     <SectionShell
@@ -181,41 +234,97 @@ export default function StaffEventFolioSegmentsSection({
       hint={t("staffPortal.folioSegments.subtitle")}
     >
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
+      {rangeOverlaps.length > 0 ? (
+        <p className="text-xs text-destructive leading-snug">
+          {t("staffPortal.folioSegments.overlapError", {
+            a: rangeOverlaps[0].aName,
+            b: rangeOverlaps[0].bName,
+          })}
+        </p>
+      ) : null}
 
       {drafts.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{t("staffPortal.folioSegments.empty")}</p>
+        <div className="rounded-md border border-dashed border-border/70 bg-muted/10 px-3 py-4 text-center space-y-2">
+          <p className="text-xs text-muted-foreground leading-snug">
+            {t("staffPortal.folioSegments.empty")}
+          </p>
+          <Button type="button" size="sm" onClick={openCreate}>
+            <Plus className="w-3.5 h-3.5 mr-1.5" />
+            {t("staffPortal.folioSegments.addRule")}
+          </Button>
+        </div>
       ) : (
         <div className="space-y-2">
           {drafts.map((segment, index) => {
-            const isExpanded = expandedIndex === index;
             const isShadowed = segment.id != null && shadowedIds.has(segment.id);
+            const start = normalizeFolioStartNumber(segment.start_number);
+            const end = normalizeFolioEndNumber(segment.end_number);
+            const size = folioBlockSize(start, end);
+            const remaining =
+              segment.id != null
+                ? (segments.find((s) => s.id === segment.id)?.folios_remaining ??
+                  null)
+                : size;
+            const sample = folioPatternPreview(
+              {
+                prefix_value: segment.prefix_value ?? "",
+                category_code: segment.category_code ?? "",
+                pattern_tokens: normalizeFolioPatternParts(
+                  segment.pattern_tokens,
+                ),
+                seq_padding: segment.seq_padding ?? 5,
+              },
+              { sequence: start },
+            );
             return (
               <div
                 key={segment.id ?? `draft-${index}`}
                 className={cn(
-                  "rounded-md border border-border/70 overflow-hidden",
+                  "rounded-md border border-border/70 bg-card/40 px-2.5 py-2",
                   isShadowed && "border-destructive/40",
                 )}
               >
-                <div
-                  className="w-full flex items-center gap-1.5 px-2.5 py-2 text-left hover:bg-muted/20 transition-colors cursor-pointer"
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => setExpandedIndex(isExpanded ? null : index)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      setExpandedIndex(isExpanded ? null : index);
-                    }
-                  }}
-                >
-                  <span className="text-[11px] text-muted-foreground w-5">#{index + 1}</span>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium truncate leading-tight">
-                      {segment.name.trim() || t("staffPortal.folioSegments.unnamed")}
+                <div className="flex items-start gap-2">
+                  <span className="text-[11px] text-muted-foreground w-5 pt-0.5">
+                    #{index + 1}
+                  </span>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="text-sm font-medium truncate leading-tight">
+                        {segment.name.trim() ||
+                          t("staffPortal.folioSegments.unnamed")}
+                      </p>
+                      {segment.is_active === false ? (
+                        <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                          {t("staffPortal.folioSegments.inactive")}
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="text-[11px] text-muted-foreground leading-snug truncate">
+                      {ticketScopeLabel(segment, categories, t)}
+                      {" · "}
+                      {couponLabel(segment, discountCodes, t)}
+                    </p>
+                    <p className="text-[11px] font-medium text-foreground/90">
+                      {end == null
+                        ? t("staffPortal.folioSegments.blockRangeOpen", {
+                            start,
+                          })
+                        : t("staffPortal.folioSegments.blockRange", {
+                            start,
+                            end,
+                          })}
+                      {remaining != null
+                        ? ` · ${t("staffPortal.folioSegments.remaining", {
+                            count: remaining,
+                          })}`
+                        : null}
+                    </p>
+                    <p className="font-mono text-xs font-semibold tracking-wide text-foreground">
+                      {sample || "—"}
                     </p>
                     {isShadowed ? (
-                      <p className="text-[11px] text-destructive">
+                      <p className="text-[11px] text-destructive leading-snug">
                         {t("staffPortal.folioSegments.shadowedWarning")}
                       </p>
                     ) : null}
@@ -227,10 +336,8 @@ export default function StaffEventFolioSegmentsSection({
                       variant="ghost"
                       className="h-7 w-7"
                       disabled={index === 0}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setDrafts(moveSegment(drafts, index, -1));
-                      }}
+                      onClick={() => setDrafts(moveSegment(drafts, index, -1))}
+                      aria-label={t("staffPortal.folioSegments.moveUp")}
                     >
                       <ArrowUp className="w-3.5 h-3.5" />
                     </Button>
@@ -240,10 +347,8 @@ export default function StaffEventFolioSegmentsSection({
                       variant="ghost"
                       className="h-7 w-7"
                       disabled={index === drafts.length - 1}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setDrafts(moveSegment(drafts, index, 1));
-                      }}
+                      onClick={() => setDrafts(moveSegment(drafts, index, 1))}
+                      aria-label={t("staffPortal.folioSegments.moveDown")}
                     >
                       <ArrowDown className="w-3.5 h-3.5" />
                     </Button>
@@ -251,161 +356,24 @@ export default function StaffEventFolioSegmentsSection({
                       type="button"
                       size="icon"
                       variant="ghost"
+                      className="h-7 w-7"
+                      onClick={() => openEdit(index)}
+                      aria-label={t("staffPortal.folioSegments.editRule")}
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
                       className="h-7 w-7 text-destructive"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleRemove(index);
-                      }}
+                      onClick={() => handleRemove(index)}
+                      aria-label={t("staffPortal.folioSegments.deleteRule")}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </Button>
                   </div>
                 </div>
-
-                {isExpanded ? (
-                  <div className="border-t border-border/60 p-2.5 space-y-3">
-                    <div className="grid gap-2.5 sm:grid-cols-2">
-                      <FieldRow label={t("staffPortal.folioSegments.ruleName")}>
-                        <Input
-                          value={segment.name}
-                          onChange={(e) => updateDraft(index, { name: e.target.value })}
-                          placeholder={t("staffPortal.folioSegments.ruleNamePlaceholder")}
-                        />
-                      </FieldRow>
-                      <FieldRow label={t("staffPortal.folioSegments.counterScope")}>
-                        <Select
-                          value={segment.counter_scope}
-                          onValueChange={(value) =>
-                            updateDraft(index, {
-                              counter_scope: value as FolioCounterScope,
-                            })
-                          }
-                        >
-                          <SelectTrigger>
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="segment">
-                              {t("staffPortal.folioSegments.counterSegment")}
-                            </SelectItem>
-                            <SelectItem value="event">
-                              {t("staffPortal.folioSegments.counterEvent")}
-                            </SelectItem>
-                            <SelectItem value="category">
-                              {t("staffPortal.folioSegments.counterCategory")}
-                            </SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </FieldRow>
-                    </div>
-
-                    <StaffCategoryScopePicker
-                      groupName={`folio-segment-scope-${index}`}
-                      scopeType={segment.category_scope ?? "all_categories"}
-                      categoryIds={segment.category_ids ?? []}
-                      categories={categories}
-                      onChange={(patch) => updateDraft(index, patch)}
-                      t={t}
-                    />
-
-                    <div className="grid gap-2.5 sm:grid-cols-2">
-                      <FieldRow label={t("staffPortal.folioSegments.couponScope")}>
-                        <Select
-                          value={segment.coupon_scope}
-                          onValueChange={(value) =>
-                            updateDraft(index, {
-                              coupon_scope: value as FolioCouponScope,
-                              discount_code_id:
-                                value === "specific_coupon"
-                                  ? segment.discount_code_id
-                                  : null,
-                            })
-                          }
-                        >
-                          <SelectTrigger>
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="any">{t("staffPortal.folioSegments.couponAny")}</SelectItem>
-                            <SelectItem value="none">{t("staffPortal.folioSegments.couponNone")}</SelectItem>
-                            <SelectItem value="any_coupon">
-                              {t("staffPortal.folioSegments.couponAnyUsed")}
-                            </SelectItem>
-                            <SelectItem value="specific_coupon">
-                              {t("staffPortal.folioSegments.couponSpecific")}
-                            </SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </FieldRow>
-                      {segment.coupon_scope === "specific_coupon" ? (
-                        <FieldRow label={t("staffPortal.folioSegments.couponCode")}>
-                          <Select
-                            value={
-                              segment.discount_code_id
-                                ? String(segment.discount_code_id)
-                                : ""
-                            }
-                            onValueChange={(value) =>
-                              updateDraft(index, {
-                                discount_code_id: Number(value),
-                              })
-                            }
-                          >
-                            <SelectTrigger>
-                              <SelectValue placeholder={t("staffPortal.folioSegments.selectCoupon")} />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {discountCodes.map((code) => (
-                                <SelectItem key={code.id} value={String(code.id)}>
-                                  {code.code}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </FieldRow>
-                      ) : null}
-                    </div>
-
-                    <div className="grid gap-2.5 sm:grid-cols-2">
-                      <FieldRow label={t("staffPortal.folioSegments.startNumber")}>
-                        <Input
-                          type="number"
-                          min={1}
-                          value={segment.start_number ?? 1}
-                          onChange={(e) =>
-                            updateDraft(index, {
-                              start_number: Math.max(1, Number(e.target.value) || 1),
-                            })
-                          }
-                        />
-                      </FieldRow>
-                      <div className="flex items-center gap-2 min-h-9">
-                        <Checkbox
-                          id={`folio-active-${index}`}
-                          checked={segment.is_active !== false}
-                          onCheckedChange={(checked) =>
-                            updateDraft(index, { is_active: checked === true })
-                          }
-                        />
-                        <Label htmlFor={`folio-active-${index}`} className="text-xs font-normal">
-                          {t("staffPortal.folioSegments.active")}
-                        </Label>
-                      </div>
-                    </div>
-
-                    <StaffFolioPatternBuilder
-                      prefixValue={segment.prefix_value ?? ""}
-                      categoryCode={segment.category_code ?? ""}
-                      patternTokens={normalizeFolioPatternParts(segment.pattern_tokens)}
-                      seqPadding={segment.seq_padding ?? 5}
-                      onPrefixChange={(value) => updateDraft(index, { prefix_value: value })}
-                      onCategoryCodeChange={(value) => updateDraft(index, { category_code: value })}
-                      onPatternChange={(parts) => updatePattern(index, parts)}
-                      onSeqPaddingChange={(value) => updateDraft(index, { seq_padding: value })}
-                      t={t}
-                    />
-                  </div>
-                ) : null}
               </div>
             );
           })}
@@ -413,17 +381,23 @@ export default function StaffEventFolioSegmentsSection({
       )}
 
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={handleAdd}>
-          <Plus className="w-3.5 h-3.5 mr-1.5" />
-          {t("staffPortal.folioSegments.addRule")}
-        </Button>
+        {drafts.length > 0 ? (
+          <Button type="button" variant="outline" size="sm" onClick={openCreate}>
+            <Plus className="w-3.5 h-3.5 mr-1.5" />
+            {t("staffPortal.folioSegments.addRule")}
+          </Button>
+        ) : null}
         <Button
           type="button"
           size="sm"
           onClick={() => onSave(drafts)}
-          disabled={saving || !canSave}
+          disabled={saving || !canSave || drafts.length === 0}
         >
-          {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> : <Save className="w-3.5 h-3.5 mr-1.5" />}
+          {saving ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+          ) : (
+            <Save className="w-3.5 h-3.5 mr-1.5" />
+          )}
           {t("staffPortal.folioSegments.save")}
         </Button>
       </div>
@@ -431,6 +405,18 @@ export default function StaffEventFolioSegmentsSection({
       <p className="text-[11px] text-muted-foreground leading-snug">
         {t("staffPortal.folioSegments.fallbackNote")}
       </p>
+
+      <StaffFolioRuleWizardSheet
+        open={wizardOpen}
+        onOpenChange={setWizardOpen}
+        initial={wizardInitial}
+        nextSortOrder={drafts.length}
+        eventId={eventId}
+        categories={categories}
+        discountCodes={discountCodes}
+        onApply={handleWizardApply}
+        t={t}
+      />
     </SectionShell>
   );
 }

@@ -20,13 +20,12 @@ import ThemeToggle from "@/components/ThemeToggle";
 import { StaffPortalProvider } from "@/components/staff/StaffPortalContext";
 import { StaffPageSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
-import { staffLogout, fetchStaffMe, updateStaffLanguage, updateStaffTheme } from "@/store/slices/staffAuthSlice";
+import { staffLogout, fetchStaffMe, updateStaffLanguage } from "@/store/slices/staffAuthSlice";
 import { getStaffNav } from "@/utils/staffNav";
 import { isStaffEventConsolePath } from "@/utils/eventConsoleNav";
 import { cn } from "@/lib/utils";
 import type { AppLocale } from "@shared/i18n";
-import { normalizeTheme, type AppTheme } from "@shared/theme";
-import { useTheme } from "next-themes";
+import { useThemePersistence } from "@/hooks/use-theme-persistence";
 
 function StaffPageFallback() {
   return <StaffPageSkeleton variant="default" className="py-4" />;
@@ -38,7 +37,7 @@ export default function StaffLayout() {
   const navigate = useNavigate();
   const { token, user, role } = useAppSelector((s) => s.staffAuth);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { setTheme } = useTheme();
+  const persistTheme = useThemePersistence();
   const location = useLocation();
   /** Inside an event: org sidebar collapses; event console sidebar is primary. */
   const eventConsoleMode = isStaffEventConsolePath(location.pathname);
@@ -51,11 +50,6 @@ export default function StaffLayout() {
     }
     if (token && role && !user) void dispatch(fetchStaffMe(role));
   }, [token, role, user, dispatch]);
-
-  useEffect(() => {
-    if (!user?.preferredTheme) return;
-    setTheme(normalizeTheme(user.preferredTheme));
-  }, [user?.preferredTheme, setTheme]);
 
   const organizerRole = user?.type === "organizer" ? user.role : undefined;
 
@@ -87,11 +81,6 @@ export default function StaffLayout() {
   const persistLanguage = (locale: AppLocale) => {
     if (!role) return;
     void dispatch(updateStaffLanguage({ locale, role }));
-  };
-
-  const persistTheme = (theme: AppTheme) => {
-    if (!role) return;
-    void dispatch(updateStaffTheme({ theme, role }));
   };
 
   const displayName =

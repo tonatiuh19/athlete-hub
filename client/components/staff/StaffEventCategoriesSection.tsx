@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import StaffEventCategoryFormFields from "@/components/staff/StaffEventCategoryFormFields";
@@ -14,6 +14,10 @@ import {
 import {
   EVENT_CATEGORY_TEMPLATES,
 } from "@/utils/eventCategoryTemplates";
+import {
+  isCategoryEditDirty,
+  isNewCategoryDirty,
+} from "@/utils/eventEditUnsavedState";
 import {
   validateCategoryDraft,
   validateNewCategory,
@@ -47,6 +51,7 @@ export interface StaffEventCategoriesSectionProps {
   staffRole: StaffRole;
   feePresentation?: FeePresentation;
   serviceFeePercent?: number;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 export default function StaffEventCategoriesSection({
@@ -56,6 +61,7 @@ export default function StaffEventCategoriesSection({
   staffRole,
   feePresentation = "pass_through",
   serviceFeePercent = 11,
+  onDirtyChange,
 }: StaffEventCategoriesSectionProps) {
   const { t, i18n } = useTranslation();
   const dispatch = useAppDispatch();
@@ -74,6 +80,25 @@ export default function StaffEventCategoriesSection({
   const [editCategoryYupErrors, setEditCategoryYupErrors] = useState<
     Record<string, string>
   >({});
+
+  const editingCategory =
+    editingCategoryId != null
+      ? categories.find((c) => c.id === editingCategoryId)
+      : undefined;
+
+  const categoriesDirty =
+    (editingCategoryId != null &&
+      editingCategory != null &&
+      isCategoryEditDirty(categoryDraft, editingCategory)) ||
+    isNewCategoryDirty(newCategory, newPriceMxn);
+
+  useEffect(() => {
+    onDirtyChange?.(categoriesDirty);
+  }, [onDirtyChange, categoriesDirty]);
+
+  useEffect(() => {
+    return () => onDirtyChange?.(false);
+  }, [onDirtyChange]);
 
   const startEditCategory = (c: StaffEventCategory) => {
     setEditingCategoryId(c.id);

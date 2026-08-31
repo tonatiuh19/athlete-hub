@@ -1,5 +1,10 @@
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
-import api, { getStaffToken, setStaffToken, staffAuthHeaders } from "@/lib/api";
+import api, {
+  clearStaffSession,
+  getStaffToken,
+  setStaffToken,
+  staffAuthHeaders,
+} from "@/lib/api";
 import { getStoredLocale, normalizeLocale } from "@shared/i18n";
 import { normalizeTheme } from "@shared/theme";
 import type { StaffProfileUpdateRequest, StaffRole, StaffUser } from "@shared/api";
@@ -43,6 +48,14 @@ function mapStaffUser(role: StaffRole, data: Record<string, unknown>): StaffUser
     ...base,
     organizerId: (source.organizerId ?? source.organizer_id) as number,
     organizerName: (source.organizerName ?? source.organizer_name) as string | undefined,
+    eventAccessScope: (source.eventAccessScope ??
+      source.event_access_scope ??
+      "organization") as "organization" | "events",
+    assignedEventIds: Array.isArray(source.assignedEventIds)
+      ? (source.assignedEventIds as number[])
+      : Array.isArray(source.assigned_event_ids)
+        ? (source.assigned_event_ids as number[])
+        : [],
   };
 }
 
@@ -252,6 +265,12 @@ const slice = createSlice({
     b.addCase(requestStaffOtp.fulfilled, (s, a) => {
       s.requestingOtp = false;
       s.otpSentTo = a.payload.email;
+      // New login flow — drop any prior JWT so role and token stay in sync.
+      if (s.token) {
+        clearStaffSession();
+        s.token = null;
+        s.user = null;
+      }
       s.role = a.payload.role;
       setStoredStaffRole(a.payload.role);
     });
@@ -293,11 +312,10 @@ const slice = createSlice({
       s.loading = false;
       // Keep an already-authenticated user (e.g. just verified OTP) on transient /me failures.
       if (s.user) return;
+      clearStaffSession();
       s.token = null;
       s.user = null;
       s.role = null;
-      setStaffToken(null);
-      setStoredStaffRole(null);
     });
 
     b.addCase(updateStaffProfile.pending, (s) => {

@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { Navigate } from "react-router-dom";
 import { BarChart3, DollarSign, TrendingUp, Users } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import MetaHelmet from "@/components/MetaHelmet";
@@ -16,11 +17,12 @@ import {
   StaffChartSkeleton,
   StaffStatsCardsSkeleton,
 } from "@/components/staff/skeletons/StaffSkeletons";
+import { canOrganizerViewAnalytics } from "@/utils/staffNav";
 
 export default function StaffAnalytics() {
   const { t, i18n } = useTranslation();
   const dispatch = useAppDispatch();
-  const { role } = useAppSelector((s) => s.staffAuth);
+  const { role, user } = useAppSelector((s) => s.staffAuth);
   const {
     analytics,
     analyticsTimeSeries,
@@ -30,15 +32,22 @@ export default function StaffAnalytics() {
   } = useAppSelector((s) => s.staffPortal);
   const numLocale = getNumberLocale(i18n.language);
   const isAdmin = role === "admin";
+  const organizerRole = user?.type === "organizer" ? user.role : undefined;
+  const canViewOrgAnalytics =
+    isAdmin || canOrganizerViewAnalytics(organizerRole ?? "");
 
   useEffect(() => {
     if (role === "admin") {
       dispatch(fetchStaffAnalytics());
       dispatch(fetchAdminAnalyticsTimeSeries());
-    } else if (role === "organizer") {
+    } else if (role === "organizer" && canOrganizerViewAnalytics(organizerRole ?? "")) {
       dispatch(fetchOrganizerAnalytics());
     }
-  }, [dispatch, role]);
+  }, [dispatch, role, organizerRole]);
+
+  if (role === "organizer" && !canViewOrgAnalytics) {
+    return <Navigate to="/staff" replace />;
+  }
 
   const adminStats = analytics?.stats;
   const orgStats = organizerAnalytics?.stats;

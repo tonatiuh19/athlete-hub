@@ -16,7 +16,7 @@ describe("event setup path migration (no breaking bookmarks)", () => {
 
   it("legacy section paths resolve to edit tabs (not /setup/:section)", () => {
     expect(eventSetupSectionPath(9, "media")).toBe(
-      "/staff/events/9/edit?tab=media",
+      "/staff/events/9/edit?tab=images",
     );
     expect(eventSetupEditPath(9, "waiver")).toBe(
       "/staff/events/9/edit?tab=waiver",

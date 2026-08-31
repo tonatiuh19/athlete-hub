@@ -1,6 +1,6 @@
-/** Payout/checkout rail resolution — Stripe vs Mercado Pago. */
+/** Payout/checkout rail resolution — Stripe vs Mercado Pago vs manual SPEI account. */
 
-export type PayoutRail = "stripe" | "mercadopago";
+export type PayoutRail = "stripe" | "mercadopago" | "manual";
 
 export type MercadoPagoOauthStatus =
   | "not_started"
@@ -12,12 +12,12 @@ export type MercadoPagoOauthStatus =
 export const DEFAULT_MP_SERVICE_FEE_PERCENT = 13;
 
 export function isPayoutRail(value: unknown): value is PayoutRail {
-  return value === "stripe" || value === "mercadopago";
+  return value === "stripe" || value === "mercadopago" || value === "manual";
 }
 
 /**
  * When event override is set, it wins.
- * Else MP rail uses fixed 13%; Stripe uses org percent (default 11%).
+ * Else MP rail uses fixed 13%; Stripe/manual use org percent (default 11%).
  */
 export function resolveServiceFeePercentForRail(opts: {
   eventFee?: number | string | null;
@@ -47,25 +47,35 @@ export type CheckoutRailResolution =
   | { ok: false; code: "organizer_payouts_not_ready"; message: string };
 
 /**
- * Preferred rail if ready; else the other rail if ready; else blocked.
+ * Preferred rail if ready; else first other ready rail; else blocked.
  * Simulations should force Stripe/mock and skip this helper.
  */
 export function resolveCheckoutRail(opts: {
   preferred: PayoutRail;
   stripeReady: boolean;
   mpReady: boolean;
+  manualReady?: boolean;
 }): CheckoutRailResolution {
   const preferred = opts.preferred;
-  const other: PayoutRail = preferred === "stripe" ? "mercadopago" : "stripe";
-  const ready = (rail: PayoutRail) =>
-    rail === "stripe" ? opts.stripeReady : opts.mpReady;
+  const manualReady = Boolean(opts.manualReady);
+  const ready = (rail: PayoutRail) => {
+    if (rail === "stripe") return opts.stripeReady;
+    if (rail === "mercadopago") return opts.mpReady;
+    return manualReady;
+  };
 
   if (ready(preferred)) {
     return { ok: true, rail: preferred, fallback: false };
   }
-  if (ready(other)) {
-    return { ok: true, rail: other, fallback: true };
+
+  const order: PayoutRail[] = ["stripe", "mercadopago", "manual"];
+  for (const rail of order) {
+    if (rail === preferred) continue;
+    if (ready(rail)) {
+      return { ok: true, rail, fallback: true };
+    }
   }
+
   return {
     ok: false,
     code: "organizer_payouts_not_ready",
@@ -73,6 +83,8 @@ export function resolveCheckoutRail(opts: {
   };
 }
 
-export function isMercadoPagoReady(status: MercadoPagoOauthStatus | string | null | undefined): boolean {
+export function isMercadoPagoReady(
+  status: MercadoPagoOauthStatus | string | null | undefined,
+): boolean {
   return status === "ready";
 }

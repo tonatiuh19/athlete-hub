@@ -528,7 +528,7 @@ export default function Index() {
 
               <div className="flex flex-col sm:flex-row gap-4 justify-center items-center">
                 <Link
-                  to="/login"
+                  to="/organizers/start"
                   className="px-8 py-4 bg-triboo-gradient text-primary-foreground font-bold text-base md:text-lg rounded-lg transition-all duration-300 flex items-center justify-center gap-3 group shadow-glow-triboo hover:shadow-glow-triboo-lg hover:brightness-110"
                 >
                   {t("home.cta.startJourney")}

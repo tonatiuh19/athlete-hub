@@ -4,6 +4,7 @@ import { spawn } from "child_process";
 import { createInterface } from "readline/promises";
 import mysql from "mysql2/promise";
 import { checkDeployVersion } from "../shared/deployVersion";
+import { checkApiIndexInline } from "./check-api-inline";
 
 function requireEnv(name: string): string {
   const value = process.env[name]?.trim();
@@ -68,9 +69,21 @@ async function runCommand(
   });
 }
 
-/** Typecheck + vitest — must pass before production deploy. */
+/**
+ * API bundle gate + typecheck + vitest — must pass before production deploy.
+ * Relative imports outside server/** + shared/** break Vercel unless bundled.
+ */
 async function runPreDeployChecks() {
-  console.log("\n🧪 Pre-deploy checks: typecheck + tests...\n");
+  console.log("\n🧪 Pre-deploy checks: api bundle + typecheck + tests...\n");
+
+  const inline = checkApiIndexInline();
+  console.log(inline.report);
+  if (!inline.ok) {
+    throw new Error(
+      "api/index.ts has disallowed relative runtime imports — fix before deploying to Vercel.",
+    );
+  }
+
   await runCommand("npm", ["run", "typecheck"]);
   console.log("\n✅ Typecheck passed.\n");
   await runCommand("npm", ["test"]);

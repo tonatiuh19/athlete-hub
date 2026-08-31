@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import DateTimePickerField from "@/components/ui/datetime-picker-field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -259,18 +260,14 @@ export default function StaffEventCategoryFormFields({
         id={`${idPrefix}-reg-opens`}
         label={t("staffPortal.eventEdit.categoryRegOpens")}
       >
-        <Input
+        <DateTimePickerField
           id={`${idPrefix}-reg-opens`}
-          type="datetime-local"
-          className="h-9"
           value={
             typeof values.registration_opens_at === "string"
               ? values.registration_opens_at
               : ""
           }
-          onChange={(e) =>
-            onChange({ registration_opens_at: e.target.value || null })
-          }
+          onChange={(v) => onChange({ registration_opens_at: v || null })}
         />
       </FieldRow>
 
@@ -278,18 +275,14 @@ export default function StaffEventCategoryFormFields({
         id={`${idPrefix}-reg-closes`}
         label={t("staffPortal.eventEdit.categoryRegCloses")}
       >
-        <Input
+        <DateTimePickerField
           id={`${idPrefix}-reg-closes`}
-          type="datetime-local"
-          className="h-9"
           value={
             typeof values.registration_closes_at === "string"
               ? values.registration_closes_at
               : ""
           }
-          onChange={(e) =>
-            onChange({ registration_closes_at: e.target.value || null })
-          }
+          onChange={(v) => onChange({ registration_closes_at: v || null })}
         />
       </FieldRow>
     </div>

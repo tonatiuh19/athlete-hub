@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, Eye, Loader2, MapPin, Route, Save } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import EventEditDiscardDialog from "@/components/staff/event-edit/EventEditDiscardDialog";
 import StaffCourseMapEditor from "@/components/staff/StaffCourseMapEditor";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,6 +15,7 @@ import { parseLineString } from "@/utils/courseMapUtils";
 import { resolveCareerStartCoords } from "@/utils/resolveCareerStart";
 import type { StaffEventCoursePayload } from "@shared/api";
 import { isValidGeoCoordinate } from "@shared/courseValidation";
+import { stableJson } from "@/utils/eventEditUnsavedState";
 import { cn } from "@/lib/utils";
 
 type WizardStep = "route" | "checkpoints" | "review";
@@ -51,6 +53,29 @@ export default function StaffCourseWizardDialog({
   const [step, setStep] = useState<WizardStep>("route");
   const [draft, setDraft] = useState<StaffEventCoursePayload | null>(value);
   const [routeSource, setRouteSource] = useState<"manual" | "gpx">("manual");
+  const [discardOpen, setDiscardOpen] = useState(false);
+
+  const wizardDirty = useMemo(
+    () => stableJson(draft) !== stableJson(value),
+    [draft, value],
+  );
+
+  const handleOpenChange = (next: boolean) => {
+    if (next) {
+      onOpenChange(true);
+      return;
+    }
+    if (!wizardDirty) {
+      onOpenChange(false);
+      return;
+    }
+    setDiscardOpen(true);
+  };
+
+  const confirmDiscardClose = () => {
+    setDiscardOpen(false);
+    onOpenChange(false);
+  };
 
   useEffect(() => {
     if (open) {
@@ -99,7 +124,8 @@ export default function StaffCourseWizardDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
         className={cn(
           "leaflet-safe-dialog flex flex-col gap-0 p-0 overflow-hidden border-border/80",
@@ -185,7 +211,7 @@ export default function StaffCourseWizardDialog({
           <Button
             type="button"
             variant="ghost"
-            onClick={() => (stepIndex > 0 ? setStep(STEPS[stepIndex - 1]) : onOpenChange(false))}
+            onClick={() => (stepIndex > 0 ? setStep(STEPS[stepIndex - 1]) : handleOpenChange(false))}
             disabled={saving}
           >
             {stepIndex > 0 ? (
@@ -218,5 +244,11 @@ export default function StaffCourseWizardDialog({
         </div>
       </DialogContent>
     </Dialog>
+    <EventEditDiscardDialog
+      open={discardOpen}
+      onConfirm={confirmDiscardClose}
+      onCancel={() => setDiscardOpen(false)}
+    />
+    </>
   );
 }

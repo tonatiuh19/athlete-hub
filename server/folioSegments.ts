@@ -2,9 +2,13 @@ import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from "mysql
 import type { EventExtraScopeType } from "../shared/api.js";
 import {
   findMatchingFolioSegment,
+  findOverlappingFolioBlocks,
+  folioBlockRemaining,
   folioCounterScopeKey,
   legacyRegistrationNumber,
+  normalizeFolioEndNumber,
   normalizeFolioPatternParts,
+  normalizeFolioStartNumber,
   renderFolioPattern,
   type FolioCounterScope,
   type FolioCouponScope,
@@ -12,6 +16,31 @@ import {
   type FolioSegmentMatchInput,
   type FolioSegmentRule,
 } from "../shared/folioSegments.js";
+
+export class FolioBlockFullError extends Error {
+  readonly code = "FOLIO_BLOCK_FULL" as const;
+  readonly segmentName: string;
+  readonly startNumber: number;
+  readonly endNumber: number;
+
+  constructor(opts: {
+    segmentName: string;
+    startNumber: number;
+    endNumber: number;
+  }) {
+    super(
+      `Folio block "${opts.segmentName}" is full (${opts.startNumber}–${opts.endNumber})`,
+    );
+    this.name = "FolioBlockFullError";
+    this.segmentName = opts.segmentName;
+    this.startNumber = opts.startNumber;
+    this.endNumber = opts.endNumber;
+  }
+}
+
+export function isFolioBlockFullError(err: unknown): err is FolioBlockFullError {
+  return err instanceof FolioBlockFullError;
+}
 
 export type FolioSegmentRouteError = {
   status: number;
@@ -29,7 +58,7 @@ type DbConn = Pool | PoolConnection;
 
 const SEGMENT_SELECT = `id, event_id, name, sort_order, is_active, category_scope, coupon_scope,
   discount_code_id, counter_scope, prefix_value, category_code, pattern_tokens,
-  seq_padding, start_number, created_at, updated_at`;
+  seq_padding, start_number, end_number, created_at, updated_at`;
 
 async function fetchCategoryIdsBySegmentIds(
   executor: DbConn,
@@ -79,7 +108,8 @@ function mapSegmentRow(
     prefix_value: String(row.prefix_value ?? ""),
     category_code: String(row.category_code ?? ""),
     seq_padding: Number(row.seq_padding) || 5,
-    start_number: Number(row.start_number) || 1,
+    start_number: normalizeFolioStartNumber(row.start_number),
+    end_number: normalizeFolioEndNumber(row.end_number),
   };
 }
 
@@ -134,6 +164,7 @@ type ParsedFolioSegmentInput = {
   pattern_tokens: FolioPatternPart[];
   seq_padding: number;
   start_number: number;
+  end_number: number | null;
 };
 
 function parseCouponScope(raw: unknown): FolioCouponScope {
@@ -186,7 +217,11 @@ function parseFolioSegmentInput(
     .slice(0, 24);
   const pattern_tokens = normalizeFolioPatternParts(raw.pattern_tokens);
   const seq_padding = Math.min(10, Math.max(1, Number(raw.seq_padding) || 5));
-  const start_number = Math.max(1, Number(raw.start_number) || 1);
+  const start_number = normalizeFolioStartNumber(raw.start_number);
+  const end_number = normalizeFolioEndNumber(raw.end_number);
+  if (end_number != null && end_number < start_number) {
+    return null;
+  }
 
   return {
     id: raw.id != null && Number(raw.id) > 0 ? Number(raw.id) : undefined,
@@ -203,6 +238,7 @@ function parseFolioSegmentInput(
     pattern_tokens,
     seq_padding,
     start_number,
+    end_number,
   };
 }
 
@@ -300,6 +336,25 @@ export async function replaceEventFolioSegments(
     }
   }
 
+  const overlaps = findOverlappingFolioBlocks(
+    segments.map((segment) => ({
+      name: segment.name,
+      is_active: segment.is_active !== 0,
+      start_number: segment.start_number,
+      end_number: segment.end_number,
+    })),
+  );
+  if (overlaps.length > 0) {
+    const hit = overlaps[0];
+    return {
+      ok: false,
+      error: {
+        status: 400,
+        error: `Folio blocks overlap: "${hit.aName}" and "${hit.bName}". Use non-overlapping ranges (e.g. 1–100 and 101–200).`,
+      },
+    };
+  }
+
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
@@ -341,7 +396,7 @@ export async function replaceEventFolioSegments(
           `UPDATE event_folio_segments SET
              name = ?, sort_order = ?, is_active = ?, category_scope = ?, coupon_scope = ?,
              discount_code_id = ?, counter_scope = ?, prefix_value = ?, category_code = ?,
-             pattern_tokens = ?, seq_padding = ?, start_number = ?
+             pattern_tokens = ?, seq_padding = ?, start_number = ?, end_number = ?
            WHERE id = ? AND event_id = ?`,
           [
             segment.name,
@@ -356,6 +411,7 @@ export async function replaceEventFolioSegments(
             patternJson,
             segment.seq_padding,
             segment.start_number,
+            segment.end_number,
             segmentId,
             eventId,
           ],
@@ -365,8 +421,8 @@ export async function replaceEventFolioSegments(
           `INSERT INTO event_folio_segments (
              event_id, name, sort_order, is_active, category_scope, coupon_scope,
              discount_code_id, counter_scope, prefix_value, category_code, pattern_tokens,
-             seq_padding, start_number
-           ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+             seq_padding, start_number, end_number
+           ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
           [
             eventId,
             segment.name,
@@ -381,6 +437,7 @@ export async function replaceEventFolioSegments(
             patternJson,
             segment.seq_padding,
             segment.start_number,
+            segment.end_number,
           ],
         );
         segmentId = ins.insertId;
@@ -416,6 +473,8 @@ async function nextCounterValue(
   counterScope: FolioCounterScope,
   scopeKey: string,
   startNumber: number,
+  endNumber: number | null,
+  segmentName: string,
 ): Promise<number> {
   const [rows] = await conn.query<RowDataPacket[]>(
     `SELECT id, last_issued_number FROM event_folio_counters
@@ -426,6 +485,13 @@ async function nextCounterValue(
 
   if (rows.length === 0) {
     const first = startNumber;
+    if (endNumber != null && first > endNumber) {
+      throw new FolioBlockFullError({
+        segmentName,
+        startNumber,
+        endNumber,
+      });
+    }
     await conn.query<ResultSetHeader>(
       `INSERT INTO event_folio_counters (event_id, counter_scope, scope_key, last_issued_number)
        VALUES (?,?,?,?)`,
@@ -436,6 +502,13 @@ async function nextCounterValue(
 
   const last = Number(rows[0].last_issued_number) || 0;
   const next = last < startNumber ? startNumber : last + 1;
+  if (endNumber != null && next > endNumber) {
+    throw new FolioBlockFullError({
+      segmentName,
+      startNumber,
+      endNumber,
+    });
+  }
   await conn.query<ResultSetHeader>(
     "UPDATE event_folio_counters SET last_issued_number = ? WHERE id = ?",
     [next, rows[0].id],
@@ -476,13 +549,16 @@ export async function allocateRegistrationNumber(
   const segmentId = Number(match.id);
   const counterScope = String(match.counter_scope) as FolioCounterScope;
   const scopeKey = folioCounterScopeKey(counterScope, segmentId, ctx.categoryId);
-  const startNumber = Number(match.start_number) || 1;
+  const startNumber = normalizeFolioStartNumber(match.start_number);
+  const endNumber = normalizeFolioEndNumber(match.end_number);
   const sequence = await nextCounterValue(
     conn,
     ctx.eventId,
     counterScope,
     scopeKey,
     startNumber,
+    endNumber,
+    String(match.name ?? `Rule ${segmentId}`),
   );
 
   const patternTokens = normalizeFolioPatternParts(match.pattern_tokens);
@@ -507,7 +583,16 @@ export async function allocateRegistrationNumber(
   return { registrationNumber, folioSegmentId: segmentId };
 }
 
-export function mapStaffFolioSegment(row: RowDataPacket) {
+export function mapStaffFolioSegment(
+  row: RowDataPacket,
+  counterLastIssued?: number | null,
+) {
+  const start_number = normalizeFolioStartNumber(row.start_number);
+  const end_number = normalizeFolioEndNumber(row.end_number);
+  const last_issued_number =
+    counterLastIssued != null && Number.isFinite(Number(counterLastIssued))
+      ? Number(counterLastIssued)
+      : null;
   return {
     id: Number(row.id),
     event_id: Number(row.event_id),
@@ -523,8 +608,54 @@ export function mapStaffFolioSegment(row: RowDataPacket) {
     category_code: String(row.category_code ?? ""),
     pattern_tokens: normalizeFolioPatternParts(row.pattern_tokens),
     seq_padding: Number(row.seq_padding) || 5,
-    start_number: Number(row.start_number) || 1,
+    start_number,
+    end_number,
+    last_issued_number,
+    folios_remaining: folioBlockRemaining(
+      start_number,
+      end_number,
+      last_issued_number,
+    ),
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
+}
+
+export async function fetchStaffFolioSegmentCounters(
+  pool: DbConn,
+  eventId: number,
+): Promise<Map<string, number>> {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT counter_scope, scope_key, last_issued_number
+     FROM event_folio_counters
+     WHERE event_id = ?`,
+    [eventId],
+  );
+  const map = new Map<string, number>();
+  for (const row of rows) {
+    map.set(
+      `${String(row.counter_scope)}:${String(row.scope_key)}`,
+      Number(row.last_issued_number) || 0,
+    );
+  }
+  return map;
+}
+
+export async function presentStaffFolioSegments(
+  pool: DbConn,
+  eventId: number,
+  rows: RowDataPacket[],
+) {
+  const counters = await fetchStaffFolioSegmentCounters(pool, eventId);
+  return rows.map((row) => {
+    const counterScope = String(row.counter_scope ?? "segment") as FolioCounterScope;
+    const segmentId = Number(row.id);
+    let last: number | null = null;
+    if (counterScope === "segment") {
+      last = counters.get(`segment:seg:${segmentId}`) ?? null;
+    } else if (counterScope === "event") {
+      last = counters.get("event:event") ?? null;
+    }
+    return mapStaffFolioSegment(row, last);
+  });
 }

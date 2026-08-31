@@ -1,22 +1,24 @@
 import { Check } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
-  EVENT_CREATE_WIZARD_STEPS,
+  ORGANIZER_CREATE_WIZARD_STEPS,
   type EventCreateWizardStep,
 } from "@/components/staff/event-create/types";
 import { cn } from "@/lib/utils";
 
 export interface EventCreateWizardStepperProps {
   current: EventCreateWizardStep;
+  steps?: EventCreateWizardStep[];
   className?: string;
 }
 
 export default function EventCreateWizardStepper({
   current,
+  steps = ORGANIZER_CREATE_WIZARD_STEPS,
   className,
 }: EventCreateWizardStepperProps) {
   const { t } = useTranslation();
-  const currentIndex = EVENT_CREATE_WIZARD_STEPS.indexOf(current);
+  const currentIndex = steps.indexOf(current);
 
   return (
     <nav
@@ -24,7 +26,7 @@ export default function EventCreateWizardStepper({
       aria-label={t("staffPortal.eventCreate.stepperLabel")}
     >
       <ol className="flex items-start gap-0 sm:gap-2">
-        {EVENT_CREATE_WIZARD_STEPS.map((step, index) => {
+        {steps.map((step, index) => {
           const done = index < currentIndex;
           const active = step === current;
           const stepNum = index + 1;
@@ -33,7 +35,7 @@ export default function EventCreateWizardStepper({
               key={step}
               className={cn(
                 "flex flex-1 min-w-0 flex-col items-center text-center",
-                index < EVENT_CREATE_WIZARD_STEPS.length - 1 &&
+                index < steps.length - 1 &&
                   "relative after:absolute after:top-4 after:left-[calc(50%+1rem)] after:h-px after:w-[calc(100%-2rem)] after:bg-border sm:after:top-5",
               )}
             >

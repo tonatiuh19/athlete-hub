@@ -3,8 +3,8 @@ import { X } from "lucide-react";
 import EventPublicPagePreview from "@/components/events/EventPublicPagePreview";
 import {
   EventPreviewColorSchemeRoot,
-  type EventPreviewColorScheme,
 } from "@/components/staff/event-create/EventPreviewColorScheme";
+import type { EventPreviewColorScheme } from "@shared/themePreference";
 import EventPreviewToolbar from "@/components/staff/event-create/EventPreviewToolbar";
 import { Button } from "@/components/ui/button";
 import {

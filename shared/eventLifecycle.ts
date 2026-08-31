@@ -28,3 +28,50 @@ export function hasEventDayPassed(
 ): boolean {
   return nowMs > getEventLifecycleEndMs(startDate, endDate);
 }
+
+export type RegistrationWindowRow = {
+  registration_opens_at?: Date | string | null;
+  registration_closes_at?: Date | string | null;
+  start_date?: Date | string | null;
+  end_date?: Date | string | null;
+};
+
+/** Effective open = latest opens_at; effective close = earliest closes_at across event + category. */
+export function getRegistrationWindowError(
+  event: RegistrationWindowRow,
+  category: RegistrationWindowRow,
+  nowMs: number = Date.now(),
+): { error: string; code: string } | null {
+  const openTimes: number[] = [];
+  const closeTimes: number[] = [];
+
+  for (const row of [event, category]) {
+    if (row.registration_opens_at) {
+      openTimes.push(new Date(row.registration_opens_at as string).getTime());
+    }
+    if (row.registration_closes_at) {
+      closeTimes.push(new Date(row.registration_closes_at as string).getTime());
+    }
+  }
+
+  const effectiveOpen = openTimes.length ? Math.max(...openTimes) : null;
+  const effectiveClose = closeTimes.length ? Math.min(...closeTimes) : null;
+
+  if (effectiveOpen != null && nowMs < effectiveOpen) {
+    return {
+      error: "Registration has not opened yet",
+      code: "registration_not_open",
+    };
+  }
+  if (effectiveClose != null && nowMs > effectiveClose) {
+    return { error: "Registration has closed", code: "registration_closed" };
+  }
+
+  if (event.start_date && hasEventDayPassed(event.start_date, event.end_date ?? null, nowMs)) {
+    return {
+      error: "Registration has closed — this event has already taken place",
+      code: "registration_closed_event_passed",
+    };
+  }
+  return null;
+}

@@ -688,6 +688,7 @@ CREATE TABLE `events` (
   `simulation_last_activity_at` datetime DEFAULT NULL COMMENT 'Last checkout/reg/reset activity',
   `cloned_from_event_id` int unsigned DEFAULT NULL COMMENT 'Source event when cloned into a simulation',
   `registration_count` int unsigned NOT NULL DEFAULT '0',
+  `resend_confirmed_segment_id` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'Resend segment for confirmed registrants',
   `version` int unsigned NOT NULL DEFAULT '1' COMMENT 'Optimistic locking',
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -795,6 +796,66 @@ CREATE TABLE `media_assets` (
   UNIQUE KEY `uk_media_public_uuid` (`public_uuid`),
   KEY `idx_media_entity` (`entity_type`,`entity_id`,`asset_type`),
   KEY `idx_media_primary` (`entity_type`,`entity_id`,`is_primary`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `event_broadcast_audience`
+--
+
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `event_broadcast_audience` (
+  `event_id` int unsigned NOT NULL,
+  `athlete_id` int unsigned NOT NULL,
+  `email` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `first_name` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `last_name` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `is_active` tinyint(1) NOT NULL DEFAULT '1',
+  `in_resend_segment` tinyint(1) NOT NULL DEFAULT '0',
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`event_id`,`athlete_id`),
+  KEY `idx_eba_event_email` (`event_id`,`email`),
+  CONSTRAINT `fk_eba_event` FOREIGN KEY (`event_id`) REFERENCES `events` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_eba_athlete` FOREIGN KEY (`athlete_id`) REFERENCES `athletes` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `event_broadcasts`
+--
+
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `event_broadcasts` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `public_uuid` char(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `event_id` int unsigned NOT NULL,
+  `organizer_id` int unsigned NOT NULL,
+  `created_by_member_id` int unsigned DEFAULT NULL,
+  `created_by_admin_id` int unsigned DEFAULT NULL,
+  `audience_type` enum('confirmed') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'confirmed',
+  `template_key` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `subject` varchar(500) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `content_html` mediumtext COLLATE utf8mb4_unicode_ci NOT NULL,
+  `rendered_html` mediumtext COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `from_display` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `resend_broadcast_id` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `resend_segment_id` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `status` enum('draft','scheduled','sent','failed','cancelled') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'draft',
+  `send_mode` enum('now','scheduled') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'now',
+  `scheduled_at` datetime DEFAULT NULL,
+  `sent_at` datetime DEFAULT NULL,
+  `recipient_count` int unsigned NOT NULL DEFAULT '0',
+  `error_message` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_event_broadcasts_public_uuid` (`public_uuid`),
+  KEY `idx_event_broadcasts_event` (`event_id`,`created_at`),
+  KEY `idx_event_broadcasts_status` (`status`,`scheduled_at`),
+  CONSTRAINT `fk_event_broadcasts_event` FOREIGN KEY (`event_id`) REFERENCES `events` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_event_broadcasts_organizer` FOREIGN KEY (`organizer_id`) REFERENCES `organizers` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -977,7 +1038,7 @@ CREATE TABLE `organizers` (
   `payout_fee_acknowledged_at` datetime DEFAULT NULL,
   `service_fee_percent` decimal(5,2) NOT NULL DEFAULT '11.00' COMMENT 'Platform service fee % (IVA included in display)',
   `fee_presentation` enum('pass_through','absorb_all') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pass_through' COMMENT 'pass_through: athlete pays fee on top; absorb_all: list price is final sticker',
-  `payout_rail` enum('stripe','mercadopago') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'stripe' COMMENT 'Preferred checkout/payout rail',
+  `payout_rail` enum('stripe','mercadopago','manual') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'stripe' COMMENT 'Preferred checkout/payout rail',
   `mp_user_id` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `mp_access_token_enc` text COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `mp_refresh_token_enc` text COLLATE utf8mb4_unicode_ci DEFAULT NULL,
@@ -1004,6 +1065,77 @@ CREATE TABLE `organizers` (
   KEY `idx_organizers_city` (`city`,`country`),
   KEY `idx_organizers_deleted` (`deleted_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci AUTO_INCREMENT=30001;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `organizer_payout_accounts`
+--
+
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `organizer_payout_accounts` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `organizer_id` int unsigned NOT NULL,
+  `nickname` varchar(80) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `holder_name` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `clabe_enc` text COLLATE utf8mb4_unicode_ci NOT NULL,
+  `clabe_last4` char(4) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `clabe_hash` char(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'SHA-256 hex for duplicate detection',
+  `bank_name` varchar(120) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `person_type` enum('persona_fisica','persona_moral') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `legal_name` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `tax_regime` varchar(10) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `rfc` varchar(13) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `curp` varchar(18) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `fiscal_street` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `fiscal_ext_number` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `fiscal_int_number` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `fiscal_neighborhood` varchar(120) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `fiscal_city` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `fiscal_municipality` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `fiscal_state` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `fiscal_postal_code` varchar(10) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `phone` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `invoice_email` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `constancia_url` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `bank_statement_url` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `is_default` tinyint(1) NOT NULL DEFAULT 0,
+  `status` enum('draft','submitted','verified','rejected') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'draft',
+  `rejection_reason` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `locked_at` datetime DEFAULT NULL,
+  `submitted_at` datetime DEFAULT NULL,
+  `verified_at` datetime DEFAULT NULL,
+  `verified_by_admin_id` int unsigned DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`) /*T![clustered_index] CLUSTERED */,
+  KEY `idx_opa_organizer` (`organizer_id`),
+  KEY `idx_opa_org_status` (`organizer_id`,`status`),
+  KEY `idx_opa_clabe_hash` (`organizer_id`,`clabe_hash`),
+  CONSTRAINT `fk_opa_organizer` FOREIGN KEY (`organizer_id`) REFERENCES `organizers` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `organizer_payout_account_clabe_reveals`
+--
+
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `organizer_payout_account_clabe_reveals` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `organizer_id` int unsigned NOT NULL,
+  `payout_account_id` int unsigned NOT NULL,
+  `admin_id` int unsigned NOT NULL,
+  `clabe_last4` char(4) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`) /*T![clustered_index] CLUSTERED */,
+  KEY `idx_opa_reveal_account` (`payout_account_id`),
+  KEY `idx_opa_reveal_admin` (`admin_id`),
+  KEY `idx_opa_reveal_org_created` (`organizer_id`,`created_at`),
+  CONSTRAINT `fk_opa_reveal_account` FOREIGN KEY (`payout_account_id`) REFERENCES `organizer_payout_accounts` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_opa_reveal_organizer` FOREIGN KEY (`organizer_id`) REFERENCES `organizers` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -1240,6 +1372,7 @@ CREATE TABLE `event_folio_segments` (
   `pattern_tokens` json NOT NULL,
   `seq_padding` tinyint unsigned NOT NULL DEFAULT 5,
   `start_number` int unsigned NOT NULL DEFAULT 1,
+  `end_number` int unsigned DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`) /*T![clustered_index] CLUSTERED */,

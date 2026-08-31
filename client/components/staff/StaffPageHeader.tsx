@@ -1,7 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import { ArrowLeft } from "lucide-react";
-import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
+import type { MouseEvent, ReactNode } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import ThemeToggle from "@/components/ThemeToggle";
 import { StaffPageHeaderSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
@@ -12,6 +12,8 @@ import { cn } from "@/lib/utils";
 export interface StaffPageHeaderBackLink {
   to: string;
   label: string;
+  /** Intercept navigation when there are unsaved changes. */
+  guardedNavigate?: (proceed: () => void) => void;
 }
 
 export interface StaffPageHeaderProps {
@@ -57,6 +59,17 @@ export default function StaffPageHeader({
   showUtilities = true,
 }: StaffPageHeaderProps) {
   const portal = useStaffPortalOptional();
+  const navigate = useNavigate();
+
+  const handleBackClick = (
+    event: MouseEvent<HTMLAnchorElement>,
+    to: string,
+    guardedNavigate?: (proceed: () => void) => void,
+  ) => {
+    if (!guardedNavigate) return;
+    event.preventDefault();
+    guardedNavigate(() => navigate(to));
+  };
 
   const utilities =
     showUtilities && portal ? (
@@ -80,7 +93,7 @@ export default function StaffPageHeader({
                 asChild
                 className="mb-2 -ml-2 h-8 px-2 text-muted-foreground"
               >
-                <Link to={back.to}>
+                <Link to={back.to} onClick={(e) => handleBackClick(e, back.to, back.guardedNavigate)}>
                   <ArrowLeft className="w-4 h-4 mr-1.5" />
                   {back.label}
                 </Link>
@@ -88,6 +101,7 @@ export default function StaffPageHeader({
             ) : (
               <Link
                 to={back.to}
+                onClick={(e) => handleBackClick(e, back.to, back.guardedNavigate)}
                 className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-primary mb-2"
               >
                 <ArrowLeft className="w-4 h-4" />
@@ -115,7 +129,7 @@ export default function StaffPageHeader({
                 {badge}
               </div>
               {subtitle ? (
-                <p className="text-sm text-muted-foreground mt-1">{subtitle}</p>
+                <div className="text-sm text-muted-foreground mt-1">{subtitle}</div>
               ) : null}
             </>
           )}

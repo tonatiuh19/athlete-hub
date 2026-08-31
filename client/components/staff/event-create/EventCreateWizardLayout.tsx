@@ -10,13 +10,12 @@ import type {
   EventCreatePreviewData,
   EventCreateWizardStep,
 } from "@/components/staff/event-create/types";
-import {
-  EVENT_CREATE_WIZARD_STEPS,
-} from "@/components/staff/event-create/types";
+import { ORGANIZER_CREATE_WIZARD_STEPS } from "@/components/staff/event-create/types";
 import { cn } from "@/lib/utils";
 
 export interface EventCreateWizardLayoutProps {
   step: EventCreateWizardStep;
+  steps?: EventCreateWizardStep[];
   preview: EventCreatePreviewData;
   saving?: boolean;
   autoSaved?: boolean;
@@ -29,6 +28,7 @@ export interface EventCreateWizardLayoutProps {
 
 export default function EventCreateWizardLayout({
   step,
+  steps = ORGANIZER_CREATE_WIZARD_STEPS,
   preview,
   saving = false,
   autoSaved = false,
@@ -39,8 +39,8 @@ export default function EventCreateWizardLayout({
   subtitle,
 }: EventCreateWizardLayoutProps) {
   const { t } = useTranslation();
-  const stepIndex = EVENT_CREATE_WIZARD_STEPS.indexOf(step) + 1;
-  const progress = Math.round((stepIndex / EVENT_CREATE_WIZARD_STEPS.length) * 100);
+  const stepIndex = Math.max(0, steps.indexOf(step)) + 1;
+  const progress = Math.round((stepIndex / steps.length) * 100);
 
   return (
     <div className="w-full min-w-0 -mx-2 sm:mx-0 max-w-[1600px] sm:mx-auto space-y-5 animate-slide-up">
@@ -64,14 +64,14 @@ export default function EventCreateWizardLayout({
         }
       />
 
-      <EventCreateWizardStepper current={step} />
+      <EventCreateWizardStepper current={step} steps={steps} />
 
       <div className="space-y-2">
         <div className="flex items-center justify-between text-xs text-muted-foreground">
           <span>
             {t("staffPortal.eventCreate.stepLabel", {
               current: stepIndex,
-              total: EVENT_CREATE_WIZARD_STEPS.length,
+              total: steps.length,
             })}
           </span>
           <span>{progress}%</span>

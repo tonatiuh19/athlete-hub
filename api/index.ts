@@ -31,7 +31,9 @@ import {
   parseSimulationListFilter,
 } from "../server/staffEventsList.js";
 import { canOrganizerEditEvents } from "../shared/staffRoles.js";
-import { hasEventDayPassed } from "../shared/eventLifecycle.js";
+import {
+  getRegistrationWindowError,
+} from "../shared/eventLifecycle.js";
 import {
   MARKETPLACE_AUTO_DEACTIVATE_SQL,
   maybeAutoDeactivateEvent,
@@ -91,10 +93,14 @@ import {
   markStripeWebhookEventProcessed,
 } from "../server/stripeWebhook.js";
 import { registerPhase2Routes } from "../server/phase2.js";
+import { registerEventBroadcastRoutes } from "../server/eventBroadcasts.js";
 import { registerPublicTeamRoutes } from "../server/publicTeams.js";
 import {
   fetchSitePublicProfile,
+  fetchResendEventUpdatesTopicSetting,
+  normalizeResendEventUpdatesTopicSetting,
   normalizeSitePublicProfile,
+  saveResendEventUpdatesTopicSetting,
   saveSitePublicProfile,
 } from "../server/platformSettings.js";
 import { registerBlogRoutes } from "../server/blog.js";
@@ -153,6 +159,7 @@ import {
 } from "../server/registrationFields.js";
 import {
   allocateRegistrationNumber,
+  isFolioBlockFullError,
   type RegistrationFolioContext,
 } from "../server/folioSegments.js";
 import {
@@ -623,12 +630,12 @@ const EMAIL_STRINGS_ES: EmailStrings = {
     title: "Activa tus cobros en línea",
     greeting: "Hola {{name}},",
     intro:
-      "Tu evento ya está publicado. Para vender categorías de pago y recibir el dinero en tu cuenta, completa la configuración de pagos en unos minutos.",
+      "Tu evento ya está publicado. Para vender categorías de pago y recibir el dinero en tu cuenta, completa la configuración de pagos en unos minutos — todo dentro de Triboo.",
     eventLabel: "Evento",
     steps: [
       "Completa tu perfil fiscal y de facturación",
       "Acepta los términos de pagos y comisiones",
-      "Conecta tu cuenta Stripe Express (México)",
+      "Conecta tu banco o envía tu Cuenta de Pago (CLABE) para revisión",
     ],
     stepsHeading: "En 3 pasos",
     footnote:
@@ -787,12 +794,12 @@ const EMAIL_STRINGS_EN: EmailStrings = {
     title: "Activate your online payouts",
     greeting: "Hi {{name}},",
     intro:
-      "Your event is now live. To sell paid categories and receive funds in your bank account, complete payout setup in just a few minutes.",
+      "Your event is now live. To sell paid categories and receive funds in your bank account, complete payout setup in just a few minutes — all inside Triboo.",
     eventLabel: "Event",
     steps: [
       "Complete your billing and tax profile",
       "Accept payout terms and platform fees",
-      "Connect your Stripe Express account (Mexico)",
+      "Connect your bank or submit your Cuenta de Pago (CLABE) for review",
     ],
     stepsHeading: "3 quick steps",
     footnote: "Free categories remain open for registration in the meantime.",
@@ -3216,53 +3223,6 @@ async function ensureDefaultPaymentMethodAfterPay(
 
 type DbExecutor = Pool | PoolConnection;
 
-type RegistrationWindowRow = {
-  registration_opens_at?: Date | string | null;
-  registration_closes_at?: Date | string | null;
-  start_date?: Date | string | null;
-  end_date?: Date | string | null;
-};
-
-function getRegistrationWindowError(
-  event: RegistrationWindowRow,
-  category: RegistrationWindowRow,
-): { error: string; code: string } | null {
-  const now = Date.now();
-  const openTimes: number[] = [];
-  const closeTimes: number[] = [];
-
-  for (const row of [event, category]) {
-    if (row.registration_opens_at) {
-      openTimes.push(new Date(row.registration_opens_at as string).getTime());
-    }
-    if (row.registration_closes_at) {
-      closeTimes.push(new Date(row.registration_closes_at as string).getTime());
-    }
-  }
-
-  const effectiveOpen = openTimes.length ? Math.max(...openTimes) : null;
-  const effectiveClose = closeTimes.length ? Math.min(...closeTimes) : null;
-
-  if (effectiveOpen != null && now < effectiveOpen) {
-    return {
-      error: "Registration has not opened yet",
-      code: "registration_not_open",
-    };
-  }
-  if (effectiveClose != null && now > effectiveClose) {
-    return { error: "Registration has closed", code: "registration_closed" };
-  }
-
-  // Even if still listed / no closes_at, block after the event day has ended.
-  if (event.start_date && hasEventDayPassed(event.start_date, event.end_date ?? null, now)) {
-    return {
-      error: "Registration has closed — this event has already taken place",
-      code: "registration_closed_event_passed",
-    };
-  }
-  return null;
-}
-
 async function expireStaleWaitlistOffers(db: DbExecutor) {
   await db.query<ResultSetHeader>(
     `UPDATE waitlist_entries SET status = 'expired'
@@ -3524,10 +3484,13 @@ async function buildCheckoutResponseForPayment(
       if (connectMode.mode === "blocked") {
         return null;
       }
-      piParams = applyConnectToPaymentIntent(piParams, {
-        destinationAccountId: connectMode.stripeAccountId,
-        applicationFeeCents: Number(pay.service_fee_cents ?? 0),
-      });
+      if (connectMode.mode === "destination") {
+        piParams = applyConnectToPaymentIntent(piParams, {
+          destinationAccountId: connectMode.stripeAccountId,
+          applicationFeeCents: Number(pay.service_fee_cents ?? 0),
+        });
+      }
+      // mode === "platform": charge Triboo platform (manual SPEI settlement)
     }
     const pi = await stripe.paymentIntents.create(piParams, {
       idempotencyKey: `pi_${paymentPublicUuid}`,
@@ -3685,7 +3648,7 @@ async function deliverRegistrationConfirmedEmail(
     ? String(reg.guest_claim_token).trim()
     : "";
   const guestClaimUrl = guestClaimToken
-    ? `${APP_URL.replace(/\/$/, "")}/auth/login?claimToken=${encodeURIComponent(guestClaimToken)}`
+    ? `${APP_URL.replace(/\/$/, "")}/login?claimToken=${encodeURIComponent(guestClaimToken)}`
     : null;
   const mail = buildRegistrationConfirmedEmail({
     locale,
@@ -4046,22 +4009,48 @@ async function finalizeRegistrationAfterPayment(
          FROM events WHERE id = ? LIMIT 1`,
         [pay.event_id],
       );
-      const groupWindowErr = getRegistrationWindowError(
-        {
-          registration_opens_at: (groupEventWindow?.registration_opens_at ??
-            null) as string | null,
-          registration_closes_at: (groupEventWindow?.registration_closes_at ??
-            null) as string | null,
-          start_date: (groupEventWindow?.start_date as string | null) ?? null,
-          end_date: (groupEventWindow?.end_date as string | null) ?? null,
-        },
-        {
-          registration_opens_at: null,
-          registration_closes_at: null,
-        },
+      const categoryIds = [
+        ...new Set(
+          (meta.lineItems ?? [])
+            .map((li) => Number(li.categoryId))
+            .filter((id) => Number.isFinite(id) && id > 0),
+        ),
+      ];
+      if (categoryIds.length === 0) {
+        return failFinalize("Invalid group checkout categories");
+      }
+      const placeholders = categoryIds.map(() => "?").join(", ");
+      const [categoryWindows] = await conn.query<RowDataPacket[]>(
+        `SELECT id, registration_opens_at, registration_closes_at
+         FROM event_categories
+         WHERE event_id = ? AND id IN (${placeholders})`,
+        [pay.event_id, ...categoryIds],
       );
-      if (groupWindowErr) {
-        return failFinalize(groupWindowErr.error);
+      const byId = new Map(
+        categoryWindows.map((c) => [Number(c.id), c] as const),
+      );
+      for (const categoryId of categoryIds) {
+        const cat = byId.get(categoryId);
+        if (!cat) {
+          return failFinalize("Category not found for group checkout");
+        }
+        const groupWindowErr = getRegistrationWindowError(
+          {
+            registration_opens_at: (groupEventWindow?.registration_opens_at ??
+              null) as string | null,
+            registration_closes_at: (groupEventWindow?.registration_closes_at ??
+              null) as string | null,
+            start_date: (groupEventWindow?.start_date as string | null) ?? null,
+            end_date: (groupEventWindow?.end_date as string | null) ?? null,
+          },
+          {
+            registration_opens_at: (cat.registration_opens_at as string | null) ?? null,
+            registration_closes_at: (cat.registration_closes_at as string | null) ?? null,
+          },
+        );
+        if (groupWindowErr) {
+          return failFinalize(groupWindowErr.error);
+        }
       }
 
       const groupResult = await finalizeGroupRegistrationOrder(
@@ -4241,8 +4230,10 @@ async function finalizeRegistrationAfterPayment(
     }
 
     const regUuid = newPublicUuid();
-    const { registrationNumber: regNumber, folioSegmentId } =
-      await nextRegistrationNumber(
+    let regNumber: string;
+    let folioSegmentId: number | null;
+    try {
+      const allocated = await nextRegistrationNumber(
         {
           eventId,
           categoryId: Number(category.id),
@@ -4253,6 +4244,14 @@ async function finalizeRegistrationAfterPayment(
         },
         conn,
       );
+      regNumber = allocated.registrationNumber;
+      folioSegmentId = allocated.folioSegmentId;
+    } catch (err) {
+      if (isFolioBlockFullError(err)) {
+        return failFinalize(err.message);
+      }
+      throw err;
+    }
     const qrToken = newQrToken();
     const priceCents =
       meta.breakdown?.listPriceCents ?? Number(pay.registration_amount_cents);
@@ -4863,6 +4862,16 @@ function buildApp() {
     newPublicUuid,
     sendEmail,
     appUrl: APP_URL,
+  });
+  registerEventBroadcastRoutes(app, {
+    pool,
+    requireOrganizer,
+    requireAdmin,
+    resend: resendClient,
+    fromEmail: FROM_EMAIL,
+    appUrl: APP_URL,
+    newPublicUuid,
+    normalizeLocale: (value) => normalizeLocale(value) as "es" | "en",
   });
   registerPublicTeamRoutes(app, pool, TEAM_MEMBER_COUNT_SQL);
   registerBlogRoutes(app, {
@@ -5773,7 +5782,7 @@ function registerAuthRoutes(app: express.Express) {
       const [rows] = await pool.query<RowDataPacket[]>(
         `SELECT om.id, om.email, om.first_name, om.last_name, om.role, om.organizer_id,
                 om.phone, om.avatar_url, om.preferred_language, om.preferred_theme,
-                om.last_login_at, om.created_at,
+                om.event_access_scope, om.last_login_at, om.created_at,
                 o.name AS organizer_name
          FROM organizer_members om
          JOIN organizers o ON o.id = om.organizer_id
@@ -5784,6 +5793,10 @@ function registerAuthRoutes(app: express.Express) {
         return res.status(404).json({ error: "Organizer member not found" });
       }
       const member = rows[0];
+      const [assignedRows] = await pool.query<RowDataPacket[]>(
+        `SELECT event_id FROM organizer_member_events WHERE organizer_member_id = ?`,
+        [member.id],
+      );
       res.json({
         member: {
           id: member.id,
@@ -5797,6 +5810,8 @@ function registerAuthRoutes(app: express.Express) {
           avatarUrl: member.avatar_url ?? null,
           preferredLanguage: member.preferred_language,
           preferredTheme: member.preferred_theme,
+          eventAccessScope: member.event_access_scope ?? "organization",
+          assignedEventIds: assignedRows.map((r) => Number(r.event_id)),
           lastLoginAt: member.last_login_at ?? null,
           createdAt: member.created_at,
         },
@@ -5824,7 +5839,7 @@ function registerAuthRoutes(app: express.Express) {
       const [rows] = await pool.query<RowDataPacket[]>(
         `SELECT om.id, om.email, om.first_name, om.last_name, om.role, om.organizer_id,
                 om.phone, om.avatar_url, om.preferred_language, om.preferred_theme,
-                om.last_login_at, om.created_at,
+                om.event_access_scope, om.last_login_at, om.created_at,
                 o.name AS organizer_name
          FROM organizer_members om
          JOIN organizers o ON o.id = om.organizer_id
@@ -5835,6 +5850,10 @@ function registerAuthRoutes(app: express.Express) {
         return res.status(404).json({ error: "Organizer member not found" });
       }
       const member = rows[0];
+      const [assignedRows] = await pool.query<RowDataPacket[]>(
+        `SELECT event_id FROM organizer_member_events WHERE organizer_member_id = ?`,
+        [member.id],
+      );
       res.json({
         member: {
           id: member.id,
@@ -5848,6 +5867,8 @@ function registerAuthRoutes(app: express.Express) {
           avatarUrl: member.avatar_url ?? null,
           preferredLanguage: member.preferred_language,
           preferredTheme: member.preferred_theme,
+          eventAccessScope: member.event_access_scope ?? "organization",
+          assignedEventIds: assignedRows.map((r) => Number(r.event_id)),
           lastLoginAt: member.last_login_at ?? null,
           createdAt: member.created_at,
         },
@@ -6783,7 +6804,8 @@ function registerMarketplaceRoutes(app: express.Express) {
       const [categories] = await pool.query<RowDataPacket[]>(
         `SELECT id, public_uuid, name, description, distance_km, difficulty, capacity,
               ${CATEGORY_SOLD_COUNT_UNALIASED_SQL} AS sold_count,
-              price_cents, currency, gender_restriction, min_age, max_age, waitlist_enabled, sort_order
+              price_cents, currency, gender_restriction, min_age, max_age, waitlist_enabled,
+              registration_opens_at, registration_closes_at, sort_order
        FROM event_categories
        WHERE event_id = ? AND is_active = 1
        ORDER BY sort_order ASC`,
@@ -7255,7 +7277,7 @@ function registerMarketplaceRoutes(app: express.Express) {
         );
         const maxPerOrder = Number(event.max_registrations_per_order) || 10;
 
-        let checkoutRail: "stripe" | "mercadopago" = "stripe";
+        let checkoutRail: "stripe" | "mercadopago" | "manual" = "stripe";
         let feePercent = resolveServiceFeePercent(
           event.service_fee_percent as number | string | null,
           event.org_fee_percent as number | string | null,
@@ -7305,6 +7327,9 @@ function registerMarketplaceRoutes(app: express.Express) {
         const priced = await validateAndPriceGroupCheckout(pool, {
           eventId: event.id as number,
           eventStartDate: String(event.start_date),
+          eventEndDate: (event.end_date as string | null) ?? null,
+          eventRegistrationOpensAt: (event.registration_opens_at as string | null) ?? null,
+          eventRegistrationClosesAt: (event.registration_closes_at as string | null) ?? null,
           purchaserAthleteId: athleteId,
           maxPerOrder,
           feePercent,
@@ -7744,10 +7769,12 @@ function registerMarketplaceRoutes(app: express.Express) {
               code: connectMode.code,
             });
           }
-          piParams = applyConnectToPaymentIntent(piParams, {
-            destinationAccountId: connectMode.stripeAccountId,
-            applicationFeeCents: totals.serviceFeeCents,
-          });
+          if (connectMode.mode === "destination") {
+            piParams = applyConnectToPaymentIntent(piParams, {
+              destinationAccountId: connectMode.stripeAccountId,
+              applicationFeeCents: totals.serviceFeeCents,
+            });
+          }
         }
 
         let pi: Stripe.PaymentIntent;
@@ -8040,7 +8067,7 @@ function registerMarketplaceRoutes(app: express.Express) {
         }
       }
 
-      let checkoutRail: "stripe" | "mercadopago" = "stripe";
+      let checkoutRail: "stripe" | "mercadopago" | "manual" = "stripe";
       let feePercent = resolveServiceFeePercent(
         event.service_fee_percent as number | string | null,
         event.org_fee_percent as number | string | null,
@@ -8505,7 +8532,7 @@ function registerMarketplaceRoutes(app: express.Express) {
       }
 
       if (
-        checkoutRail === "stripe" &&
+        (checkoutRail === "stripe" || checkoutRail === "manual") &&
         (!isStripeReadyForSimulation(isSimulation) ||
           !stripeClientForSimulation(isSimulation))
       ) {
@@ -8521,8 +8548,13 @@ function registerMarketplaceRoutes(app: express.Express) {
       }
 
       let connectDestinationAccountId: string | null = null;
-      let connectChargeMode: "destination" | "platform_test" = "destination";
-      if (totalCents > 0 && !isSimulation && checkoutRail === "stripe") {
+      let connectChargeMode: "destination" | "platform" | "platform_test" =
+        "destination";
+      if (
+        totalCents > 0 &&
+        !isSimulation &&
+        (checkoutRail === "stripe" || checkoutRail === "manual")
+      ) {
         const connectMode = await resolveCheckoutConnectMode(
           pool,
           event.organizer_id as number,
@@ -8538,7 +8570,11 @@ function registerMarketplaceRoutes(app: express.Express) {
             code: connectMode.code,
           });
         }
-        connectDestinationAccountId = connectMode.stripeAccountId;
+        if (connectMode.mode === "destination") {
+          connectDestinationAccountId = connectMode.stripeAccountId;
+        } else {
+          connectChargeMode = "platform";
+        }
       }
       if (isSimulation) {
         connectChargeMode = "platform_test";
@@ -10737,6 +10773,32 @@ function registerAdminRoutes(app: express.Express) {
     }
   });
 
+  app.get("/api/admin/email-settings", requireAdmin, async (_req, res) => {
+    const resendEventUpdatesTopic =
+      await fetchResendEventUpdatesTopicSetting(pool);
+    res.json({ resendEventUpdatesTopic });
+  });
+
+  app.patch("/api/admin/email-settings", requireAdmin, async (req, res) => {
+    const setting = normalizeResendEventUpdatesTopicSetting(
+      req.body?.resendEventUpdatesTopic,
+    );
+    if (!setting) {
+      return res.status(400).json({ error: "Invalid email settings payload" });
+    }
+    try {
+      await saveResendEventUpdatesTopicSetting(pool, setting);
+      res.json({ ok: true, resendEventUpdatesTopic: setting });
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : "Could not save email settings";
+      if (message.includes("platform_settings table missing")) {
+        return res.status(503).json({ error: message });
+      }
+      throw err;
+    }
+  });
+
   app.patch(
     "/api/admin/preferences",
     requireAdmin,
@@ -11017,3 +11079,5 @@ export default function handler(req: VercelRequest, res: VercelResponse) {
 export function createServer() {
   return buildApp();
 }
+
+export { createSession };

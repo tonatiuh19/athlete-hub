@@ -8,7 +8,6 @@ import type {
 import type { Pool, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import type {
   AchievementRow,
-  BulkMessageRequest,
   GamificationProfile,
   TeamMemberRow,
   TeamRow,
@@ -192,18 +191,6 @@ function mapAchievementRow(row: RowDataPacket): AchievementRow {
     earned_at: String(row.earned_at),
     event_id: row.event_id != null ? Number(row.event_id) : null,
   };
-}
-
-async function assertOrganizerOwnsEvent(
-  pool: Pool,
-  organizerId: number,
-  eventId: number,
-): Promise<boolean> {
-  const [rows] = await pool.query<RowDataPacket[]>(
-    "SELECT id FROM events WHERE id = ? AND organizer_id = ? AND deleted_at IS NULL LIMIT 1",
-    [eventId, organizerId],
-  );
-  return rows.length > 0;
 }
 
 async function awardTeamJoinAchievement(
@@ -531,71 +518,15 @@ export function registerPhase2Routes(app: Express, deps: Phase2Deps): void {
     },
   );
 
-  // ── Organizer bulk messaging ──────────────────────────────────────────────
+  // ── Organizer bulk messaging (deprecated — use event broadcasts) ─────────
   app.post(
     "/api/organizer/events/:eventId/messages/bulk",
     requireOrganizer,
-    async (req: AuthedRequest, res: Response) => {
-      const organizerId = req.auth!.organizerId;
-      if (!organizerId) {
-        return res.status(403).json({ error: "Organizer context missing" });
-      }
-
-      const eventId = Number(req.params.eventId);
-      if (!Number.isFinite(eventId)) {
-        return res.status(400).json({ error: "Invalid event id" });
-      }
-      if (!(await assertOrganizerOwnsEvent(pool, organizerId, eventId))) {
-        return res.status(404).json({ error: "Event not found" });
-      }
-
-      const body = (req.body ?? {}) as BulkMessageRequest;
-      const subject = String(body.subject ?? "").trim();
-      const messageBody = String(body.body ?? "").trim();
-      if (!subject || subject.length > 500) {
-        return res.status(400).json({ error: "subject required (max 500 chars)" });
-      }
-      if (!messageBody) {
-        return res.status(400).json({ error: "body required" });
-      }
-
-      const [registrants] = await pool.query<RowDataPacket[]>(
-        `SELECT r.athlete_id, a.email, a.first_name, a.last_name
-         FROM registrations r
-         JOIN athletes a ON a.id = r.athlete_id AND a.deleted_at IS NULL
-         WHERE r.event_id = ? AND r.status = 'confirmed' AND r.deleted_at IS NULL
-           AND a.email IS NOT NULL AND a.email <> ''`,
-        [eventId],
-      );
-
-      let queued = 0;
-      let skipped = 0;
-
-      for (const reg of registrants) {
-        const email = String(reg.email).trim();
-        if (!email) {
-          skipped += 1;
-          continue;
-        }
-        const html = messageBody.includes("<")
-          ? messageBody
-          : `<p>${messageBody.replace(/\n/g, "<br/>")}</p>`;
-        await pool.query<ResultSetHeader>(
-          `INSERT INTO notification_queue
-             (recipient_type, recipient_id, channel, to_address, subject, body, payload_json)
-           VALUES ('athlete', ?, 'email', ?, ?, ?, ?)`,
-          [
-            reg.athlete_id,
-            email,
-            subject,
-            html,
-            JSON.stringify({ event_id: eventId, type: "bulk_message" }),
-          ],
-        );
-        queued += 1;
-      }
-
-      res.json({ queued, skipped, total: registrants.length });
+    async (_req: AuthedRequest, res: Response) => {
+      return res.status(410).json({
+        error:
+          "Bulk messaging queue is deprecated. Use POST /api/organizer/events/:eventId/broadcasts instead.",
+      });
     },
   );
 

@@ -176,6 +176,32 @@ export default function WizardGroupCheckoutStep({
               })}
             </p>
             <div className="mt-3 space-y-1 text-xs text-muted-foreground">
+              {(checkout.registrationAmountCents != null ||
+                checkout.serviceFeeCents != null) &&
+              (checkout.serviceFeeCents ?? 0) > 0 ? (
+                <>
+                  <div className="flex justify-between">
+                    <span>{t("eventDetail.inscription")}</span>
+                    <span>
+                      {formatPriceMxn(
+                        checkout.registrationAmountCents ??
+                          Math.max(
+                            0,
+                            (checkout.amountCents ?? 0) -
+                              (checkout.serviceFeeCents ?? 0),
+                          ),
+                        i18n.language,
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>{t("eventDetail.serviceFee")}</span>
+                    <span>
+                      {formatPriceMxn(checkout.serviceFeeCents ?? 0, i18n.language)}
+                    </span>
+                  </div>
+                </>
+              ) : null}
               <div className="flex justify-between font-bold text-primary pt-1 border-t border-border">
                 <span>{t("eventDetail.total")}</span>
                 <span>{amountLabel}</span>
@@ -228,7 +254,7 @@ export default function WizardGroupCheckoutStep({
         </Button>
       ) : (
         <p className="text-sm text-destructive text-center">
-          {t("registrationWizard.checkout.paymentUnavailable")}
+          {t("registrationWizard.payment.unavailable")}
         </p>
       )}
 

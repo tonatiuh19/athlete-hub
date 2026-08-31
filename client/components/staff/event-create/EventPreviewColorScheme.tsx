@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
+import type { EventPreviewColorScheme } from "@shared/themePreference";
 import { cn } from "@/lib/utils";
 
-export type EventPreviewColorScheme = "light" | "dark";
+export type { EventPreviewColorScheme };
 
 export interface EventPreviewColorSchemeRootProps {
   scheme: EventPreviewColorScheme;

@@ -26,6 +26,7 @@ import { clearAthleteIntentionalLogout } from "@/utils/athleteSessionLogout";
 import { markSsoOAuthStarted, ssoTrace, installSsoNavigationProbe } from "@/utils/ssoTrace";
 import { useAppDispatch } from "@/store/hooks";
 import { useTranslation } from "react-i18next";
+import ClerkLoadedGate from "@/components/auth/ClerkLoadedGate";
 
 interface ClerkOAuthButtonsProps {
   onSuccess?: () => void;
@@ -217,5 +218,9 @@ function ClerkOAuthButtonsInner({
 
 export default function ClerkOAuthButtons(props: ClerkOAuthButtonsProps) {
   if (!isClerkEnabled) return <ClerkOAuthButtonsDisabled />;
-  return <ClerkOAuthButtonsInner {...props} />;
+  return (
+    <ClerkLoadedGate fallback={<ClerkOAuthButtonsDisabled />}>
+      <ClerkOAuthButtonsInner {...props} />
+    </ClerkLoadedGate>
+  );
 }

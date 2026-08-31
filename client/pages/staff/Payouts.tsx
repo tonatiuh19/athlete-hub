@@ -30,10 +30,12 @@ export default function StaffPayouts() {
   const canAccess = canAccessStaffPayouts(role === "admin", organizerRole);
 
   useEffect(() => {
+    if (!canAccess) return;
     void dispatch(fetchOrganizerPayoutStatus());
-  }, [dispatch]);
+  }, [dispatch, canAccess]);
 
   useEffect(() => {
+    if (!canAccess) return;
     const connect = searchParams.get("connect");
     if (connect === "return" || connect === "refresh") {
       void dispatch(syncOrganizerPayouts());
@@ -48,7 +50,7 @@ export default function StaffPayouts() {
         title: t("staffPortal.payouts.mpConnectError"),
       });
     }
-  }, [dispatch, searchParams, t, toast]);
+  }, [canAccess, dispatch, searchParams, t, toast]);
 
   if (!canAccess || !role) {
     return <Navigate to="/staff" replace />;

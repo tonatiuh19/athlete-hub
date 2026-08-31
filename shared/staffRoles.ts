@@ -58,3 +58,8 @@ export function canOrganizerViewAllPayments(role: string): boolean {
 export function canOrganizerViewSellerSalesSummary(role: string): boolean {
   return canOrganizerViewAllPayments(role);
 }
+
+/** Org-level analytics dashboard (not race-day ops roles). */
+export function canOrganizerViewAnalytics(role: string): boolean {
+  return ["owner", "organizer", "marketing", "finance"].includes(role);
+}

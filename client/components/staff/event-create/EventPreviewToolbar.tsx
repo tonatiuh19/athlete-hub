@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { Moon, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import EventPreviewDeviceIcon from "@/components/staff/event-create/EventPreviewDeviceIcon";
-import type { EventPreviewColorScheme } from "@/components/staff/event-create/EventPreviewColorScheme";
+import type { EventPreviewColorScheme } from "@shared/themePreference";
 import type { EventCreatePreviewDevice } from "@/components/staff/event-create/types";
 import { cn } from "@/lib/utils";
 

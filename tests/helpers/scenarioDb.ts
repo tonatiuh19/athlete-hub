@@ -1072,6 +1072,10 @@ export class RegistrationScenarioDb {
       return [[{ ...this.organizer }], []];
     }
 
+    if (q.includes("from organizer_payout_accounts")) {
+      return [[], []];
+    }
+
     if (q.includes("select stripe_connect_status from organizers") && q.includes("deleted_at is null")) {
       const organizerId = Number(params[0]);
       if (organizerId !== SCENARIO.organizerId) return [[], []];
@@ -1281,6 +1285,26 @@ export class RegistrationScenarioDb {
           (excludeId == null || r.id !== excludeId),
       );
       return [hit ? [{ id: hit.id }] : [], []];
+    }
+
+    if (
+      q.includes("select id, registration_opens_at, registration_closes_at") &&
+      q.includes("from event_categories") &&
+      q.includes("id in")
+    ) {
+      const eventId = Number(params[0]);
+      if (eventId !== SCENARIO.eventId) return [[], []];
+      const categoryIds = params.slice(1).map((p) => Number(p));
+      const rows = categoryIds
+        .filter((id) => id === SCENARIO.categoryId)
+        .map((id) => ({
+          id,
+          registration_opens_at:
+            (this.category.registration_opens_at as string | null) ?? null,
+          registration_closes_at:
+            (this.category.registration_closes_at as string | null) ?? null,
+        }));
+      return [rows, []];
     }
 
     if (q.includes("select 1 from event_categories") && q.includes("price_cents > 0")) {

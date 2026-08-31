@@ -184,15 +184,6 @@ export default function EventDetail() {
   const handleJoinWaitlist = useCallback(
     (category: EventCategory) => {
       if (!slug || !eventDetail) return;
-      const paymentsOk = eventDetail.payments_available ?? true;
-      if (isCategoryPaidCheckoutBlocked(category, paymentsOk)) {
-        toast({
-          variant: "destructive",
-          title: t("eventDetail.paymentsPausedTitle"),
-          description: t("eventDetail.paymentsPausedBody"),
-        });
-        return;
-      }
       const windowStatus = getRegistrationWindowStatus(eventDetail.event);
       if (!isRegistrationOpen(eventDetail.event)) {
         toast({
@@ -399,16 +390,14 @@ export default function EventDetail() {
     eventDescriptionPlainText(event.description) ||
     event.title;
 
+  /** Athlete-facing total — matches marketplace from_price_cents (pass-through includes fee). */
+  const athleteDisplayCents = (c: (typeof categories)[number]) =>
+    c.total_cents ?? c.price_cents;
+
   const minPrice = categories.reduce((min, c) => {
-    const displayCents = absorbAllPricing
-      ? (c.total_cents ?? c.price_cents)
-      : c.price_cents;
+    const displayCents = athleteDisplayCents(c);
     return displayCents != null && displayCents < min ? displayCents : min;
-  }, categories[0]
-    ? absorbAllPricing
-      ? (categories[0].total_cents ?? categories[0].price_cents)
-      : categories[0].price_cents
-    : Infinity);
+  }, categories[0] ? athleteDisplayCents(categories[0]) : Infinity);
 
   const heroImage = optimizeEventMediaUrl(event.hero_image_url, "detail");
   const bannerImage = optimizeEventMediaUrl(event.banner_image_url, "banner");
@@ -1101,23 +1090,32 @@ export default function EventDetail() {
                               <span className="text-muted-foreground">
                                 {absorbAllPricing
                                   ? t("eventDetail.finalPrice")
-                                  : t("eventDetail.inscription")}
+                                  : t("eventDetail.total")}
                               </span>
                               <div className="text-right">
                                 <span className="font-bold text-primary text-base">
-                                  {(absorbAllPricing
-                                    ? cat.total_formatted
-                                    : cat.price_formatted) ||
+                                  {cat.total_formatted ||
                                     formatPriceMxn(
-                                      absorbAllPricing
-                                        ? (cat.total_cents ?? cat.price_cents)
-                                        : cat.price_cents,
+                                      athleteDisplayCents(cat),
                                       i18n.language,
                                     )}
                                 </span>
                                 {absorbAllPricing ? (
                                   <p className="text-[10px] text-muted-foreground mt-0.5">
                                     {t("eventDetail.finalPriceIvaIncluded")}
+                                  </p>
+                                ) : (cat.service_fee_cents ?? 0) > 0 ? (
+                                  <p className="text-[10px] text-muted-foreground mt-0.5">
+                                    {t("eventDetail.inscription")}:{" "}
+                                    {cat.price_formatted ||
+                                      formatPriceMxn(cat.price_cents, i18n.language)}
+                                    {" · "}
+                                    {t("eventDetail.serviceFee")}:{" "}
+                                    {cat.service_fee_formatted ||
+                                      formatPriceMxn(
+                                        cat.service_fee_cents ?? 0,
+                                        i18n.language,
+                                      )}
                                   </p>
                                 ) : null}
                               </div>
@@ -1142,8 +1140,7 @@ export default function EventDetail() {
                                   !registrationOpen ||
                                   waiverMisconfigured ||
                                   joiningWaitlist ||
-                                  !eligibility.eligible ||
-                                  categoryPaidBlocked
+                                  !eligibility.eligible
                                 }
                                 className="w-full mt-4 bg-primary/10 text-primary border border-primary/40 hover:bg-primary/20"
                               >

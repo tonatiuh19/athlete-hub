@@ -21,7 +21,7 @@ import {
 } from "@/store/slices/staffPortalSlice";
 import { useGridListState } from "@/hooks/useGridListState";
 import { getDateFnsLocale, getNumberLocale } from "@/utils/dateLocale";
-import { canRefundStaffPayments, canStaffManageRegistrations } from "@/utils/staffNav";
+import { canRefundStaffPayments, canStaffManageRegistrations, canOrganizerEditEvents, canOrganizerRecordManualSale } from "@/utils/staffNav";
 import type { OrganizerRegistrationRow, StaffEventCategory, StaffRole } from "@shared/api";
 
 interface StaffEventRegistrationsPanelProps {
@@ -66,6 +66,11 @@ export default function StaffEventRegistrationsPanel({
     role === "admin",
     user?.type === "organizer" ? user.role : undefined,
   );
+  const organizerRole = user?.type === "organizer" ? user.role : undefined;
+  const canAddRegistration =
+    role === "admin" ||
+    canOrganizerEditEvents(organizerRole ?? "") ||
+    canOrganizerRecordManualSale(organizerRole ?? "");
   const folioEqualsBib = eventBibMode === "folio";
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
@@ -282,7 +287,7 @@ export default function StaffEventRegistrationsPanel({
             className="pl-9"
           />
         </div>
-        {categories.length > 0 ? (
+        {canAddRegistration && categories.length > 0 ? (
           <StaffAddRegistrationDialog
             eventId={eventId}
             role={role}

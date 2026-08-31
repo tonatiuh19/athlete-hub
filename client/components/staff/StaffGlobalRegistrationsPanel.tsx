@@ -25,7 +25,7 @@ import {
 import { useGridListState } from "@/hooks/useGridListState";
 import { getDateFnsLocale, getNumberLocale } from "@/utils/dateLocale";
 import { downloadCsv } from "@/utils/exportCsv";
-import { canRefundStaffPayments, canStaffManageRegistrations } from "@/utils/staffNav";
+import { canRefundStaffPayments, canStaffManageRegistrations, canOrganizerEditEvents, canOrganizerRecordManualSale } from "@/utils/staffNav";
 import type { OrganizerRegistrationRow, StaffRole } from "@shared/api";
 
 interface StaffGlobalRegistrationsPanelProps {
@@ -58,6 +58,11 @@ export default function StaffGlobalRegistrationsPanel({
     role === "admin",
     user?.type === "organizer" ? user.role : undefined,
   );
+  const organizerRole = user?.type === "organizer" ? user.role : undefined;
+  const canAddRegistration =
+    role === "admin" ||
+    canOrganizerEditEvents(organizerRole ?? "") ||
+    canOrganizerRecordManualSale(organizerRole ?? "");
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   const [eventId, setEventId] = useState("all");
@@ -330,14 +335,14 @@ export default function StaffGlobalRegistrationsPanel({
           }}
           allowAll
         />
-        {eventId !== "all" && (eventDetail?.categories?.length ?? 0) > 0 ? (
+        {canAddRegistration && eventId !== "all" && (eventDetail?.categories?.length ?? 0) > 0 ? (
           <StaffAddRegistrationDialog
             eventId={Number(eventId)}
             role={role}
             categories={eventDetail?.categories ?? []}
             onCreated={reload}
           />
-        ) : events.length > 0 ? (
+        ) : canAddRegistration && events.length > 0 ? (
           <StaffAddRegistrationDialog role={role} events={events} onCreated={reload} />
         ) : null}
         {eventId !== "all" ? (

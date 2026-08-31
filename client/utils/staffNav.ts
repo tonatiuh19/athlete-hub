@@ -6,6 +6,7 @@ import {
   canOrganizerManageSimulations as sharedCanOrganizerManageSimulations,
   canOrganizerRecordManualSale as sharedCanOrganizerRecordManualSale,
   canOrganizerViewAllPayments as sharedCanOrganizerViewAllPayments,
+  canOrganizerViewAnalytics as sharedCanOrganizerViewAnalytics,
   canOrganizerViewPayments as sharedCanOrganizerViewPayments,
   canOrganizerViewSellerSalesSummary as sharedCanOrganizerViewSellerSalesSummary,
 } from "@shared/staffRoles";
@@ -17,7 +18,6 @@ import {
   FileText,
   Globe,
   LayoutDashboard,
-  Mail,
   Settings,
   UserCog,
   Users,
@@ -30,23 +30,8 @@ export interface StaffNavItem {
   icon: LucideIcon;
 }
 
-const MESSAGING_NAV: StaffNavItem = {
-  to: "/staff/messaging",
-  labelKey: "staffPortal.nav.messaging",
-  icon: Mail,
-};
-
-function withMessagingNav(items: StaffNavItem[], role: string): StaffNavItem[] {
-  if (!canOrganizerEditEvents(role)) return items;
-  const settingsIdx = items.findIndex((i) => i.to === "/staff/settings");
-  if (settingsIdx >= 0) {
-    return [
-      ...items.slice(0, settingsIdx),
-      MESSAGING_NAV,
-      ...items.slice(settingsIdx),
-    ];
-  }
-  return [...items, MESSAGING_NAV];
+function withMessagingNav(items: StaffNavItem[], _role?: string): StaffNavItem[] {
+  return items;
 }
 
 const BLOG_NAV: StaffNavItem = {
@@ -118,14 +103,15 @@ function organizerNav(role: string): StaffNavItem[] {
     case "marketing":
       return withMessagingNav([dashboard, events, BLOG_NAV, analytics, settings], role);
     case "finance":
-      return withMessagingNav([dashboard, registrations, payments, payouts, analytics, settings], role);
+      return withMessagingNav(
+        [dashboard, events, registrations, payments, payouts, analytics, settings],
+        role,
+      );
     case "seller":
       return [dashboard, payments, settings];
     case "sponsor":
       return withMessagingNav([dashboard, events, settings], role);
     case "owner":
-    case "organizer":
-    default:
       return withMessagingNav(
         [
           dashboard,
@@ -140,6 +126,21 @@ function organizerNav(role: string): StaffNavItem[] {
         ],
         role,
       );
+    case "organizer":
+    default:
+      return withMessagingNav(
+        [
+          dashboard,
+          events,
+          BLOG_NAV,
+          registrations,
+          payments,
+          payouts,
+          analytics,
+          settings,
+        ],
+        role,
+      );
   }
 }
 
@@ -150,6 +151,10 @@ export function getStaffNav(isAdmin: boolean, organizerRole?: string): StaffNavI
 
 export function canOrganizerEditEvents(role: string): boolean {
   return sharedCanOrganizerEditEvents(role);
+}
+
+export function canOrganizerViewAnalytics(role: string): boolean {
+  return sharedCanOrganizerViewAnalytics(role);
 }
 
 export function canOrganizerManageRegistrations(role: string): boolean {
@@ -200,6 +205,22 @@ export function canViewSellerSalesSummary(isAdmin: boolean, organizerRole?: stri
 export function canAccessStaffPayouts(isAdmin: boolean, organizerRole?: string): boolean {
   if (isAdmin) return false;
   return ["owner", "organizer", "finance"].includes(organizerRole ?? "");
+}
+
+/**
+ * Where staff open payout / Connect setup.
+ * Admins must not use `/staff/payouts` (organizer-only JWT routes) — that 401s and clears the staff session.
+ * When `organizerId` is known, deep-link into People → that organizer’s sheet.
+ */
+export function staffPayoutSetupPath(
+  isAdmin: boolean,
+  organizerId?: number | null,
+): string {
+  if (!isAdmin) return "/staff/payouts";
+  if (organizerId != null && Number.isFinite(organizerId) && organizerId > 0) {
+    return `/staff/people?tab=organizers&organizerId=${organizerId}`;
+  }
+  return "/staff/people?tab=organizers";
 }
 
 /** Refund permissions — sellers can record sales but not refund. */

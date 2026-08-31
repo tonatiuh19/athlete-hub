@@ -1,22 +1,14 @@
 import type { LucideIcon } from "lucide-react";
 import {
   Banknote,
-  ClipboardList,
-  FileText,
-  Flag,
-  ImageIcon,
   LayoutDashboard,
-  ListOrdered,
-  Map,
-  Percent,
+  Mail,
+  Pencil,
   Settings2,
-  Sparkles,
   Ticket,
   TrendingUp,
   Trophy,
-  UserCheck,
   Users,
-  Waves,
 } from "lucide-react";
 import {
   canOrganizerEditEvents,
@@ -29,32 +21,11 @@ export type EventConsoleRouteSection =
   | "overview"
   | "edit"
   | "ops"
+  | "comunicacion"
   | "results"
   | "cobros"
   | "insights"
   | "advanced";
-
-export type EventConsoleNavGroupId =
-  | "main"
-  | "setup"
-  | "operate"
-  | "money"
-  | "more";
-
-export type EventConsoleNavItem = {
-  id: string;
-  /** Relative path under `/staff/events/:eventId` (no leading slash). */
-  path: string;
-  labelKey: string;
-  icon: LucideIcon;
-  group: EventConsoleNavGroupId;
-  /** When set, highlight while on edit with this tab. */
-  editTab?: string;
-  /** When set, highlight while on ops with this tab. */
-  opsTab?: string;
-  /** Admin always; organizers via this check. */
-  visible: (ctx: EventConsoleAccessCtx) => boolean;
-};
 
 export type EventConsoleAccessCtx = {
   isAdmin: boolean;
@@ -103,154 +74,221 @@ export function isEventConsoleOpsTab(tab: string | null | undefined): boolean {
   return Boolean(tab && OPS_TABS.has(tab));
 }
 
-export const EVENT_CONSOLE_NAV: EventConsoleNavItem[] = [
+/**
+ * Boletópolis-style nav node: parents carry icons + optional children;
+ * children are leaf deep-links (no icon in the tree UI).
+ */
+export type EventConsoleNavNode = {
+  id: string;
+  /** Relative path under `/staff/events/:eventId` (no leading slash). */
+  path: string;
+  labelKey: string;
+  icon?: LucideIcon;
+  /** When set, highlight while on edit with this tab. */
+  editTab?: string;
+  /** When set, highlight while on ops with this tab. */
+  opsTab?: string;
+  visible: (ctx: EventConsoleAccessCtx) => boolean;
+  children?: EventConsoleNavNode[];
+};
+
+/** @deprecated Prefer EventConsoleNavNode — kept for call-site typing. */
+export type EventConsoleNavItem = EventConsoleNavNode;
+
+export const EVENT_CONSOLE_TREE: EventConsoleNavNode[] = [
   {
     id: "overview",
     path: "overview",
     labelKey: "staffPortal.eventConsole.nav.overview",
     icon: LayoutDashboard,
-    group: "main",
     visible: always,
   },
   {
     id: "edit",
     path: "edit",
     labelKey: "staffPortal.eventConsole.nav.edit",
-    icon: ClipboardList,
-    group: "setup",
+    icon: Pencil,
     visible: editorsOnly,
+    children: [
+      {
+        id: "details",
+        path: "edit?tab=details",
+        labelKey: "staffPortal.eventConsole.nav.details",
+        editTab: "details",
+        visible: editorsOnly,
+      },
+      {
+        id: "location",
+        path: "edit?tab=location",
+        labelKey: "staffPortal.eventConsole.nav.location",
+        editTab: "location",
+        visible: editorsOnly,
+      },
+      {
+        id: "checkin",
+        path: "edit?tab=checkin",
+        labelKey: "staffPortal.eventConsole.nav.checkinWindow",
+        editTab: "checkin",
+        visible: editorsOnly,
+      },
+      {
+        id: "registration",
+        path: "edit?tab=registration",
+        labelKey: "staffPortal.eventConsole.nav.registration",
+        editTab: "registration",
+        visible: editorsOnly,
+      },
+      {
+        id: "description",
+        path: "edit?tab=description",
+        labelKey: "staffPortal.eventConsole.nav.description",
+        editTab: "description",
+        visible: editorsOnly,
+      },
+      {
+        id: "images",
+        path: "edit?tab=images",
+        labelKey: "staffPortal.eventConsole.nav.images",
+        editTab: "images",
+        visible: editorsOnly,
+      },
+      {
+        id: "media",
+        path: "edit?tab=media",
+        labelKey: "staffPortal.eventConsole.nav.media",
+        editTab: "media",
+        visible: editorsOnly,
+      },
+      {
+        id: "course",
+        path: "edit?tab=course",
+        labelKey: "staffPortal.eventConsole.nav.course",
+        editTab: "course",
+        visible: editorsOnly,
+      },
+      {
+        id: "waiver",
+        path: "edit?tab=waiver",
+        labelKey: "staffPortal.eventConsole.nav.waiver",
+        editTab: "waiver",
+        visible: editorsOnly,
+      },
+      {
+        id: "sponsors",
+        path: "edit?tab=sponsors",
+        labelKey: "staffPortal.eventConsole.nav.sponsors",
+        editTab: "sponsors",
+        visible: editorsOnly,
+      },
+      {
+        id: "policies",
+        path: "edit?tab=policies",
+        labelKey: "staffPortal.eventConsole.nav.policies",
+        editTab: "policies",
+        visible: ({ isAdmin }) => isAdmin,
+      },
+    ],
   },
   {
-    id: "details",
-    path: "edit?tab=details",
-    labelKey: "staffPortal.eventConsole.nav.details",
-    icon: ClipboardList,
-    group: "setup",
-    editTab: "details",
-    visible: editorsOnly,
-  },
-  {
-    id: "categories",
+    id: "tickets",
     path: "edit?tab=categories",
-    labelKey: "staffPortal.eventConsole.nav.categories",
+    labelKey: "staffPortal.eventConsole.nav.tickets",
     icon: Ticket,
-    group: "setup",
-    editTab: "categories",
     visible: editorsOnly,
-  },
-  {
-    id: "discounts",
-    path: "edit?tab=discounts",
-    labelKey: "staffPortal.eventConsole.nav.discounts",
-    icon: Percent,
-    group: "setup",
-    editTab: "discounts",
-    visible: editorsOnly,
-  },
-  {
-    id: "folios",
-    path: "edit?tab=folios",
-    labelKey: "staffPortal.eventConsole.nav.folios",
-    icon: Flag,
-    group: "setup",
-    editTab: "folios",
-    visible: editorsOnly,
-  },
-  {
-    id: "fields",
-    path: "edit?tab=fields",
-    labelKey: "staffPortal.eventConsole.nav.fields",
-    icon: ListOrdered,
-    group: "setup",
-    editTab: "fields",
-    visible: editorsOnly,
-  },
-  {
-    id: "waves",
-    path: "edit?tab=waves",
-    labelKey: "staffPortal.eventConsole.nav.waves",
-    icon: Waves,
-    group: "setup",
-    editTab: "waves",
-    visible: editorsOnly,
-  },
-  {
-    id: "extras",
-    path: "edit?tab=extras",
-    labelKey: "staffPortal.eventConsole.nav.extras",
-    icon: Sparkles,
-    group: "setup",
-    editTab: "extras",
-    visible: editorsOnly,
-  },
-  {
-    id: "course",
-    path: "edit?tab=course",
-    labelKey: "staffPortal.eventConsole.nav.course",
-    icon: Map,
-    group: "setup",
-    editTab: "course",
-    visible: editorsOnly,
-  },
-  {
-    id: "media",
-    path: "edit?tab=media",
-    labelKey: "staffPortal.eventConsole.nav.media",
-    icon: ImageIcon,
-    group: "setup",
-    editTab: "media",
-    visible: editorsOnly,
-  },
-  {
-    id: "waiver",
-    path: "edit?tab=waiver",
-    labelKey: "staffPortal.eventConsole.nav.waiver",
-    icon: FileText,
-    group: "setup",
-    editTab: "waiver",
-    visible: editorsOnly,
-  },
-  {
-    id: "waitlist-setup",
-    path: "edit?tab=waitlist",
-    labelKey: "staffPortal.eventConsole.nav.waitlistSetup",
-    icon: Users,
-    group: "setup",
-    editTab: "waitlist",
-    visible: editorsOnly,
+    children: [
+      {
+        id: "categories",
+        path: "edit?tab=categories",
+        labelKey: "staffPortal.eventConsole.nav.categories",
+        editTab: "categories",
+        visible: editorsOnly,
+      },
+      {
+        id: "discounts",
+        path: "edit?tab=discounts",
+        labelKey: "staffPortal.eventConsole.nav.discounts",
+        editTab: "discounts",
+        visible: editorsOnly,
+      },
+      {
+        id: "folios",
+        path: "edit?tab=folios",
+        labelKey: "staffPortal.eventConsole.nav.folios",
+        editTab: "folios",
+        visible: editorsOnly,
+      },
+      {
+        id: "fields",
+        path: "edit?tab=fields",
+        labelKey: "staffPortal.eventConsole.nav.fields",
+        editTab: "fields",
+        visible: editorsOnly,
+      },
+      {
+        id: "waves",
+        path: "edit?tab=waves",
+        labelKey: "staffPortal.eventConsole.nav.waves",
+        editTab: "waves",
+        visible: editorsOnly,
+      },
+      {
+        id: "extras",
+        path: "edit?tab=extras",
+        labelKey: "staffPortal.eventConsole.nav.extras",
+        editTab: "extras",
+        visible: editorsOnly,
+      },
+      {
+        id: "waitlist-setup",
+        path: "edit?tab=waitlist",
+        labelKey: "staffPortal.eventConsole.nav.waitlistSetup",
+        editTab: "waitlist",
+        visible: editorsOnly,
+      },
+    ],
   },
   {
     id: "ops",
     path: "ops",
     labelKey: "staffPortal.eventConsole.nav.ops",
     icon: Users,
-    group: "operate",
     visible: regsOnly,
+    children: [
+      {
+        id: "ops-registrations",
+        path: "ops",
+        labelKey: "staffPortal.eventConsole.nav.registrations",
+        opsTab: "registrations",
+        visible: regsOnly,
+      },
+      {
+        id: "ops-waitlist",
+        path: "ops?tab=waitlist",
+        labelKey: "staffPortal.eventConsole.nav.waitlistOps",
+        opsTab: "waitlist",
+        visible: regsOnly,
+      },
+      {
+        id: "ops-checkin",
+        path: "ops?tab=checkin",
+        labelKey: "staffPortal.eventConsole.nav.checkin",
+        opsTab: "checkin",
+        visible: regsOnly,
+      },
+    ],
   },
   {
-    id: "ops-waitlist",
-    path: "ops?tab=waitlist",
-    labelKey: "staffPortal.eventConsole.nav.waitlistOps",
-    icon: ListOrdered,
-    group: "operate",
-    opsTab: "waitlist",
-    visible: regsOnly,
-  },
-  {
-    id: "ops-checkin",
-    path: "ops?tab=checkin",
-    labelKey: "staffPortal.eventConsole.nav.checkin",
-    icon: UserCheck,
-    group: "operate",
-    opsTab: "checkin",
-    visible: regsOnly,
+    id: "comunicacion",
+    path: "comunicacion",
+    labelKey: "staffPortal.eventConsole.nav.comunicacion",
+    icon: Mail,
+    visible: editorsOnly,
   },
   {
     id: "results",
     path: "results",
     labelKey: "staffPortal.eventConsole.nav.results",
     icon: Trophy,
-    group: "operate",
     visible: resultsOnly,
   },
   {
@@ -258,7 +296,6 @@ export const EVENT_CONSOLE_NAV: EventConsoleNavItem[] = [
     path: "cobros",
     labelKey: "staffPortal.eventConsole.nav.cobros",
     icon: Banknote,
-    group: "money",
     visible: paymentsOnly,
   },
   {
@@ -266,7 +303,6 @@ export const EVENT_CONSOLE_NAV: EventConsoleNavItem[] = [
     path: "insights",
     labelKey: "staffPortal.eventConsole.nav.insights",
     icon: TrendingUp,
-    group: "money",
     visible: insightsOnly,
   },
   {
@@ -274,34 +310,49 @@ export const EVENT_CONSOLE_NAV: EventConsoleNavItem[] = [
     path: "advanced",
     labelKey: "staffPortal.eventConsole.nav.advanced",
     icon: Settings2,
-    group: "more",
     visible: editorsOnly,
   },
 ];
 
-export const EVENT_CONSOLE_GROUP_LABEL_KEYS: Record<
-  EventConsoleNavGroupId,
-  string
-> = {
-  main: "staffPortal.eventConsole.groups.main",
-  setup: "staffPortal.eventConsole.groups.setup",
-  operate: "staffPortal.eventConsole.groups.operate",
-  money: "staffPortal.eventConsole.groups.money",
-  more: "staffPortal.eventConsole.groups.more",
-};
+/** Flat list for tests / legacy callers (depth-first). */
+export function flattenEventConsoleNav(
+  nodes: EventConsoleNavNode[] = EVENT_CONSOLE_TREE,
+): EventConsoleNavNode[] {
+  const out: EventConsoleNavNode[] = [];
+  for (const node of nodes) {
+    out.push(node);
+    if (node.children?.length) {
+      out.push(...flattenEventConsoleNav(node.children));
+    }
+  }
+  return out;
+}
 
-export const EVENT_CONSOLE_GROUP_ORDER: EventConsoleNavGroupId[] = [
-  "main",
-  "setup",
-  "operate",
-  "money",
-  "more",
-];
+/** @deprecated Use EVENT_CONSOLE_TREE — flat projection of the tree. */
+export const EVENT_CONSOLE_NAV: EventConsoleNavNode[] =
+  flattenEventConsoleNav(EVENT_CONSOLE_TREE);
 
+export function getVisibleEventConsoleTree(
+  ctx: EventConsoleAccessCtx,
+  nodes: EventConsoleNavNode[] = EVENT_CONSOLE_TREE,
+): EventConsoleNavNode[] {
+  return nodes
+    .filter((node) => node.visible(ctx))
+    .map((node) => {
+      if (!node.children?.length) return node;
+      const children = getVisibleEventConsoleTree(ctx, node.children);
+      return { ...node, children };
+    });
+}
+
+/**
+ * Flat visible nodes (parents + children). Prefer
+ * {@link getVisibleEventConsoleTree} for the sidebar.
+ */
 export function getVisibleEventConsoleNav(
   ctx: EventConsoleAccessCtx,
-): EventConsoleNavItem[] {
-  return EVENT_CONSOLE_NAV.filter((item) => item.visible(ctx));
+): EventConsoleNavNode[] {
+  return flattenEventConsoleNav(getVisibleEventConsoleTree(ctx));
 }
 
 export function canAccessEventConsoleSection(
@@ -315,6 +366,8 @@ export function canAccessEventConsoleSection(
       return editorsOnly(ctx);
     case "ops":
       return regsOnly(ctx);
+    case "comunicacion":
+      return editorsOnly(ctx);
     case "results":
       return resultsOnly(ctx);
     case "cobros":
@@ -387,41 +440,66 @@ export function eventConsolePaymentsPath(eventId: number): string {
   return `/staff/payments?eventId=${eventId}`;
 }
 
-/** Match active nav item from location. */
-export function isEventConsoleNavActive(
-  item: EventConsoleNavItem,
-  pathname: string,
-  search: string,
-): boolean {
+function parseConsoleRest(pathname: string): { restPath: string } {
   const baseMatch = pathname.match(/\/staff\/events\/\d+(?:\/(.*))?$/);
   const rest = baseMatch?.[1] ?? "";
   const [restPath] = rest.split("?");
+  return { restPath };
+}
+
+/** Match exact leaf / parent self-link (not “any child”). */
+export function isEventConsoleNavActive(
+  item: EventConsoleNavNode,
+  pathname: string,
+  search: string,
+): boolean {
+  const { restPath } = parseConsoleRest(pathname);
   const tab = new URLSearchParams(search).get("tab");
 
   if (item.opsTab) {
     return restPath === "ops" && (tab ?? "registrations") === item.opsTab;
   }
-  if (item.path === "ops" || item.path.startsWith("ops?")) {
-    if (restPath !== "ops") return false;
-    const dedicated = EVENT_CONSOLE_NAV.some(
-      (n) => n.opsTab && n.opsTab === (tab ?? "registrations"),
-    );
-    // Parent Operación active for registrations (default) only
-    return !dedicated && (!tab || tab === "registrations");
-  }
 
   if (item.editTab) {
     return restPath === "edit" && tab === item.editTab;
   }
+
+  // Parent with children: exact active only on its own default path
+  // (edit overview / ops default handled via children registrations).
+  if (item.children?.length) {
+    if (item.id === "edit") {
+      return restPath === "edit" && (!tab || tab === "overview");
+    }
+    // tickets / ops: parent highlights via children only
+    if (item.id === "ops" || item.id === "tickets") {
+      return false;
+    }
+    return restPath === item.path;
+  }
+
+  if (item.path === "ops" || item.path.startsWith("ops?")) {
+    return restPath === "ops" && (!tab || tab === "registrations");
+  }
+
   if (item.path.startsWith("edit")) {
     if (restPath !== "edit") return false;
     if (!tab || tab === "overview") return true;
-    const dedicated = EVENT_CONSOLE_NAV.some(
-      (n) => n.editTab && n.editTab === tab,
-    );
-    return !dedicated;
+    return false;
   }
+
   return restPath === item.path || (item.path === "overview" && restPath === "");
+}
+
+/** Parent chrome: active when this node or any descendant matches. */
+export function isEventConsoleBranchActive(
+  item: EventConsoleNavNode,
+  pathname: string,
+  search: string,
+): boolean {
+  if (isEventConsoleNavActive(item, pathname, search)) return true;
+  return (item.children ?? []).some((child) =>
+    isEventConsoleBranchActive(child, pathname, search),
+  );
 }
 
 export function isStaffEventConsolePath(pathname: string): boolean {

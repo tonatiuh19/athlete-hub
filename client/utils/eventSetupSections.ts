@@ -96,7 +96,8 @@ export const EVENT_SETUP_SECTIONS: EventSetupSectionDef[] = [
   },
   {
     id: "media",
-    tab: "media",
+    /** Cover images (hero + banner) live under the Images edit tab. */
+    tab: "images",
     level: "recommended",
     icon: ImageIcon,
     order: 8,

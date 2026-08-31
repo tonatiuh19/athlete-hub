@@ -12,39 +12,69 @@ function Calendar({
   classNames,
   showOutsideDays = true,
   captionLayout = "label",
+  navLayout = "around",
+  fixedWeeks = true,
+  components,
   ...props
 }: CalendarProps) {
   const defaultClassNames = getDefaultClassNames();
+  const navBtn = cn(
+    buttonVariants({ variant: "ghost" }),
+    "relative z-10 shrink-0 p-0 pointer-events-auto",
+    "inline-flex items-center justify-center text-foreground",
+    "opacity-90 hover:bg-primary/10 hover:text-primary hover:opacity-100",
+    "focus-visible:ring-1 focus-visible:ring-primary/40",
+  );
 
   return (
     <DayPicker
       showOutsideDays={showOutsideDays}
       captionLayout={captionLayout}
-      className={cn("p-3 [--cell-size:2.25rem]", className)}
+      navLayout={navLayout}
+      fixedWeeks={fixedWeeks}
+      className={cn(
+        "p-3 [--cell-size:2.25rem] [--calendar-nav-size:2rem]",
+        "w-[calc(var(--cell-size)*7+1.5rem)] max-w-full",
+        className,
+      )}
       classNames={{
-        root: cn("w-fit", defaultClassNames.root),
-        months: cn("relative flex flex-col gap-3", defaultClassNames.months),
-        month: cn("flex w-full flex-col gap-3", defaultClassNames.month),
+        root: cn("w-full", defaultClassNames.root),
+        months: cn(
+          "relative flex w-full flex-col gap-3",
+          defaultClassNames.months,
+        ),
+        /*
+         * Header = 3 equal-edge columns so the month label is truly centered
+         * between prev/next (RDP absolute "around" layout was off-center).
+         */
+        month: cn(
+          "grid w-full grid-cols-[var(--calendar-nav-size)_minmax(0,1fr)_var(--calendar-nav-size)] gap-y-3",
+          defaultClassNames.month,
+        ),
         month_caption: cn(
-          "relative flex h-9 w-full items-center justify-center",
+          "col-start-2 row-start-1 flex h-[var(--calendar-nav-size)] min-w-0 items-center justify-center",
           defaultClassNames.month_caption,
         ),
         nav: cn(
-          "absolute inset-x-0 top-0 flex items-center justify-between",
+          "col-span-3 row-start-1 flex h-[var(--calendar-nav-size)] items-center justify-between pointer-events-none",
           defaultClassNames.nav,
         ),
         button_previous: cn(
-          buttonVariants({ variant: "ghost" }),
-          "h-8 w-8 p-0 text-primary opacity-90 hover:bg-primary/10 hover:text-primary hover:opacity-100",
+          navBtn,
+          "col-start-1 row-start-1 size-[var(--calendar-nav-size)] justify-self-center touch-manipulation",
           defaultClassNames.button_previous,
         ),
         button_next: cn(
-          buttonVariants({ variant: "ghost" }),
-          "h-8 w-8 p-0 text-primary opacity-90 hover:bg-primary/10 hover:text-primary hover:opacity-100",
+          navBtn,
+          "col-start-3 row-start-1 size-[var(--calendar-nav-size)] justify-self-center touch-manipulation",
           defaultClassNames.button_next,
         ),
+        month_grid: cn(
+          "col-span-3 row-start-2 w-full",
+          defaultClassNames.month_grid,
+        ),
         dropdowns: cn(
-          "flex w-full items-center justify-center gap-2 text-sm font-medium",
+          "flex w-full items-center justify-center gap-1.5 text-sm font-medium",
           defaultClassNames.dropdowns,
         ),
         dropdown_root: cn(
@@ -55,17 +85,23 @@ function Calendar({
           "absolute inset-0 cursor-pointer opacity-0",
           defaultClassNames.dropdown,
         ),
-        caption_label: cn("text-sm font-semibold", defaultClassNames.caption_label),
-        weekdays: cn("flex", defaultClassNames.weekdays),
+        caption_label: cn(
+          "block w-full truncate text-center text-sm font-semibold capitalize leading-none",
+          defaultClassNames.caption_label,
+        ),
+        weekdays: cn("flex w-full", defaultClassNames.weekdays),
         weekday: cn(
-          "text-muted-foreground w-9 text-[0.7rem] font-medium uppercase tracking-wide",
+          "text-muted-foreground flex-1 text-center text-[0.7rem] font-medium uppercase tracking-wide",
           defaultClassNames.weekday,
         ),
         week: cn("mt-1 flex w-full", defaultClassNames.week),
-        day: cn("relative p-0 text-center", defaultClassNames.day),
+        day: cn(
+          "relative flex-1 p-0 text-center aspect-square",
+          defaultClassNames.day,
+        ),
         day_button: cn(
           buttonVariants({ variant: "ghost" }),
-          "h-9 w-9 p-0 font-normal transition-colors rounded-md",
+          "size-full max-h-[var(--cell-size)] max-w-[var(--cell-size)] mx-auto p-0 font-normal transition-colors rounded-md touch-manipulation",
           "hover:bg-primary/10 hover:text-foreground",
           "aria-selected:bg-primary aria-selected:text-primary-foreground",
           "aria-selected:hover:bg-primary aria-selected:hover:text-primary-foreground",
@@ -89,15 +125,21 @@ function Calendar({
         ...classNames,
       }}
       components={{
-        Chevron: ({ orientation, className: chevronClassName, ...rest }) => {
-          if (orientation === "left") {
-            return <ChevronLeft className={cn("h-4 w-4", chevronClassName)} {...rest} />;
-          }
-          if (orientation === "right") {
-            return <ChevronRight className={cn("h-4 w-4", chevronClassName)} {...rest} />;
-          }
-          return <ChevronDown className={cn("h-4 w-4", chevronClassName)} {...rest} />;
+        Chevron: ({ orientation }) => {
+          const Icon =
+            orientation === "left"
+              ? ChevronLeft
+              : orientation === "right"
+                ? ChevronRight
+                : ChevronDown;
+          return (
+            <Icon
+              className="h-4 w-4 shrink-0 fill-none stroke-current text-foreground"
+              aria-hidden
+            />
+          );
         },
+        ...components,
       }}
       {...props}
     />

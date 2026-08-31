@@ -25,6 +25,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { createStaffRegistration, fetchStaffEventDetail } from "@/store/slices/staffPortalSlice";
 import type { StaffEventCategory, StaffEventRow, StaffRole } from "@shared/api";
+import { canOrganizerEditEvents, canOrganizerRecordManualSale } from "@/utils/staffNav";
 
 const schema = Yup.object({
   athlete_email: Yup.string().email("Invalid email").required("Required"),
@@ -57,8 +58,15 @@ export default function StaffAddRegistrationDialog({
     eventDetail,
     loadingEventDetail,
   } = useAppSelector((s) => s.staffPortal);
+  const { user } = useAppSelector((s) => s.staffAuth);
   const [open, setOpen] = useState(false);
   const [pickedEventId, setPickedEventId] = useState("");
+
+  const organizerRole = user?.type === "organizer" ? user.role : undefined;
+  const canEdit =
+    role === "admin" || canOrganizerEditEvents(organizerRole ?? "");
+  const manualSaleOnly =
+    !canEdit && canOrganizerRecordManualSale(organizerRole ?? "");
 
   const resolvedEventId =
     fixedEventId ?? (pickedEventId ? Number(pickedEventId) : undefined);
@@ -80,8 +88,8 @@ export default function StaffAddRegistrationDialog({
     initialValues: {
       athlete_email: "",
       event_category_id: "",
-      comp: true,
-      manual_sale: false,
+      comp: !manualSaleOnly,
+      manual_sale: manualSaleOnly,
       create_guest: false,
       guest_first_name: "",
       guest_last_name: "",
@@ -102,8 +110,8 @@ export default function StaffAddRegistrationDialog({
           body: {
             athlete_email: values.athlete_email.trim(),
             event_category_id: Number(values.event_category_id),
-            comp: values.manual_sale ? false : values.comp,
-            manual_sale: values.manual_sale || undefined,
+            comp: values.manual_sale || manualSaleOnly ? false : values.comp,
+            manual_sale: values.manual_sale || manualSaleOnly || undefined,
             create_guest: values.create_guest || undefined,
             guest_first_name: values.create_guest ? values.guest_first_name.trim() : undefined,
             guest_last_name: values.create_guest ? values.guest_last_name.trim() : undefined,
@@ -238,19 +246,22 @@ export default function StaffAddRegistrationDialog({
             <Label htmlFor="bib">{t("staffPortal.registrations.bibOptional")}</Label>
             <Input id="bib" {...formik.getFieldProps("bib_number")} />
           </div>
+          {!manualSaleOnly ? (
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox
+                checked={formik.values.comp && !formik.values.manual_sale}
+                onCheckedChange={(v) => {
+                  formik.setFieldValue("comp", Boolean(v));
+                  if (v) formik.setFieldValue("manual_sale", false);
+                }}
+              />
+              {t("staffPortal.registrations.modeComp")}
+            </label>
+          ) : null}
           <label className="flex items-center gap-2 text-sm">
             <Checkbox
-              checked={formik.values.comp && !formik.values.manual_sale}
-              onCheckedChange={(v) => {
-                formik.setFieldValue("comp", Boolean(v));
-                if (v) formik.setFieldValue("manual_sale", false);
-              }}
-            />
-            {t("staffPortal.registrations.modeComp")}
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <Checkbox
-              checked={formik.values.manual_sale}
+              checked={formik.values.manual_sale || manualSaleOnly}
+              disabled={manualSaleOnly}
               onCheckedChange={(v) => {
                 formik.setFieldValue("manual_sale", Boolean(v));
                 if (v) formik.setFieldValue("comp", false);

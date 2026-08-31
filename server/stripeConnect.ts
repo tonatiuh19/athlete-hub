@@ -15,11 +15,17 @@ import {
 import type { AuthedRequest } from "./staffPortal.js";
 import { buildMpChecklist, isMercadoPagoConfigured, registerMercadoPagoRoutes } from "./mercadoPago.js";
 import {
+  listAccounts,
+  organizerHasVerifiedDefaultPayoutAccount,
+  registerOrganizerPayoutAccountRoutes,
+} from "./organizerPayoutAccounts.js";
+import {
   isPayoutRail,
   resolveCheckoutRail,
   resolveServiceFeePercentForRail,
   type PayoutRail,
 } from "../shared/payoutRail.js";
+import type { OrganizerPayoutAccountPublic } from "../shared/api.js";
 
 function respondStripeConnectRouteError(res: Response, err: unknown): void {
   const raw = err instanceof Error ? err.message : String(err);
@@ -165,6 +171,11 @@ export function buildConnectStatusPayload(
     eventually_due: string[];
     disabled_reason: string | null;
   },
+  opts?: {
+    /** True when a verified default Cuenta de Pago exists (before Triboo gate). */
+    hasVerifiedDefaultManualAccount?: boolean;
+    manualAccounts?: OrganizerPayoutAccountPublic[];
+  },
 ) {
   const state = rowToConnectState(row, requirements);
   const tribooChecklist = buildTribooPayoutChecklist(state);
@@ -197,10 +208,16 @@ export function buildConnectStatusPayload(
     Boolean(mpUserId) &&
     tribooChecklist.complete;
 
+  const hasVerifiedDefaultManual = Boolean(
+    opts?.hasVerifiedDefaultManualAccount,
+  );
+  const manualReady = hasVerifiedDefaultManual && tribooChecklist.complete;
+
   const railResolution = resolveCheckoutRail({
     preferred: preferredRail,
     stripeReady,
     mpReady,
+    manualReady,
   });
   const payoutReady = railResolution.ok;
   const effectiveRail = railResolution.ok ? railResolution.rail : preferredRail;
@@ -257,7 +274,23 @@ export function buildConnectStatusPayload(
     feePresentation: state.fee_presentation,
     stripeReady,
     mpReady,
+    manualReady,
+    manualAccounts: opts?.manualAccounts ?? [],
   };
+}
+
+async function loadManualPayoutOpts(
+  pool: Pool,
+  organizerId: number,
+): Promise<{
+  hasVerifiedDefaultManualAccount: boolean;
+  manualAccounts: OrganizerPayoutAccountPublic[];
+}> {
+  const [hasVerifiedDefaultManualAccount, manualAccounts] = await Promise.all([
+    organizerHasVerifiedDefaultPayoutAccount(pool, organizerId),
+    listAccounts(pool, organizerId),
+  ]);
+  return { hasVerifiedDefaultManualAccount, manualAccounts };
 }
 
 export async function persistOrganizerConnectFromStripeAccount(
@@ -891,9 +924,14 @@ export async function resolveOrganizerCheckoutDestination(
       (await syncOrganizerConnectFromStripe(pool, organizerId, stripe)) ?? row;
   }
 
-  const payload = buildConnectStatusPayload(row);
+  const manualOpts = await loadManualPayoutOpts(pool, organizerId);
+  const payload = buildConnectStatusPayload(row, undefined, manualOpts);
   if (!payload.payoutReady || !payload.effectiveRail) {
-    if (row.stripe_connect_status === "disabled" && !payload.mpReady) {
+    if (
+      row.stripe_connect_status === "disabled" &&
+      !payload.mpReady &&
+      !payload.manualReady
+    ) {
       return {
         ok: false,
         code: "organizer_payouts_disabled",
@@ -925,6 +963,15 @@ export async function resolveOrganizerCheckoutDestination(
       rail: "stripe",
       fallback: payload.railFallback,
       stripeAccountId: row.stripe_account_id,
+      serviceFeePercent,
+    };
+  }
+
+  if (payload.effectiveRail === "manual") {
+    return {
+      ok: true,
+      rail: "manual",
+      fallback: payload.railFallback,
       serviceFeePercent,
     };
   }
@@ -990,6 +1037,7 @@ export async function assertOrganizerPayoutReadyForPaidEvent(
 ): Promise<
   | { ok: true; rail: "stripe"; stripeAccountId: string }
   | { ok: true; rail: "mercadopago" }
+  | { ok: true; rail: "manual" }
   | { ok: false; code: string; message: string }
 > {
   const dest = await resolveOrganizerCheckoutDestination(
@@ -1018,14 +1066,21 @@ export async function assertOrganizerPayoutReadyForPaidEvent(
       stripeAccountId: dest.stripeAccountId,
     };
   }
+  if (dest.rail === "manual") {
+    return { ok: true, rail: "manual" };
+  }
   return { ok: true, rail: "mercadopago" };
 }
 
 export type CheckoutConnectResolution =
   | { mode: "destination"; stripeAccountId: string }
+  | { mode: "platform" }
   | { mode: "blocked"; code: string; message: string };
 
-/** Destination Connect charges only when the organizer Stripe payout profile is ready. */
+/**
+ * Destination Connect when Stripe rail is ready; platform charge (no transfer)
+ * when manual SPEI rail is effective; blocked otherwise for Stripe PI paths.
+ */
 export async function resolveCheckoutConnectMode(
   pool: Pool,
   organizerId: number,
@@ -1038,6 +1093,9 @@ export async function resolveCheckoutConnectMode(
   );
   if (dest.ok === false) {
     return { mode: "blocked", code: dest.code, message: dest.message };
+  }
+  if (dest.rail === "manual") {
+    return { mode: "platform" };
   }
   if (dest.rail !== "stripe" || !dest.stripeAccountId) {
     return {
@@ -1162,8 +1220,9 @@ export function registerStripeConnectRoutes(
       }
     }
 
+    const manualOpts = await loadManualPayoutOpts(pool, organizerId);
     return {
-      ...buildConnectStatusPayload(row, requirements),
+      ...buildConnectStatusPayload(row, requirements, manualOpts),
       ...(connectDashboard ? { connectDashboard } : {}),
       ...(connectModel !== undefined ? { connectModel } : {}),
       ...(embeddedPreferred !== undefined ? { embeddedPreferred } : {}),
@@ -1300,6 +1359,18 @@ export function registerStripeConnectRoutes(
     },
     getOrganizerMemberRole,
   );
+
+  registerOrganizerPayoutAccountRoutes(app, {
+    pool,
+    requireAdmin,
+    requireOrganizer,
+    getOrganizerMemberRole,
+    buildStatusResponse: async (organizerId) => {
+      const status = await buildStatusResponse(organizerId);
+      if (!status) throw new Error("Organizer not found");
+      return status;
+    },
+  });
 
   app.get(
     "/api/organizer/payouts/status",

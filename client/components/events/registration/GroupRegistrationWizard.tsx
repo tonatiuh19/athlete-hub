@@ -44,6 +44,7 @@ import {
 import { filterRegistrationFieldsForCategory } from "@shared/registrationFields";
 import type { EventCategory, GroupCheckoutLineItemInput } from "@shared/api";
 import { cn } from "@/lib/utils";
+import { isCategoryPaidCheckoutBlocked } from "@/utils/eventPaymentAvailability";
 
 export { openGroupRegistrationWizard };
 
@@ -102,7 +103,11 @@ export default function GroupRegistrationWizard() {
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
   const [subStep, setSubStep] = useState<ParticipantSubStep>("profile");
 
-  const categories = eventDetail?.categories ?? [];
+  const categories = useMemo(() => {
+    const all = eventDetail?.categories ?? [];
+    const paymentsOk = eventDetail?.payments_available ?? true;
+    return all.filter((c) => !isCategoryPaidCheckoutBlocked(c, paymentsOk));
+  }, [eventDetail?.categories, eventDetail?.payments_available]);
   const registrationWaivers = useMemo(
     () => getRegistrationWaivers(eventDetail),
     [eventDetail],

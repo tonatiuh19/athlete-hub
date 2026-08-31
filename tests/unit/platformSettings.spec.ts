@@ -2,7 +2,10 @@ import { describe, it, expect, vi } from "vitest";
 import type { Pool } from "mysql2/promise";
 import { DEFAULT_SITE_PUBLIC_PROFILE } from "../../shared/siteLegal.js";
 import {
+  fetchResendEventUpdatesTopicId,
   fetchSitePublicProfile,
+  normalizeResendEventUpdatesTopicSetting,
+  RESEND_EVENT_UPDATES_TOPIC_KEY,
   SITE_PUBLIC_PROFILE_KEY,
 } from "../../server/platformSettings.js";
 
@@ -48,5 +51,37 @@ describe("fetchSitePublicProfile", () => {
 
     const profile = await fetchSitePublicProfile(pool);
     expect(profile).toEqual(DEFAULT_SITE_PUBLIC_PROFILE);
+  });
+});
+
+describe("resend event updates topic setting", () => {
+  it("returns null when no row exists", async () => {
+    const pool = {
+      query: vi.fn().mockResolvedValue([[]]),
+    } as unknown as Pool;
+    await expect(fetchResendEventUpdatesTopicId(pool)).resolves.toBeNull();
+  });
+
+  it("returns topic id from platform_settings", async () => {
+    const pool = {
+      query: vi.fn().mockResolvedValue([
+        [{ setting_value: { topicId: "top_abc123" } }],
+      ]),
+    } as unknown as Pool;
+    await expect(fetchResendEventUpdatesTopicId(pool)).resolves.toBe("top_abc123");
+    expect(pool.query).toHaveBeenCalledWith(
+      expect.stringContaining("platform_settings"),
+      [RESEND_EVENT_UPDATES_TOPIC_KEY],
+    );
+  });
+
+  it("normalizes empty topic to null", () => {
+    expect(normalizeResendEventUpdatesTopicSetting({ topicId: "" })).toEqual({
+      topicId: null,
+    });
+    expect(normalizeResendEventUpdatesTopicSetting({ topicId: "  top_x  " })).toEqual({
+      topicId: "top_x",
+    });
+    expect(normalizeResendEventUpdatesTopicSetting({ topicId: 1 })).toBeNull();
   });
 });

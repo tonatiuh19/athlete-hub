@@ -1,5 +1,6 @@
 import type { MutableRefObject } from "react";
 import { useFormik, getIn } from "formik";
+import { useEffect, useMemo, useState } from "react";
 import { Loader2, Plus, Save, Trash2 } from "lucide-react";
 import EventAssetUpload from "@/components/staff/EventAssetUpload";
 import {
@@ -14,6 +15,7 @@ import {
   mediaItemsFormSchema,
   type MediaItemsFormValues,
 } from "@/utils/eventEditDraftSchemas";
+import { stableJson } from "@/utils/eventEditUnsavedState";
 import type { StaffMediaAssetRow } from "@shared/api";
 
 export type EventEditMediaTranslate = (
@@ -30,10 +32,11 @@ export interface EventEditMediaSectionProps {
   uploadingAssets: boolean;
   isAdmin: boolean;
   eventId: number | null | undefined;
-  onSave: (media: StaffMediaAssetRow[]) => void;
+  onSave: (media: StaffMediaAssetRow[]) => void | Promise<void>;
   createBlobPreviewUrl: (file: File) => string;
   revokeBlobUrl: (url: string) => void;
   t: EventEditMediaTranslate;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 function fieldError(
@@ -60,19 +63,40 @@ export default function EventEditMediaSection({
   createBlobPreviewUrl,
   revokeBlobUrl,
   t,
+  onDirtyChange,
 }: EventEditMediaSectionProps) {
+  const [pendingUploadTick, setPendingUploadTick] = useState(0);
+  const bumpPendingUploads = () => setPendingUploadTick((n) => n + 1);
+
   const formik = useFormik<MediaItemsFormValues>({
     initialValues: { media: initialMedia },
     enableReinitialize: true,
     validationSchema: mediaItemsFormSchema,
     validateOnChange: false,
     validateOnBlur: false,
-    onSubmit: (values) => {
-      onSave(values.media as StaffMediaAssetRow[]);
+    onSubmit: async (values, helpers) => {
+      await onSave(values.media as StaffMediaAssetRow[]);
+      helpers.resetForm({ values: { media: values.media } });
     },
   });
 
   const media = formik.values.media as StaffMediaAssetRow[];
+
+  const mediaDirty = useMemo(
+    () =>
+      formik.dirty ||
+      stableJson(media) !== stableJson(initialMedia) ||
+      mediaPendingRef.current.size > 0,
+    [formik.dirty, media, initialMedia, mediaPendingRef, pendingUploadTick],
+  );
+
+  useEffect(() => {
+    onDirtyChange?.(mediaDirty);
+  }, [onDirtyChange, mediaDirty]);
+
+  useEffect(() => {
+    return () => onDirtyChange?.(false);
+  }, [onDirtyChange]);
 
   const setMedia = (next: StaffMediaAssetRow[]) => {
     void formik.setFieldValue("media", next);
@@ -152,6 +176,7 @@ export default function EventEditMediaSection({
                         const next = [...media];
                         next[i] = { ...next[i], url: blob ?? "" };
                         setMedia(next);
+                        bumpPendingUploads();
                       }}
                       onClear={() => {
                         mediaPendingRef.current.delete(i);
@@ -161,6 +186,7 @@ export default function EventEditMediaSection({
                         }
                         next[i] = { ...next[i], url: "" };
                         setMedia(next);
+                        bumpPendingUploads();
                       }}
                     />
                   </div>

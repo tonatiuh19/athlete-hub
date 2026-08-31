@@ -3,15 +3,13 @@ import { useTranslation } from "react-i18next";
 import { Expand } from "lucide-react";
 import EventPublicPagePreview from "@/components/events/EventPublicPagePreview";
 import EventCreatePreviewDialog from "@/components/staff/event-create/EventCreatePreviewDialog";
-import {
-  EventPreviewColorSchemeRoot,
-  type EventPreviewColorScheme,
-} from "@/components/staff/event-create/EventPreviewColorScheme";
+import { EventPreviewColorSchemeRoot } from "@/components/staff/event-create/EventPreviewColorScheme";
 import EventPreviewToolbar from "@/components/staff/event-create/EventPreviewToolbar";
 import {
   type EventCreatePreviewData,
   type EventCreatePreviewDevice,
 } from "@/components/staff/event-create/types";
+import { useInitialEventPreviewScheme } from "@/hooks/use-initial-event-preview-scheme";
 import { cn } from "@/lib/utils";
 
 export interface EventCreateLivePreviewProps {
@@ -28,7 +26,7 @@ export default function EventCreateLivePreview({
 }: EventCreateLivePreviewProps) {
   const { t } = useTranslation();
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [colorScheme, setColorScheme] = useState<EventPreviewColorScheme>("light");
+  const [colorScheme, setColorScheme] = useInitialEventPreviewScheme();
   const [modalDevice, setModalDevice] = useState<EventCreatePreviewDevice>("desktop");
 
   return (

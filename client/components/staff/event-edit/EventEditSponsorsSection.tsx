@@ -1,5 +1,6 @@
 import type { MutableRefObject } from "react";
 import { useFormik, getIn } from "formik";
+import { useEffect, useMemo, useState } from "react";
 import { Loader2, Plus, Save, Trash2 } from "lucide-react";
 import EventAssetUpload from "@/components/staff/EventAssetUpload";
 import {
@@ -19,6 +20,7 @@ import {
   sponsorsFormSchema,
   type SponsorsFormValues,
 } from "@/utils/eventEditDraftSchemas";
+import { stableJson } from "@/utils/eventEditUnsavedState";
 import type { EventSponsorInput, SponsorTier } from "@shared/api";
 
 export type EventEditSponsorsTranslate = (
@@ -33,9 +35,10 @@ export interface EventEditSponsorsSectionProps {
   savingSponsors: boolean;
   uploadingAssets: boolean;
   isAdmin: boolean;
-  onSave: (sponsors: EventSponsorInput[]) => void;
+  onSave: (sponsors: EventSponsorInput[]) => void | Promise<void>;
   createBlobPreviewUrl: (file: File) => string;
   t: EventEditSponsorsTranslate;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 function fieldError(
@@ -59,19 +62,40 @@ export default function EventEditSponsorsSection({
   onSave,
   createBlobPreviewUrl,
   t,
+  onDirtyChange,
 }: EventEditSponsorsSectionProps) {
+  const [pendingUploadTick, setPendingUploadTick] = useState(0);
+  const bumpPendingUploads = () => setPendingUploadTick((n) => n + 1);
+
   const formik = useFormik<SponsorsFormValues>({
     initialValues: { sponsors: initialSponsors },
     enableReinitialize: true,
     validationSchema: sponsorsFormSchema,
     validateOnChange: false,
     validateOnBlur: false,
-    onSubmit: (values) => {
-      onSave(values.sponsors as EventSponsorInput[]);
+    onSubmit: async (values, helpers) => {
+      await onSave(values.sponsors as EventSponsorInput[]);
+      helpers.resetForm({ values: { sponsors: values.sponsors } });
     },
   });
 
   const sponsors = formik.values.sponsors as EventSponsorInput[];
+
+  const sponsorsDirty = useMemo(
+    () =>
+      formik.dirty ||
+      stableJson(sponsors) !== stableJson(initialSponsors) ||
+      sponsorPendingRef.current.size > 0,
+    [formik.dirty, sponsors, initialSponsors, sponsorPendingRef, pendingUploadTick],
+  );
+
+  useEffect(() => {
+    onDirtyChange?.(sponsorsDirty);
+  }, [onDirtyChange, sponsorsDirty]);
+
+  useEffect(() => {
+    return () => onDirtyChange?.(false);
+  }, [onDirtyChange]);
 
   const setSponsors = (next: EventSponsorInput[]) => {
     void formik.setFieldValue("sponsors", next);
@@ -172,12 +196,14 @@ export default function EventEditSponsorsSection({
                       const next = [...sponsors];
                       next[i] = { ...next[i], logo_url: preview };
                       setSponsors(next);
+                      bumpPendingUploads();
                     }}
                     onClear={() => {
                       sponsorPendingRef.current.delete(i);
                       const next = [...sponsors];
                       next[i] = { ...next[i], logo_url: "" };
                       setSponsors(next);
+                      bumpPendingUploads();
                     }}
                   />
                 </div>

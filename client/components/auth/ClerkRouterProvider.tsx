@@ -1,12 +1,21 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { ClerkProvider } from "@clerk/clerk-react";
+import {
+  ClerkFailed,
+  ClerkLoaded,
+  ClerkLoading,
+  ClerkProvider,
+} from "@clerk/clerk-react";
 import type { ReactNode } from "react";
 import { clerkSignInUrl, clerkSignUpUrl } from "@/config/clerkUrls";
+import { resolveClerkJsUrl } from "@/config/clerkRuntime";
 import { clerkPublishableKey } from "@/lib/api";
 import { clerkOAuthRoutingSnapshot } from "@/utils/clerkOAuthRouting";
 import { CLERK_SSO_CALLBACK_PATH } from "@/config/clerkUrls";
-import { athleteSsoCallbackPathWithCurrentQuery, shouldRedirectClerkAuthRouteToCallback } from "@/utils/athleteSsoUx";
+import {
+  athleteSsoCallbackPathWithCurrentQuery,
+  shouldRedirectClerkAuthRouteToCallback,
+} from "@/utils/athleteSsoUx";
 import { ssoTrace } from "@/utils/ssoTrace";
 import { logger } from "@/utils/logger";
 
@@ -16,10 +25,14 @@ import { logger } from "@/utils/logger";
  */
 export default function ClerkRouterProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
+  const clerkJsUrl = resolveClerkJsUrl();
 
   useEffect(() => {
-    ssoTrace("clerk-provider:mount", clerkOAuthRoutingSnapshot());
-  }, []);
+    ssoTrace("clerk-provider:mount", {
+      ...clerkOAuthRoutingSnapshot(),
+      clerkJsUrl,
+    });
+  }, [clerkJsUrl]);
 
   useEffect(() => {
     if (!import.meta.env.PROD || !clerkPublishableKey) return;
@@ -52,6 +65,7 @@ export default function ClerkRouterProvider({ children }: { children: ReactNode 
   return (
     <ClerkProvider
       publishableKey={clerkPublishableKey}
+      clerkJSUrl={clerkJsUrl}
       afterSignOutUrl={signInUrl}
       signInUrl={signInUrl}
       signUpUrl={signUpUrl}
@@ -60,7 +74,28 @@ export default function ClerkRouterProvider({ children }: { children: ReactNode 
       routerPush={(to) => guardedNavigate(to, false)}
       routerReplace={(to) => guardedNavigate(to, true)}
     >
-      {children}
+      <ClerkLoading>{children}</ClerkLoading>
+      <ClerkLoaded>{children}</ClerkLoaded>
+      <ClerkFailed>
+        <ClerkUnavailableShell reason="failed">{children}</ClerkUnavailableShell>
+      </ClerkFailed>
     </ClerkProvider>
   );
+}
+
+function ClerkUnavailableShell({
+  reason,
+  children,
+}: {
+  reason: "failed";
+  children: ReactNode;
+}) {
+  useEffect(() => {
+    logger.warn(
+      `[clerk] Social sign-in unavailable (${reason}) — email login still works. Check VITE_CLERK_PUBLISHABLE_KEY and Clerk Dashboard custom domain.`,
+    );
+    ssoTrace("clerk-provider:unavailable", { reason, ssoCallbackPath: CLERK_SSO_CALLBACK_PATH });
+  }, [reason]);
+
+  return <>{children}</>;
 }

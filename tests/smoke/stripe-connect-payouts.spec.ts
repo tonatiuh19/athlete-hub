@@ -225,6 +225,9 @@ describe("paid category mutation gate", () => {
             [],
           ];
         }
+        if (q.includes("from organizer_payout_accounts")) {
+          return [[], []];
+        }
         throw new Error(`unexpected query: ${q} ${JSON.stringify(params)}`);
       },
     };
@@ -258,7 +261,59 @@ describe("paid category mutation gate", () => {
 });
 
 describe("resolveCheckoutConnectMode", () => {
+  function mockOrganizerPool(row: Record<string, unknown>) {
+    return {
+      query: async (sql: string) => {
+        const q = sql.replace(/\s+/g, " ").trim().toLowerCase();
+        if (q.includes("from organizers o") && q.includes("where o.id = ?")) {
+          return [[row], []];
+        }
+        if (q.includes("from organizer_payout_accounts")) {
+          return [[], []];
+        }
+        throw new Error(`unexpected query: ${q}`);
+      },
+    };
+  }
+
   it("blocks checkout when organizer payout is not ready", async () => {
+    const pool = mockOrganizerPool({
+      organizer_id: 7,
+      email: "org@test.com",
+      legal_name: "Trail MX",
+      billing_email: "billing@trail.mx",
+      rfc: "TRM123456ABC",
+      tax_regime: null,
+      service_fee_percent: 11,
+      fee_presentation: "pass_through",
+      payout_rail: "stripe",
+      mp_user_id: null,
+      mp_oauth_status: "not_started",
+      mp_oauth_connected_at: null,
+      mp_oauth_last_synced_at: null,
+      stripe_account_id: null,
+      stripe_onboarding_complete: 0,
+      stripe_connect_status: "not_started",
+      stripe_charges_enabled: 0,
+      stripe_payouts_enabled: 0,
+      stripe_details_submitted: 0,
+      stripe_connect_onboarded_at: null,
+      stripe_connect_last_synced_at: null,
+      stripe_connect_onboarding_mode: null,
+      payout_terms_accepted_at: "2026-01-01",
+      payout_fee_acknowledged_at: "2026-01-01",
+      status: "active",
+    });
+
+    const mode = await resolveCheckoutConnectMode(pool as never, 7, null);
+    expect(mode).toEqual({
+      mode: "blocked",
+      code: "organizer_payouts_not_ready",
+      message: "Organizer payout setup is not complete",
+    });
+  });
+
+  it("returns platform mode when manual rail is ready", async () => {
     const pool = {
       query: async (sql: string) => {
         const q = sql.replace(/\s+/g, " ").trim().toLowerCase();
@@ -274,7 +329,7 @@ describe("resolveCheckoutConnectMode", () => {
                 tax_regime: null,
                 service_fee_percent: 11,
                 fee_presentation: "pass_through",
-                payout_rail: "stripe",
+                payout_rail: "manual",
                 mp_user_id: null,
                 mp_oauth_status: "not_started",
                 mp_oauth_connected_at: null,
@@ -296,54 +351,48 @@ describe("resolveCheckoutConnectMode", () => {
             [],
           ];
         }
-        throw new Error(`unexpected query: ${q}`);
-      },
-    };
-
-    const mode = await resolveCheckoutConnectMode(pool as never, 7, null);
-    expect(mode).toEqual({
-      mode: "blocked",
-      code: "organizer_payouts_not_ready",
-      message: "Organizer payout setup is not complete",
-    });
-  });
-
-  it("blocks Stripe destination mode when only Mercado Pago is ready", async () => {
-    const { resolveOrganizerCheckoutDestination } = await import(
-      "../../server/stripeConnect.js"
-    );
-    const pool = {
-      query: async (sql: string) => {
-        const q = sql.replace(/\s+/g, " ").trim().toLowerCase();
-        if (q.includes("from organizers o") && q.includes("where o.id = ?")) {
+        if (
+          q.includes("from organizer_payout_accounts") &&
+          q.includes("status = 'verified'") &&
+          q.includes("is_default = 1")
+        ) {
+          return [[{ id: 1 }], []];
+        }
+        if (q.includes("from organizer_payout_accounts")) {
           return [
             [
               {
+                id: 1,
                 organizer_id: 7,
-                email: "org@test.com",
+                nickname: "Main",
+                holder_name: "Trail MX",
+                clabe_last4: "7890",
+                bank_name: "BBVA México",
+                person_type: "persona_moral",
                 legal_name: "Trail MX",
-                billing_email: "billing@trail.mx",
+                tax_regime: "601",
                 rfc: "TRM123456ABC",
-                tax_regime: null,
-                service_fee_percent: 11,
-                fee_presentation: "pass_through",
-                payout_rail: "stripe",
-                mp_user_id: "12345",
-                mp_oauth_status: "ready",
-                mp_oauth_connected_at: "2026-01-01",
-                mp_oauth_last_synced_at: null,
-                stripe_account_id: null,
-                stripe_onboarding_complete: 0,
-                stripe_connect_status: "disabled",
-                stripe_charges_enabled: 0,
-                stripe_payouts_enabled: 0,
-                stripe_details_submitted: 0,
-                stripe_connect_onboarded_at: null,
-                stripe_connect_last_synced_at: null,
-                stripe_connect_onboarding_mode: null,
-                payout_terms_accepted_at: "2026-01-01",
-                payout_fee_acknowledged_at: "2026-01-01",
-                status: "active",
+                curp: null,
+                fiscal_street: "Calle 1",
+                fiscal_ext_number: "10",
+                fiscal_int_number: null,
+                fiscal_neighborhood: "Centro",
+                fiscal_city: "CDMX",
+                fiscal_municipality: "Cuauhtémoc",
+                fiscal_state: "Ciudad de México",
+                fiscal_postal_code: "06000",
+                phone: "5512345678",
+                invoice_email: "billing@trail.mx",
+                constancia_url: "https://cdn.example/c.pdf",
+                bank_statement_url: "https://cdn.example/b.pdf",
+                is_default: 1,
+                status: "verified",
+                rejection_reason: null,
+                locked_at: "2026-01-02",
+                submitted_at: "2026-01-02",
+                verified_at: "2026-01-03",
+                created_at: "2026-01-01",
+                updated_at: "2026-01-03",
               },
             ],
             [],
@@ -352,6 +401,42 @@ describe("resolveCheckoutConnectMode", () => {
         throw new Error(`unexpected query: ${q}`);
       },
     };
+
+    const mode = await resolveCheckoutConnectMode(pool as never, 7, null);
+    expect(mode).toEqual({ mode: "platform" });
+  });
+
+  it("blocks Stripe destination mode when only Mercado Pago is ready", async () => {
+    const { resolveOrganizerCheckoutDestination } = await import(
+      "../../server/stripeConnect.js"
+    );
+    const pool = mockOrganizerPool({
+      organizer_id: 7,
+      email: "org@test.com",
+      legal_name: "Trail MX",
+      billing_email: "billing@trail.mx",
+      rfc: "TRM123456ABC",
+      tax_regime: null,
+      service_fee_percent: 11,
+      fee_presentation: "pass_through",
+      payout_rail: "stripe",
+      mp_user_id: "12345",
+      mp_oauth_status: "ready",
+      mp_oauth_connected_at: "2026-01-01",
+      mp_oauth_last_synced_at: null,
+      stripe_account_id: null,
+      stripe_onboarding_complete: 0,
+      stripe_connect_status: "disabled",
+      stripe_charges_enabled: 0,
+      stripe_payouts_enabled: 0,
+      stripe_details_submitted: 0,
+      stripe_connect_onboarded_at: null,
+      stripe_connect_last_synced_at: null,
+      stripe_connect_onboarding_mode: null,
+      payout_terms_accepted_at: "2026-01-01",
+      payout_fee_acknowledged_at: "2026-01-01",
+      status: "active",
+    });
 
     // Patch MP configured check via env already set in tests; destination should fall back to MP.
     const dest = await resolveOrganizerCheckoutDestination(pool as never, 7, null);

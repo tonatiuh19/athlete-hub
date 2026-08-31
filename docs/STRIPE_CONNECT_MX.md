@@ -25,7 +25,7 @@ When Connect is active (destination charges):
 3. AccountSessions set `disable_stripe_user_authentication` **only** when Stripe allows it (`requirement_collection: application` / `dashboard=none`). Express accounts omit the flag (with retry-without-flag on failure).
 4. No “Open Express Dashboard” CTA for `dashboard=none` accounts; **legacy Express** accounts keep Express login / hosted Account Link.
 5. Payouts, balance, and account settings stay on `/staff/payouts` for white-label accounts.
-6. Publish/paid-category gates accept **any ready rail** (Stripe or Mercado Pago); Stripe PaymentIntents still require Stripe destination readiness.
+6. Publish/paid-category gates accept **any ready rail** (Stripe, Mercado Pago, or manual SPEI); Stripe PaymentIntents still require Stripe destination readiness **or** platform mode when the effective rail is `manual` (see `docs/MANUAL_PAYOUT_ACCOUNTS.md`).
 
 Stripe may still appear in legal ToS links inside the embedded form — that cannot be fully removed.
 

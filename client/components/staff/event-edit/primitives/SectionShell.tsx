@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 
 export type SectionShellProps = {
   title?: ReactNode;
+  /** Always-visible subsection intro — not a hover tip. */
   hint?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
@@ -17,6 +18,7 @@ export type SectionShellProps = {
 /**
  * Dense staff editor panel — flat border, no marketing hover glow.
  * Replaces `card-sport p-6` for Boletópolis-like edit density.
+ * Section helpers render as visible muted copy under the title.
  */
 export default function SectionShell({
   title,
@@ -40,14 +42,14 @@ export default function SectionShell({
   const header =
     title || hint || actions ? (
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0 space-y-0.5">
+        <div className="min-w-0 space-y-1">
           {title ? (
             <h2 className="text-sm font-semibold tracking-tight text-foreground">
               {title}
             </h2>
           ) : null}
           {hint ? (
-            <p className="text-[11px] leading-snug text-muted-foreground">{hint}</p>
+            <p className="text-xs leading-snug text-muted-foreground">{hint}</p>
           ) : null}
         </div>
         {actions ? (

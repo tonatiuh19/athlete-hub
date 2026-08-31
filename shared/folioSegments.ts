@@ -26,6 +26,7 @@ export interface FolioSegmentMatchInput {
 
 export interface FolioSegmentRule {
   id?: number;
+  name?: string;
   sort_order: number;
   is_active?: boolean;
   category_scope: EventExtraScopeType;
@@ -38,6 +39,8 @@ export interface FolioSegmentRule {
   pattern_tokens?: FolioPatternPart[];
   seq_padding?: number;
   start_number?: number;
+  /** Inclusive end of the folio block. null/undefined = unlimited. */
+  end_number?: number | null;
 }
 
 export interface FolioRenderContext {
@@ -237,6 +240,121 @@ export function folioCounterScopeKey(
   }
 }
 
+/** Normalize end_number: null = unlimited block. */
+export function normalizeFolioEndNumber(raw: unknown): number | null {
+  if (raw == null || raw === "") return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return Math.floor(n);
+}
+
+export function normalizeFolioStartNumber(raw: unknown): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 1) return 1;
+  return Math.floor(n);
+}
+
+/** Inclusive block size, or null when unlimited. */
+export function folioBlockSize(
+  startNumber: number,
+  endNumber: number | null | undefined,
+): number | null {
+  if (endNumber == null) return null;
+  if (endNumber < startNumber) return 0;
+  return endNumber - startNumber + 1;
+}
+
+/**
+ * How many sequence values remain in [start, end] given last issued.
+ * null when the block is unlimited.
+ */
+export function folioBlockRemaining(
+  startNumber: number,
+  endNumber: number | null | undefined,
+  lastIssued: number | null | undefined,
+): number | null {
+  if (endNumber == null) return null;
+  const next =
+    lastIssued == null || lastIssued < startNumber
+      ? startNumber
+      : lastIssued + 1;
+  return Math.max(0, endNumber - next + 1);
+}
+
+/** Closed interval overlap; null end = +Infinity. */
+export function folioSequenceRangesOverlap(
+  aStart: number,
+  aEnd: number | null | undefined,
+  bStart: number,
+  bEnd: number | null | undefined,
+): boolean {
+  const aHi = aEnd == null ? Number.POSITIVE_INFINITY : aEnd;
+  const bHi = bEnd == null ? Number.POSITIVE_INFINITY : bEnd;
+  return aStart <= bHi && bStart <= aHi;
+}
+
+export type FolioRangeOverlap = {
+  aIndex: number;
+  bIndex: number;
+  aName: string;
+  bName: string;
+};
+
+/**
+ * Active rules must not share overlapping sequence blocks (Oxxo 1–100 vs Seven 101–200).
+ * Inactive rules are ignored.
+ */
+export function findOverlappingFolioBlocks(
+  segments: Array<{
+    name?: string;
+    is_active?: boolean;
+    start_number?: number | null;
+    end_number?: number | null;
+  }>,
+): FolioRangeOverlap[] {
+  const active = segments
+    .map((segment, index) => ({
+      index,
+      name: String(segment.name ?? "").trim() || `Rule ${index + 1}`,
+      active: segment.is_active !== false,
+      start: normalizeFolioStartNumber(segment.start_number),
+      end: normalizeFolioEndNumber(segment.end_number),
+    }))
+    .filter((s) => s.active);
+
+  const overlaps: FolioRangeOverlap[] = [];
+  for (let i = 0; i < active.length; i++) {
+    for (let j = i + 1; j < active.length; j++) {
+      const a = active[i];
+      const b = active[j];
+      if (folioSequenceRangesOverlap(a.start, a.end, b.start, b.end)) {
+        overlaps.push({
+          aIndex: a.index,
+          bIndex: b.index,
+          aName: a.name,
+          bName: b.name,
+        });
+      }
+    }
+  }
+  return overlaps;
+}
+
+/** Suggest contiguous non-overlapping blocks of `size` for N ticket types. */
+export function suggestFolioBlocks(
+  count: number,
+  blockSize = 100,
+  firstStart = 1,
+): Array<{ start_number: number; end_number: number }> {
+  const n = Math.max(0, Math.floor(count));
+  const size = Math.max(1, Math.floor(blockSize));
+  const start0 = Math.max(1, Math.floor(firstStart));
+  return Array.from({ length: n }, (_, i) => {
+    const start_number = start0 + i * size;
+    return { start_number, end_number: start_number + size - 1 };
+  });
+}
+
 type SegmentOverlapKey = string;
 
 function segmentOverlapKey(segment: FolioSegmentRule): SegmentOverlapKey {
@@ -282,6 +400,7 @@ export const FOLIO_PATTERN_PRESETS: Array<{
     labelKey: "staffPortal.folioSegments.presetPrefixSeq",
     parts: [
       { kind: "token", token: "PREFIX" },
+      { kind: "literal", value: "-" },
       { kind: "token", token: "SEQ" },
     ],
   },

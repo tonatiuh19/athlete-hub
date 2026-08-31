@@ -19,16 +19,19 @@ import EventSubdomainPicker, {
 import EventCreateStepCustomize, {
   type CustomizeBlockId,
 } from "@/components/staff/event-create/EventCreateStepCustomize";
+import EventCreateStepOrganizer from "@/components/staff/event-create/EventCreateStepOrganizer";
 import EventCreateStepPublish from "@/components/staff/event-create/EventCreateStepPublish";
 import EventCreateStepTickets from "@/components/staff/event-create/EventCreateStepTickets";
 import EventCreateWizardLayout from "@/components/staff/event-create/EventCreateWizardLayout";
 import {
-  EVENT_CREATE_WIZARD_STEPS,
+  eventCreateWizardSteps,
+  parseEventCreateWizardStep,
   type EventCreatePreviewData,
   type EventCreateWizardStep,
 } from "@/components/staff/event-create/types";
 import { StaffPageSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
 import { Button } from "@/components/ui/button";
+import DateTimePickerField from "@/components/ui/datetime-picker-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -43,7 +46,9 @@ import { revokeBlobUrl } from "@/lib/blog-pending-images";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { fetchSportTypes } from "@/store/slices/marketplaceSlice";
 import {
+  createAdminEvent,
   createOrganizerEvent,
+  fetchAdminOrganizerConnect,
   fetchEventCourse,
   fetchEventMedia,
   fetchEventWaivers,
@@ -70,7 +75,7 @@ import {
   isStaleTitleYearAutoSubdomain,
   primaryEventSubdomainFromTitle,
 } from "@shared/eventSubdomain";
-import type { StaffEventUpsertRequest, StaffRole } from "@shared/api";
+import type { AdminOrganizerRow, StaffEventUpsertRequest, StaffRole } from "@shared/api";
 
 function roughDateToStartLocal(rough: string | null | undefined): string {
   if (!rough?.trim()) return "";
@@ -82,13 +87,6 @@ function roughDateToStartLocal(rough: string | null | undefined): string {
     return toDatetimeLocal(`${raw.slice(0, 10)}T08:00:00`);
   }
   return "";
-}
-
-function parseWizardStep(raw: string | null): EventCreateWizardStep {
-  if (raw && EVENT_CREATE_WIZARD_STEPS.includes(raw as EventCreateWizardStep)) {
-    return raw as EventCreateWizardStep;
-  }
-  return "info";
 }
 
 function eventToFormValues(event: {
@@ -141,17 +139,23 @@ export default function EventCreateWizard() {
     eventCourse,
     payoutStatus,
     loadingPayoutStatus,
+    adminOrganizerConnect,
+    loadingAdminOrganizerConnect,
     publishingEvent,
     publishError,
     eventMedia,
   } = useAppSelector((s) => s.staffPortal);
 
-  const staffRole: StaffRole = role === "admin" ? "admin" : "organizer";
-  const step = parseWizardStep(searchParams.get("step"));
+  const isAdmin = role === "admin";
+  const staffRole: StaffRole = isAdmin ? "admin" : "organizer";
+  /** Admin onboarding of an existing draft uses organizer-length steps (no org picker). */
+  const wizardSteps = eventCreateWizardSteps(isAdmin && !hasRouteEvent);
+  const step = parseEventCreateWizardStep(searchParams.get("step"), wizardSteps);
 
   const [geoStateId, setGeoStateId] = useState<number | null>(null);
   const [geoCityId, setGeoCityId] = useState<number | null>(null);
   const [intakeReady, setIntakeReady] = useState(false);
+  const [selectedOrg, setSelectedOrg] = useState<AdminOrganizerRow | null>(null);
   const [subdomainAvail, setSubdomainAvail] =
     useState<EventSubdomainAvailabilityState>({
       status: "idle",
@@ -178,17 +182,24 @@ export default function EventCreateWizard() {
 
   const goToStep = useCallback(
     (next: EventCreateWizardStep, replace = false) => {
-      if (!activeEventId && next !== "info") return;
+      const preCreateOk = next === "info" || next === "organizer";
+      if (!activeEventId && !preCreateOk) return;
       if (activeEventId) {
         const path = `/staff/events/${activeEventId}/onboarding`;
-        const qs = next === "info" ? "" : `?step=${next}`;
-        navigate(`${path}${qs}`, { replace });
+        const onboardingStep = next === "organizer" ? "info" : next;
+        const onboardingQs =
+          onboardingStep === "info" ? "" : `?step=${onboardingStep}`;
+        navigate(`${path}${onboardingQs}`, { replace });
         return;
       }
-      if (next !== "info") return;
-      setSearchParams({}, { replace });
+      if (!preCreateOk) return;
+      if (next === wizardSteps[0]) {
+        setSearchParams({}, { replace });
+      } else {
+        setSearchParams({ step: next }, { replace });
+      }
     },
-    [activeEventId, navigate, setSearchParams],
+    [activeEventId, navigate, setSearchParams, wizardSteps],
   );
 
   useEffect(() => {
@@ -211,6 +222,11 @@ export default function EventCreateWizard() {
       dispatch(fetchOrganizerPayoutStatus());
     }
   }, [dispatch, hasRouteEvent, routeEventId, staffRole, role]);
+
+  useEffect(() => {
+    if (role !== "admin" || !event?.organizer_id) return;
+    void dispatch(fetchAdminOrganizerConnect({ organizerId: event.organizer_id }));
+  }, [dispatch, role, event?.organizer_id]);
 
   const form = useFormik({
     initialValues: {
@@ -339,6 +355,9 @@ export default function EventCreateWizard() {
   }, [form.values.sport_type_id, sportTypes]);
 
   const organizerPreview = useMemo(() => {
+    if (selectedOrg) {
+      return { name: selectedOrg.name, logo: null as string | null };
+    }
     if (user?.type === "organizer") {
       return {
         name: user.organizerName ?? `${user.firstName} ${user.lastName}`.trim(),
@@ -349,7 +368,7 @@ export default function EventCreateWizard() {
       name: event?.organizer_name ?? undefined,
       logo: null as string | null,
     };
-  }, [user, event?.organizer_name]);
+  }, [selectedOrg, user, event?.organizer_name]);
 
   const previewGallery = useMemo(
     () =>
@@ -492,6 +511,26 @@ export default function EventCreateWizard() {
       return;
     }
 
+    if (isAdmin) {
+      if (!selectedOrg) {
+        goToStep("organizer");
+        return;
+      }
+      const result = await dispatch(
+        createAdminEvent({ ...body, organizer_id: selectedOrg.id }),
+      );
+      if (createAdminEvent.fulfilled.match(result)) {
+        const id = result.payload.event?.id;
+        if (id) {
+          setAutoSaved(true);
+          navigate(`/staff/events/${id}/onboarding?step=tickets`, {
+            replace: true,
+          });
+        }
+      }
+      return;
+    }
+
     const result = await dispatch(createOrganizerEvent(body));
     if (createOrganizerEvent.fulfilled.match(result)) {
       const id = result.payload.event?.id;
@@ -614,20 +653,24 @@ export default function EventCreateWizard() {
   };
 
   const hasPaidCategories = categories.some((c) => c.price_cents > 0);
+  const payoutLoading = isAdmin
+    ? loadingAdminOrganizerConnect
+    : loadingPayoutStatus;
   const payoutReady = hasPaidCategories
-    ? loadingPayoutStatus
+    ? payoutLoading
       ? null
-      : Boolean(payoutStatus?.payoutReady)
+      : Boolean(
+          isAdmin
+            ? adminOrganizerConnect?.payoutReady
+            : payoutStatus?.payoutReady,
+        )
     : undefined;
 
   const metaPath = hasRouteEvent
     ? `/staff/events/${routeEventId}/onboarding`
     : "/staff/events/new";
 
-  if (role === "admin") {
-    return <Navigate to="/staff/events/create" replace />;
-  }
-  if (role && role !== "organizer") {
+  if (role && role !== "organizer" && role !== "admin") {
     return <Navigate to="/staff" replace />;
   }
   if (role === "organizer" && !canCreate && !hasRouteEvent) {
@@ -650,10 +693,9 @@ export default function EventCreateWizard() {
     return <Navigate to="/staff/events" replace />;
   }
 
-  const stepIndex = EVENT_CREATE_WIZARD_STEPS.indexOf(step);
+  const stepIndex = wizardSteps.indexOf(step);
   const busy = savingEvent || stepBusy;
-  const prevStep =
-    stepIndex > 0 ? EVENT_CREATE_WIZARD_STEPS[stepIndex - 1] : null;
+  const prevStep = stepIndex > 0 ? wizardSteps[stepIndex - 1] : null;
 
   const footer = (
     <>
@@ -684,9 +726,12 @@ export default function EventCreateWizard() {
         <Button
           type="button"
           className="h-12 sm:flex-[2]"
-          disabled={busy}
+          disabled={
+            busy || (step === "organizer" && !selectedOrg)
+          }
           onClick={() => {
-            if (step === "info") void handleInfoContinue();
+            if (step === "organizer") goToStep("info");
+            else if (step === "info") void handleInfoContinue();
             else if (step === "tickets") goToStep("customize");
             else if (step === "customize") void handleCustomizeContinue();
           }}
@@ -700,7 +745,9 @@ export default function EventCreateWizard() {
             <>
               {step === "tickets" && categories.length === 0
                 ? t("staffPortal.eventCreate.skipTickets")
-                : t("staffPortal.eventCreate.saveAndContinue")}
+                : step === "organizer"
+                  ? t("staffPortal.eventCreate.continueWithOrganizer")
+                  : t("staffPortal.eventCreate.saveAndContinue")}
               <ArrowRight className="ml-2 h-4 w-4" />
             </>
           )}
@@ -720,21 +767,33 @@ export default function EventCreateWizard() {
 
       <EventCreateWizardLayout
         step={step}
+        steps={wizardSteps}
         preview={preview}
         saving={busy}
         autoSaved={autoSaved}
         footer={footer}
         title={
-          step === "info" && !hasRouteEvent
-            ? t("staffPortal.eventCreate.title")
+          step === wizardSteps[0] && !hasRouteEvent
+            ? isAdmin
+              ? t("staffPortal.eventCreate.adminTitle")
+              : t("staffPortal.eventCreate.title")
             : undefined
         }
         subtitle={
-          step === "info" && !hasRouteEvent
-            ? t("staffPortal.eventCreate.subtitle")
+          step === wizardSteps[0] && !hasRouteEvent
+            ? isAdmin
+              ? t("staffPortal.eventCreate.adminSubtitle")
+              : t("staffPortal.eventCreate.subtitle")
             : undefined
         }
       >
+        {step === "organizer" ? (
+          <EventCreateStepOrganizer
+            selectedOrg={selectedOrg}
+            onSelect={setSelectedOrg}
+          />
+        ) : null}
+
         {step === "info" ? (
           <div className="space-y-5">
             <div className="flex items-start gap-3">
@@ -831,11 +890,16 @@ export default function EventCreateWizard() {
                   {t("staffPortal.eventEdit.fieldStart")}
                   <span className="text-destructive ml-0.5">*</span>
                 </Label>
-                <Input
+                <DateTimePickerField
                   id="create-start"
-                  type="datetime-local"
-                  className="h-12 w-full min-w-0 max-w-full"
-                  {...form.getFieldProps("start_date")}
+                  value={form.values.start_date}
+                  onChange={(v) => void form.setFieldValue("start_date", v)}
+                  onBlur={() => void form.setFieldTouched("start_date", true)}
+                  invalid={Boolean(
+                    form.touched.start_date && form.errors.start_date,
+                  )}
+                  triggerClassName="h-12 rounded-xl pl-10"
+                  showIcon
                 />
                 {form.touched.start_date && form.errors.start_date ? (
                   <p className="text-xs text-destructive">{form.errors.start_date}</p>
@@ -845,11 +909,13 @@ export default function EventCreateWizard() {
                 <Label htmlFor="create-end">
                   {t("staffPortal.eventCreate.fieldEndOptional")}
                 </Label>
-                <Input
+                <DateTimePickerField
                   id="create-end"
-                  type="datetime-local"
-                  className="h-12 w-full min-w-0 max-w-full"
-                  {...form.getFieldProps("end_date")}
+                  value={form.values.end_date}
+                  onChange={(v) => void form.setFieldValue("end_date", v)}
+                  onBlur={() => void form.setFieldTouched("end_date", true)}
+                  triggerClassName="h-12 rounded-xl pl-10"
+                  showIcon
                 />
               </div>
             </div>
@@ -881,7 +947,7 @@ export default function EventCreateWizard() {
                     void form.setFieldValue("location_lng", String(sel.lng));
                   }
                 }}
-                staffRole="organizer"
+                staffRole={staffRole}
               />
               {(form.touched.location_city || form.submitCount > 0) &&
               form.errors.location_city ? (

@@ -6,7 +6,6 @@ import {
   FlaskConical,
   LayoutDashboard,
   MapPin,
-  Pencil,
   Users,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -125,7 +124,7 @@ export default function StaffEventsCardGrid({
               </div>
 
               {eventNeedsPayoutAlert(ev) ? (
-                <StaffPaidEventPayoutAlert isAdmin={isAdmin} compact />
+                <StaffPaidEventPayoutAlert isAdmin={isAdmin} organizerId={ev.organizer_id} compact />
               ) : null}
 
               <div className="flex flex-wrap gap-2 pt-1 mt-auto border-t border-border/80">
@@ -140,13 +139,7 @@ export default function StaffEventsCardGrid({
                 <Button asChild size="sm" className="h-8 text-xs btn-primary">
                   <Link to={`/staff/events/${ev.id}`}>
                     <LayoutDashboard className="h-3.5 w-3.5 mr-1" />
-                    {t("staffPortal.events.manage")}
-                  </Link>
-                </Button>
-                <Button asChild variant="ghost" size="sm" className="h-8 text-xs">
-                  <Link to={`/staff/events/${ev.id}/edit`}>
-                    <Pencil className="h-3.5 w-3.5 mr-1" />
-                    {t("staffPortal.events.edit")}
+                    {t("staffPortal.events.enter")}
                   </Link>
                 </Button>
               </div>

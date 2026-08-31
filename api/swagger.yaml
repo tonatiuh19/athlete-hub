@@ -1896,8 +1896,11 @@ paths:
       description: >
         Rules are evaluated top to bottom by sort_order. Each rule may filter by
         category scope and coupon scope, define a pattern (tokens + literals),
-        and choose counter scope (segment, event, or category). Unmatched
-        registrations keep the legacy REG-{eventId}-{sequence} format.
+        choose counter scope (segment, event, or category), and optionally set an
+        inclusive end_number to reserve a folio block (e.g. 1–100). Active blocks
+        with overlapping start/end ranges are rejected. When a block is full,
+        new registrations for that rule fail. Unmatched registrations keep the
+        legacy REG-{eventId}-{sequence} format.
       security:
         - bearerAuth: []
       parameters:
@@ -2426,7 +2429,9 @@ paths:
   /organizer/events/{eventId}/messages/bulk:
     post:
       tags: [Organizer]
-      summary: Queue bulk email to confirmed registrants
+      summary: "[Deprecated] Queue bulk email"
+      deprecated: true
+      description: Returns 410. Use `/organizer/events/{eventId}/broadcasts` (Resend Broadcast) instead.
       security:
         - bearerAuth: []
       parameters:
@@ -2448,10 +2453,176 @@ paths:
                 body:
                   type: string
       responses:
+        "410":
+          description: Deprecated — use event broadcasts
+
+  /organizer/events/{eventId}/broadcasts:
+    get:
+      tags: [Organizer]
+      summary: List event email broadcasts
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
         "200":
-          description: Messages queued
+          description: Broadcast history
+    post:
+      tags: [Organizer]
+      summary: Create and send (or schedule) a Resend broadcast to confirmed registrants
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [subject, contentHtml]
+              properties:
+                subject:
+                  type: string
+                contentHtml:
+                  type: string
+                preheader:
+                  type: string
+                title:
+                  type: string
+                templateKey:
+                  type: string
+                sendMode:
+                  type: string
+                  enum: [now, scheduled]
+                scheduledAt:
+                  type: string
+                  format: date-time
+      responses:
+        "201":
+          description: Broadcast created
         "404":
           description: Event not found
+
+  /organizer/events/{eventId}/broadcasts/audience:
+    get:
+      tags: [Organizer]
+      summary: Confirmed registrant audience count for broadcasts
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Audience summary
+
+  /organizer/events/{eventId}/broadcasts/templates:
+    get:
+      tags: [Organizer]
+      summary: Localized broadcast templates for the event
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Template list
+
+  /organizer/events/{eventId}/broadcasts/preview:
+    post:
+      tags: [Organizer]
+      summary: Render Triboo-branded broadcast HTML preview
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [subject, contentHtml]
+              properties:
+                subject:
+                  type: string
+                contentHtml:
+                  type: string
+                preheader:
+                  type: string
+                title:
+                  type: string
+      responses:
+        "200":
+          description: HTML preview
+
+  /admin/events/{eventId}/broadcasts:
+    get:
+      tags: [Admin]
+      summary: List event email broadcasts (admin)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Broadcast history
+    post:
+      tags: [Admin]
+      summary: Send broadcast to any event's confirmed registrants
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [subject, contentHtml]
+              properties:
+                subject:
+                  type: string
+                contentHtml:
+                  type: string
+                sendMode:
+                  type: string
+                  enum: [now, scheduled]
+                scheduledAt:
+                  type: string
+                  format: date-time
+      responses:
+        "201":
+          description: Broadcast created
 
   /organizer/registrations/lookup:
     get:
@@ -2717,7 +2888,7 @@ paths:
   /organizer/members:
     get:
       tags: [Organizer]
-      summary: List organizer team members
+      summary: List organizer team members (includes event_access_scope + assigned_event_ids)
       security:
         - bearerAuth: []
       responses:
@@ -2725,17 +2896,39 @@ paths:
           description: Team members
     post:
       tags: [Organizer]
-      summary: Invite team member (owner only)
+      summary: Invite team member (owner only); sellers default to selected-events scope
       security:
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, first_name, last_name, role]
+              properties:
+                email: { type: string }
+                first_name: { type: string }
+                last_name: { type: string }
+                role: { type: string }
+                phone: { type: string }
+                event_access_scope:
+                  type: string
+                  enum: [organization, events]
+                event_ids:
+                  type: array
+                  items: { type: integer }
+                  description: Required when event_access_scope is events (default for sellers)
       responses:
         "201":
           description: Member invited
+        "400":
+          description: Missing event_ids for events scope
 
   /organizer/members/{memberId}:
     patch:
       tags: [Organizer]
-      summary: Update member status or role (owner only)
+      summary: Update member status, role, or event access (owner only)
       security:
         - bearerAuth: []
       parameters:
@@ -2744,6 +2937,21 @@ paths:
           required: true
           schema:
             type: integer
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string }
+                role: { type: string }
+                event_access_scope:
+                  type: string
+                  enum: [organization, events]
+                event_ids:
+                  type: array
+                  items: { type: integer }
       responses:
         "200":
           description: Member updated
@@ -3002,6 +3210,40 @@ paths:
       responses:
         "200":
           description: Updated profile
+        "400":
+          description: Invalid payload
+
+  /admin/email-settings:
+    get:
+      tags: [Admin]
+      summary: Get platform email integration settings (Resend topic for organizer broadcasts)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Email settings
+    patch:
+      tags: [Admin]
+      summary: Update platform email integration settings
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resendEventUpdatesTopic]
+              properties:
+                resendEventUpdatesTopic:
+                  type: object
+                  properties:
+                    topicId:
+                      type: string
+                      nullable: true
+      responses:
+        "200":
+          description: Updated email settings
         "400":
           description: Invalid payload
 
@@ -3514,6 +3756,38 @@ paths:
         "400":
           description: Event is not pending approval
 
+  /admin/events/{eventId}/schedule-waves:
+    get:
+      tags: [Admin]
+      summary: List schedule waves
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Waves list
+    put:
+      tags: [Admin]
+      summary: Replace schedule waves
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Waves saved
+        "404":
+          description: Event not found
+
   /admin/events/fetch-image:
     post:
       tags: [Admin]
@@ -3737,7 +4011,7 @@ paths:
   /organizer/payouts/rail:
     post:
       tags: [Organizer]
-      summary: Set preferred payout rail (stripe or mercadopago)
+      summary: Set preferred payout rail (stripe, mercadopago, or manual)
       security:
         - bearerAuth: []
       requestBody:
@@ -3750,10 +4024,200 @@ paths:
               properties:
                 payout_rail:
                   type: string
-                  enum: [stripe, mercadopago]
+                  enum: [stripe, mercadopago, manual]
       responses:
         "200":
           description: Updated payout status payload
+
+  /organizer/payouts/accounts:
+    get:
+      tags: [Organizer]
+      summary: List organizer Cuenta de Pago accounts (CLABE last4 only)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: "{ accounts: OrganizerPayoutAccountPublic[] }"
+    post:
+      tags: [Organizer]
+      summary: Create draft payout account (CLABE encrypted server-side)
+      security:
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Created account (+ refreshed status fields)
+        "409":
+          description: Verified default already exists
+
+  /organizer/payouts/accounts/{id}:
+    patch:
+      tags: [Organizer]
+      summary: Update draft or rejected payout account
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Updated account
+        "409":
+          description: Locked / not editable
+
+  /organizer/payouts/accounts/{id}/submit:
+    post:
+      tags: [Organizer]
+      summary: Submit payout account for admin verification (locks fields)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Submitted account
+
+  /organizer/payouts/accounts/{id}/default:
+    post:
+      tags: [Organizer]
+      summary: Set a verified account as default
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Updated account
+
+  /admin/organizers/{organizerId}/payout-accounts:
+    get:
+      tags: [Admin]
+      summary: List organizer Cuenta de Pago accounts
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: organizerId
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Accounts list (CLABE last4 only)
+
+  /admin/organizers/{organizerId}/payout-accounts/{id}/verify:
+    post:
+      tags: [Admin]
+      summary: Verify submitted Cuenta de Pago (sets default)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: organizerId
+          required: true
+          schema: { type: integer }
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Verified account (+ updated payout status when available)
+
+  /admin/organizers/{organizerId}/payout-accounts/{id}/reject:
+    post:
+      tags: [Admin]
+      summary: Reject submitted Cuenta de Pago
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: organizerId
+          required: true
+          schema: { type: integer }
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string }
+                rejection_reason: { type: string }
+      responses:
+        "200":
+          description: Rejected account
+
+  /admin/organizers/{organizerId}/payout-accounts/{id}/reveal-clabe:
+    post:
+      tags: [Admin]
+      summary: Reveal full CLABE for SPEI (admin-only, audited)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: organizerId
+          required: true
+          schema: { type: integer }
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Full CLABE + account public fields
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [clabe, account]
+                properties:
+                  clabe: { type: string }
+                  account: { type: object }
+        "400":
+          description: Account not submitted/verified
+        "404":
+          description: Account not found
+
+  /admin/organizers/{organizerId}/payout-accounts/{id}/unverify:
+    post:
+      tags: [Admin]
+      summary: Revoke verified Cuenta de Pago (unlocks for organizer edit)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: organizerId
+          required: true
+          schema: { type: integer }
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string }
+                rejection_reason: { type: string }
+      responses:
+        "200":
+          description: Account set to rejected / unlocked
+        "400":
+          description: Account not verified
 
   /organizer/payouts/mp/oauth/start:
     get:

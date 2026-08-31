@@ -14,6 +14,11 @@ import {
   type FolioSegmentCategoryRow,
   type FolioSegmentRow,
 } from "./folioSegmentsScenarioSql.js";
+import {
+  createEmptyPayoutAccountsCtx,
+  handlePayoutAccountsScenarioSql,
+  type PayoutAccountsSqlContext,
+} from "./payoutAccountsScenarioSql.js";
 
 export const STAFF_SCENARIO = {
   memberId: 2001,
@@ -243,6 +248,8 @@ export class StaffPortalScenarioDb {
   readonly financeMemberId = STAFF_SCENARIO.financeMemberId;
   readonly organizers: OrganizerRow[] = [];
   readonly members: OrganizerMemberRow[] = [];
+  readonly memberEvents: Array<{ organizer_member_id: number; event_id: number }> =
+    [];
   readonly organizerSettings: Array<{
     organizer_id: number;
     setting_key: string;
@@ -256,6 +263,7 @@ export class StaffPortalScenarioDb {
   readonly folioSegments: FolioSegmentRow[] = [];
   readonly folioSegmentCategories: FolioSegmentCategoryRow[] = [];
   readonly folioCounters: FolioCounterRow[] = [];
+  readonly payoutAccountsCtx: PayoutAccountsSqlContext = createEmptyPayoutAccountsCtx();
   readonly payments: Array<{
     id: number;
     public_uuid: string;
@@ -766,15 +774,19 @@ export class StaffPortalScenarioDb {
     if (folioHit?.type === "rows") return [folioHit.rows, []];
     if (folioHit?.type === "header") return [folioHit.header, []];
 
+    const payoutHit = handlePayoutAccountsScenarioSql(q, params, this.payoutAccountsCtx);
+    if (payoutHit) return payoutHit;
+
     if (
-      q.includes("select role from organizer_members") &&
+      (q.includes("select role from organizer_members") ||
+        q.includes("select id, role from organizer_members")) &&
       q.includes("where id = ? and organizer_id = ?")
     ) {
       const memberId = Number(params[0]);
       const organizerId = Number(params[1]);
       const row = this.memberRow(memberId);
       if (!row || row.organizer_id !== organizerId) return [[], []];
-      return [[{ role: row.role }], []];
+      return [[{ id: row.id, role: row.role }], []];
     }
 
     if (
@@ -799,7 +811,26 @@ export class StaffPortalScenarioDb {
     if (
       q.includes("select event_id from organizer_member_events where organizer_member_id = ?")
     ) {
-      return [[], []];
+      const memberId = Number(params[0]);
+      const rows = this.memberEvents
+        .filter((r) => r.organizer_member_id === memberId)
+        .map((r) => ({ event_id: r.event_id }));
+      return [rows, []];
+    }
+
+    if (
+      q.includes("select organizer_member_id, event_id from organizer_member_events") &&
+      q.includes("where organizer_member_id in (")
+    ) {
+      const ids = params.map((p) => Number(p));
+      const idSet = new Set(ids);
+      const rows = this.memberEvents
+        .filter((r) => idSet.has(r.organizer_member_id))
+        .map((r) => ({
+          organizer_member_id: r.organizer_member_id,
+          event_id: r.event_id,
+        }));
+      return [rows, []];
     }
 
     if (
@@ -1059,7 +1090,48 @@ export class StaffPortalScenarioDb {
     }
 
     if (q.includes("insert into organizer_member_events")) {
+      this.memberEvents.push({
+        organizer_member_id: Number(params[0]),
+        event_id: Number(params[1]),
+      });
       return [header(0, 1), []];
+    }
+
+    if (q.includes("delete from organizer_member_events where organizer_member_id = ?")) {
+      const memberId = Number(params[0]);
+      const kept = this.memberEvents.filter(
+        (r) => r.organizer_member_id !== memberId,
+      );
+      this.memberEvents.length = 0;
+      this.memberEvents.push(...kept);
+      return [header(0, 1), []];
+    }
+
+    if (
+      q.includes("update organizer_members set event_access_scope = ?") &&
+      q.includes("where id = ? and organizer_id = ?")
+    ) {
+      const scope = String(params[0]);
+      const memberId = Number(params[1]);
+      const organizerId = Number(params[2]);
+      const row = this.members.find(
+        (m) => m.id === memberId && m.organizer_id === organizerId && !m.deleted_at,
+      );
+      if (row) row.event_access_scope = scope;
+      return [header(0, row ? 1 : 0), []];
+    }
+
+    if (
+      q.includes("update organizer_members set event_access_scope = 'organization'") &&
+      q.includes("where id = ? and organizer_id = ?")
+    ) {
+      const memberId = Number(params[0]);
+      const organizerId = Number(params[1]);
+      const row = this.members.find(
+        (m) => m.id === memberId && m.organizer_id === organizerId && !m.deleted_at,
+      );
+      if (row) row.event_access_scope = "organization";
+      return [header(0, row ? 1 : 0), []];
     }
 
     if (q.startsWith("update events set") && q.includes("title = ?")) {
@@ -1311,6 +1383,19 @@ export class StaffPortalScenarioDb {
 
     if (q.includes("insert into organizer_members")) {
       const id = this.nextMemberId++;
+      const hasEventAccessScope = q.includes("event_access_scope");
+      let role = "owner";
+      let scope = "organization";
+      let preferred = "es";
+      if (hasEventAccessScope) {
+        role = String(params[6]);
+        scope = String(params[7]);
+      } else if (q.includes("'owner'")) {
+        role = "owner";
+        preferred = String(params[6] ?? "es");
+      } else {
+        role = String(params[6] ?? "organizer");
+      }
       this.members.push({
         id,
         public_uuid: String(params[0]),
@@ -1319,14 +1404,98 @@ export class StaffPortalScenarioDb {
         first_name: String(params[3]),
         last_name: String(params[4]),
         phone: (params[5] as string | null) ?? null,
-        role: "owner",
-        event_access_scope: "organization",
+        role,
+        event_access_scope: scope,
         status: "active",
-        preferred_language: String(params[6] ?? "es"),
+        preferred_language: preferred,
         deleted_at: null,
+        created_at: new Date().toISOString(),
+        invited_at: new Date().toISOString(),
+        last_login_at: null,
       } as OrganizerMemberRow);
       this.lastRegisteredMemberId = id;
       return [header(id, 1), []];
+    }
+
+    if (
+      q.includes("delete from organizer_members where id = ? and organizer_id = ?")
+    ) {
+      const memberId = Number(params[0]);
+      const organizerId = Number(params[1]);
+      const idx = this.members.findIndex(
+        (m) => m.id === memberId && m.organizer_id === organizerId,
+      );
+      if (idx >= 0) {
+        const kept = this.memberEvents.filter(
+          (r) => r.organizer_member_id !== memberId,
+        );
+        this.memberEvents.length = 0;
+        this.memberEvents.push(...kept);
+        this.members.splice(idx, 1);
+      }
+      return [header(0, idx >= 0 ? 1 : 0), []];
+    }
+
+    if (
+      q.includes("select id, email, first_name, last_name, phone, role") &&
+      q.includes("from organizer_members") &&
+      q.includes("where organizer_id = ?") &&
+      q.includes("deleted_at is null")
+    ) {
+      const organizerId = Number(params[0]);
+      const rows = this.members
+        .filter((m) => m.organizer_id === organizerId && !m.deleted_at)
+        .map((m) => ({
+          id: m.id,
+          email: m.email,
+          first_name: m.first_name,
+          last_name: m.last_name,
+          phone: m.phone,
+          role: m.role,
+          event_access_scope: m.event_access_scope,
+          status: m.status,
+          invited_at: m.invited_at ?? null,
+          last_login_at: m.last_login_at ?? null,
+          created_at: m.created_at ?? new Date().toISOString(),
+        }));
+      return [rows, []];
+    }
+
+    if (
+      q.includes("select id from organizer_members where organizer_id = ? and email = ?") &&
+      q.includes("deleted_at is null")
+    ) {
+      const organizerId = Number(params[0]);
+      const email = String(params[1]).toLowerCase();
+      const hit = this.members.find(
+        (m) =>
+          m.organizer_id === organizerId &&
+          m.email.toLowerCase() === email &&
+          !m.deleted_at,
+      );
+      return hit ? [[{ id: hit.id }], []] : [[], []];
+    }
+
+    if (
+      q.includes("update organizer_members set") &&
+      q.includes("where id = ? and organizer_id = ?") &&
+      !q.includes("event_access_scope")
+    ) {
+      const memberId = Number(params[params.length - 2]);
+      const organizerId = Number(params[params.length - 1]);
+      const row = this.members.find(
+        (m) => m.id === memberId && m.organizer_id === organizerId && !m.deleted_at,
+      );
+      if (!row) return [header(0, 0), []];
+      // Best-effort: apply known fields from SET clauses
+      if (q.includes("status = ?")) {
+        row.status = String(params[0]);
+      }
+      if (q.includes("role = ?")) {
+        const roleIdx = q.includes("status = ?") ? 1 : 0;
+        row.role = String(params[roleIdx]);
+      }
+      return [header(0, 1), []];
     }
 
     if (q.includes("insert into organizer_settings")) {

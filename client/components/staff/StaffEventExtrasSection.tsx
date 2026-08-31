@@ -1,10 +1,11 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Gift, Loader2, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
 import EventAssetUpload from "@/components/staff/EventAssetUpload";
 import StaffEventExtraFieldBuilder from "@/components/staff/StaffEventExtraFieldBuilder";
 import StaffCheckoutSectionLegend from "@/components/staff/StaffCheckoutSectionLegend";
 import StaffFormMissingChips from "@/components/staff/StaffFormMissingChips";
+import StaffSetupDependencyEmpty from "@/components/staff/StaffSetupDependencyEmpty";
 import {
   FieldGroup,
   FieldRow,
@@ -12,6 +13,7 @@ import {
 } from "@/components/staff/event-edit/primitives";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import DateTimePickerField from "@/components/ui/datetime-picker-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -46,8 +48,13 @@ import {
   type EventExtraTemplate,
 } from "@/utils/eventExtraTemplates";
 import { formatPriceMxn } from "@/utils/eventFormat";
+import { fromDatetimeLocal, toDatetimeLocal } from "@/utils/datetimeLocal";
 import { getExtraFormMissing } from "@/utils/staffFormMissing";
 import { getNumberLocale } from "@/utils/dateLocale";
+import {
+  isExtraEditDirty,
+  isNewExtraDirty,
+} from "@/utils/eventEditUnsavedState";
 import type {
   EventExtraField,
   EventExtraScopeType,
@@ -85,6 +92,7 @@ export interface StaffEventExtrasSectionProps {
   categories: StaffEventCategory[];
   canManage: boolean;
   staffRole: StaffRole;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 export default function StaffEventExtrasSection({
@@ -93,6 +101,7 @@ export default function StaffEventExtrasSection({
   categories,
   canManage,
   staffRole,
+  onDirtyChange,
 }: StaffEventExtrasSectionProps) {
   const { t, i18n } = useTranslation();
   const dispatch = useAppDispatch();
@@ -108,6 +117,27 @@ export default function StaffEventExtrasSection({
   const [editPriceMxn, setEditPriceMxn] = useState("");
   const [uploadingImage, setUploadingImage] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<StaffEventExtra | null>(null);
+  const [pendingImageTick, setPendingImageTick] = useState(0);
+
+  const editingExtra =
+    editingExtraId != null ? extras.find((e) => e.id === editingExtraId) : undefined;
+  const hasPendingImage = pendingImageRef.current != null;
+
+  const extrasDirty =
+    (editingExtraId != null &&
+      editingExtra != null &&
+      isExtraEditDirty(extraDraft, editPriceMxn, editingExtra, hasPendingImage)) ||
+    isNewExtraDirty(newExtra, newPriceMxn, hasPendingImage);
+
+  const bumpPendingImage = () => setPendingImageTick((n) => n + 1);
+
+  useEffect(() => {
+    onDirtyChange?.(extrasDirty);
+  }, [onDirtyChange, extrasDirty, pendingImageTick]);
+
+  useEffect(() => {
+    return () => onDirtyChange?.(false);
+  }, [onDirtyChange]);
 
   const activeCategories = categories.filter((c) => c.is_active !== 0 && c.is_active !== false);
   const activeExtras = extras.filter((e) => e.is_active !== 0 && e.is_active !== false);
@@ -287,6 +317,7 @@ export default function StaffEventExtrasSection({
             >
               {editingExtraId === extra.id ? (
                 <ExtraFormFields
+                  eventId={eventId}
                   draft={extraDraft}
                   priceMxn={editPriceMxn}
                   categories={activeCategories}
@@ -296,9 +327,11 @@ export default function StaffEventExtrasSection({
                   onPriceChange={setEditPriceMxn}
                   onImageSelect={(file) => {
                     pendingImageRef.current = file;
+                    bumpPendingImage();
                   }}
                   onImageClear={() => {
                     pendingImageRef.current = null;
+                    bumpPendingImage();
                   }}
                   t={t}
                 />
@@ -401,6 +434,7 @@ export default function StaffEventExtrasSection({
         >
           <div className="rounded-md border border-primary/20 bg-primary/5 p-2.5 space-y-2.5">
             <ExtraFormFields
+              eventId={eventId}
               draft={newExtra}
               priceMxn={newPriceMxn}
               categories={activeCategories}
@@ -410,9 +444,11 @@ export default function StaffEventExtrasSection({
               onPriceChange={setNewPriceMxn}
               onImageSelect={(file) => {
                 pendingImageRef.current = file;
+                bumpPendingImage();
               }}
               onImageClear={() => {
                 pendingImageRef.current = null;
+                bumpPendingImage();
               }}
               t={t}
             />
@@ -482,6 +518,7 @@ export default function StaffEventExtrasSection({
 }
 
 function ExtraFormFields({
+  eventId,
   draft,
   priceMxn,
   categories,
@@ -493,6 +530,7 @@ function ExtraFormFields({
   onImageClear,
   t,
 }: {
+  eventId: number;
   draft: StaffEventExtraInput | StaffEventExtraPatch;
   priceMxn: string;
   categories: StaffEventCategory[];
@@ -658,9 +696,11 @@ function ExtraFormFields({
             </label>
           </div>
           {categories.length === 0 ? (
-            <p className="text-[11px] text-muted-foreground">
-              {t("staffPortal.eventEdit.extraScopeNoCategories")}
-            </p>
+            <StaffSetupDependencyEmpty
+              message={t("staffPortal.eventEdit.extraScopeNoCategories")}
+              actionLabel={t("staffPortal.eventEdit.extraScopeGoToTicketTypes")}
+              to={`/staff/events/${eventId}/edit?tab=categories`}
+            />
           ) : null}
           {scopeType === "selected_categories" && categories.length > 0 ? (
             <div className="grid gap-1.5 sm:grid-cols-2 pt-0.5">
@@ -681,12 +721,11 @@ function ExtraFormFields({
           label={t("staffPortal.eventEdit.extraSalesCloses")}
           hint={t("staffPortal.eventEdit.extraSalesClosesHint")}
         >
-          <Input
-            type="datetime-local"
+          <DateTimePickerField
             value={toDatetimeLocal(draft.sales_closes_at)}
-            onChange={(e) =>
+            onChange={(v) =>
               onDraftChange({
-                sales_closes_at: e.target.value ? fromDatetimeLocal(e.target.value) : null,
+                sales_closes_at: v ? fromDatetimeLocal(v) : null,
               })
             }
           />
@@ -700,18 +739,4 @@ function ExtraFormFields({
       />
     </div>
   );
-}
-
-function toDatetimeLocal(value?: string | null): string {
-  if (!value) return "";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function fromDatetimeLocal(value: string): string {
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return value;
-  return d.toISOString();
 }

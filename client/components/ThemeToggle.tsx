@@ -1,15 +1,32 @@
-import { Moon, Sun } from "lucide-react";
+import { Laptop, Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
-import type { AppTheme } from "@shared/theme";
+import { normalizeTheme, type AppTheme } from "@shared/theme";
+import { nextAppTheme } from "@shared/themePreference";
+import { useThemePersistence } from "@/hooks/use-theme-persistence";
 
 interface ThemeToggleProps {
   variant?: "default" | "compact" | "ghost" | "nav";
   className?: string;
-  /** Persist theme (e.g. staff/athlete preferred_theme). Called after setTheme. */
-  onThemeChange?: (theme: AppTheme) => void | Promise<void>;
+  /** Override default route-aware persistence (staff portal context). */
+  onThemeChange?: (theme: AppTheme) => void;
+}
+
+function themeIcon(theme: AppTheme) {
+  switch (theme) {
+    case "light":
+      return Sun;
+    case "dark":
+      return Moon;
+    default:
+      return Laptop;
+  }
+}
+
+function themeLabelKey(theme: AppTheme): "light" | "dark" | "system" {
+  return theme === "light" || theme === "dark" ? theme : "system";
 }
 
 export default function ThemeToggle({
@@ -17,18 +34,21 @@ export default function ThemeToggle({
   className = "",
   onThemeChange,
 }: ThemeToggleProps) {
-  const { theme, setTheme, resolvedTheme } = useTheme();
+  const { theme, resolvedTheme } = useTheme();
   const { t } = useTranslation();
+  const persistTheme = useThemePersistence();
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => setMounted(true), []);
 
-  const isDark = (resolvedTheme ?? theme ?? "dark") === "dark";
+  const currentTheme = normalizeTheme(theme ?? resolvedTheme ?? "system");
+  const Icon = themeIcon(currentTheme);
+  const labelKey = themeLabelKey(currentTheme);
 
-  const toggle = () => {
-    const next: AppTheme = isDark ? "light" : "dark";
-    setTheme(next);
-    void onThemeChange?.(next);
+  const cycle = () => {
+    const next = nextAppTheme(currentTheme);
+    const apply = onThemeChange ?? persistTheme;
+    apply(next);
   };
 
   const base =
@@ -55,17 +75,17 @@ export default function ThemeToggle({
   return (
     <button
       type="button"
-      onClick={toggle}
-      title={isDark ? t("common.theme.light") : t("common.theme.dark")}
-      aria-label={isDark ? t("common.theme.light") : t("common.theme.dark")}
+      onClick={cycle}
+      title={t(`common.theme.${labelKey}`)}
+      aria-label={t(`common.theme.${labelKey}`)}
       className={cn(
         "inline-flex items-center justify-center transition-all",
-        variant === "nav" ? navStyles : navStyles,
+        navStyles,
         base,
         className,
       )}
     >
-      {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+      <Icon className="h-4 w-4" />
     </button>
   );
 }

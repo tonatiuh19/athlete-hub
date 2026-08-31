@@ -37,6 +37,7 @@ export interface EventEditOverviewProps {
   onNavigate: (tab: string) => void;
   onPublish: () => void;
   onPayoutSetup: () => void;
+  onOpenOpsHub?: () => void;
 }
 
 function OverviewSectionCard({
@@ -116,6 +117,7 @@ export default function EventEditOverview({
   onNavigate,
   onPublish,
   onPayoutSetup,
+  onOpenOpsHub,
 }: EventEditOverviewProps) {
   const { t, i18n } = useTranslation();
   const dateLocale = getDateFnsLocale(i18n.language);
@@ -163,6 +165,9 @@ export default function EventEditOverview({
                 {requiredDone
                   ? t("staffPortal.eventSetup.progressReady")
                   : t("staffPortal.eventEdit.overview.progressHint")}
+              </p>
+              <p className="text-xs text-muted-foreground/80 mt-1">
+                {t("staffPortal.eventEdit.overview.subtitle")}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -391,12 +396,25 @@ export default function EventEditOverview({
       ) : null}
 
       <div className="flex flex-wrap gap-3 text-sm">
-        <Button asChild variant="ghost" size="sm" className="h-8">
-          <Link to={`/staff/events/${event.id}`}>
+        {onOpenOpsHub ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-8"
+            onClick={onOpenOpsHub}
+          >
             <ExternalLink className="w-3.5 h-3.5 mr-1.5" />
             {t("staffPortal.eventSetup.openOpsHub")}
-          </Link>
-        </Button>
+          </Button>
+        ) : (
+          <Button asChild variant="ghost" size="sm" className="h-8">
+            <Link to={`/staff/events/${event.id}`}>
+              <ExternalLink className="w-3.5 h-3.5 mr-1.5" />
+              {t("staffPortal.eventSetup.openOpsHub")}
+            </Link>
+          </Button>
+        )}
       </div>
     </div>
   );

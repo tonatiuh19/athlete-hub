@@ -23,9 +23,14 @@ import type { AdminOrganizerRow } from "@shared/api";
 
 interface StaffOrganizersPanelProps {
   active?: boolean;
+  /** Deep-link from ?organizerId= — opens the detail sheet when present. */
+  initialOrganizerId?: number | null;
 }
 
-export default function StaffOrganizersPanel({ active = true }: StaffOrganizersPanelProps) {
+export default function StaffOrganizersPanel({
+  active = true,
+  initialOrganizerId = null,
+}: StaffOrganizersPanelProps) {
   const { t, i18n } = useTranslation();
   const dispatch = useAppDispatch();
   const { staffOrganizers, staffOrganizersPagination, loadingStaffOrganizers, staffOrganizersError } =
@@ -33,9 +38,19 @@ export default function StaffOrganizersPanel({ active = true }: StaffOrganizersP
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   const [status, setStatus] = useState("all");
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(
+    initialOrganizerId != null && Number.isFinite(initialOrganizerId) && initialOrganizerId > 0
+      ? initialOrganizerId
+      : null,
+  );
   const { page, setPage, sortBy, sortDir, onSort, gridParams } = useGridListState("name");
   const dateLocale = getDateFnsLocale(i18n.language);
+
+  useEffect(() => {
+    if (initialOrganizerId != null && Number.isFinite(initialOrganizerId) && initialOrganizerId > 0) {
+      setSelectedId(initialOrganizerId);
+    }
+  }, [initialOrganizerId]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {

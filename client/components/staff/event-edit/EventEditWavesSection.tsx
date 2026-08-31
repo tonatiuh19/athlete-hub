@@ -1,10 +1,12 @@
 import { useFormik, getIn } from "formik";
+import { useEffect, useMemo } from "react";
 import { Loader2, Plus, Save, Trash2 } from "lucide-react";
 import {
   DraftListRow,
   SectionShell,
 } from "@/components/staff/event-edit/primitives";
 import { Button } from "@/components/ui/button";
+import DateTimePickerField from "@/components/ui/datetime-picker-field";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -17,6 +19,7 @@ import {
   scheduleWavesFormSchema,
   type ScheduleWavesFormValues,
 } from "@/utils/eventEditDraftSchemas";
+import { stableJson } from "@/utils/eventEditUnsavedState";
 import type { StaffEventCategory, StaffScheduleWaveInput } from "@shared/api";
 
 export type EventEditWavesTranslate = (
@@ -31,6 +34,7 @@ export interface EventEditWavesSectionProps {
   savingWaves: boolean;
   onSave: (waves: StaffScheduleWaveInput[]) => void;
   t: EventEditWavesTranslate;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 function fieldError(
@@ -51,6 +55,7 @@ export default function EventEditWavesSection({
   savingWaves,
   onSave,
   t,
+  onDirtyChange,
 }: EventEditWavesSectionProps) {
   const formik = useFormik<ScheduleWavesFormValues>({
     initialValues: { waves: initialWaves },
@@ -58,12 +63,26 @@ export default function EventEditWavesSection({
     validationSchema: scheduleWavesFormSchema,
     validateOnChange: false,
     validateOnBlur: false,
-    onSubmit: (values) => {
+    onSubmit: (values, helpers) => {
       onSave(values.waves as StaffScheduleWaveInput[]);
+      helpers.resetForm({ values: { waves: values.waves } });
     },
   });
 
   const waves = formik.values.waves as StaffScheduleWaveInput[];
+
+  const wavesDirty = useMemo(
+    () => formik.dirty || stableJson(waves) !== stableJson(initialWaves),
+    [formik.dirty, waves, initialWaves],
+  );
+
+  useEffect(() => {
+    onDirtyChange?.(wavesDirty);
+  }, [onDirtyChange, wavesDirty]);
+
+  useEffect(() => {
+    return () => onDirtyChange?.(false);
+  }, [onDirtyChange]);
 
   const setWaves = (next: StaffScheduleWaveInput[]) => {
     void formik.setFieldValue("waves", next);
@@ -121,13 +140,12 @@ export default function EventEditWavesSection({
                     setWaves(next);
                   }}
                 />
-                <Input
+                <DateTimePickerField
                   className="sm:col-span-3"
-                  type="datetime-local"
                   value={w.starts_at}
-                  onChange={(e) => {
+                  onChange={(v) => {
                     const next = [...waves];
-                    next[i] = { ...next[i], starts_at: e.target.value };
+                    next[i] = { ...next[i], starts_at: v };
                     setWaves(next);
                   }}
                 />

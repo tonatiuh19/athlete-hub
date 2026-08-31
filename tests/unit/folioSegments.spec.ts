@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   findMatchingFolioSegment,
+  findOverlappingFolioBlocks,
   findShadowedFolioSegmentIds,
+  folioBlockRemaining,
   folioPatternPreview,
+  folioSequenceRangesOverlap,
   legacyRegistrationNumber,
   renderFolioPattern,
   segmentMatchesRegistration,
+  suggestFolioBlocks,
 } from "@shared/folioSegments";
 
 describe("folioSegments", () => {
@@ -125,5 +129,38 @@ describe("folioSegments", () => {
         { categoryId: 1, discountCodeId: 5 },
       ),
     ).toBe(false);
+  });
+
+  it("detects overlapping folio blocks for Oxxo/Seven style ranges", () => {
+    expect(folioSequenceRangesOverlap(1, 100, 101, 200)).toBe(false);
+    expect(folioSequenceRangesOverlap(1, 100, 100, 200)).toBe(true);
+    expect(folioSequenceRangesOverlap(1, null, 101, 200)).toBe(true);
+
+    const overlaps = findOverlappingFolioBlocks([
+      { name: "Oxxo", start_number: 1, end_number: 100 },
+      { name: "Seven", start_number: 101, end_number: 200 },
+      { name: "FG", start_number: 201, end_number: 300 },
+    ]);
+    expect(overlaps).toEqual([]);
+
+    const bad = findOverlappingFolioBlocks([
+      { name: "Oxxo", start_number: 1, end_number: 150 },
+      { name: "Seven", start_number: 101, end_number: 200 },
+    ]);
+    expect(bad).toHaveLength(1);
+    expect(bad[0]?.aName).toBe("Oxxo");
+    expect(bad[0]?.bName).toBe("Seven");
+  });
+
+  it("computes remaining slots and suggests contiguous blocks", () => {
+    expect(folioBlockRemaining(1, 100, null)).toBe(100);
+    expect(folioBlockRemaining(1, 100, 50)).toBe(50);
+    expect(folioBlockRemaining(1, 100, 100)).toBe(0);
+    expect(folioBlockRemaining(101, 200, 150)).toBe(50);
+    expect(suggestFolioBlocks(3, 100, 1)).toEqual([
+      { start_number: 1, end_number: 100 },
+      { start_number: 101, end_number: 200 },
+      { start_number: 201, end_number: 300 },
+    ]);
   });
 });

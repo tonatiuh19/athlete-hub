@@ -4,6 +4,7 @@ import { ExternalLink } from "lucide-react";
 import MetaHelmet from "@/components/MetaHelmet";
 import PortalErrorAlert from "@/components/athlete/PortalErrorAlert";
 import { useEventConsoleRequired } from "@/components/staff/event-console/EventConsoleContext";
+import EventConsoleSectionHeader from "@/components/staff/event-console/EventConsoleSectionHeader";
 import StaffEventLifecycleActions from "@/components/staff/StaffEventLifecycleActions";
 import StaffSimulationEventPanel from "@/components/staff/StaffSimulationEventPanel";
 import { Button } from "@/components/ui/button";
@@ -40,14 +41,16 @@ export default function EventConsoleAdvanced() {
   return (
     <div className="space-y-6 animate-slide-up max-w-3xl">
       <MetaHelmet title={t("staffPortal.eventConsole.advanced.title")} />
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">
-          {t("staffPortal.eventConsole.advanced.title")}
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {t("staffPortal.eventConsole.advanced.subtitle")}
-        </p>
-      </div>
+      <EventConsoleSectionHeader
+        title={t("staffPortal.eventConsole.advanced.title")}
+        subdomain={event?.subdomain}
+        subdomainLive={
+          event?.status === "published" || event?.status === "completed"
+        }
+      />
+      <p className="text-sm text-muted-foreground -mt-2">
+        {t("staffPortal.eventConsole.advanced.subtitle")}
+      </p>
 
       <PortalErrorAlert error={eventDetailError} onRetry={reload} />
 

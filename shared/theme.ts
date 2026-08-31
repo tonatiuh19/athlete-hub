@@ -15,3 +15,14 @@ export function normalizeTheme(input?: string | null): AppTheme {
 export function isAppTheme(value: unknown): value is AppTheme {
   return value === "light" || value === "dark" || value === "system";
 }
+
+/** Mirrors index.html pre-hydration theme script (localStorage + system preference). */
+export function shouldUseDarkHtmlClass(
+  storedTheme: string | null,
+  prefersDark: boolean,
+): boolean {
+  return (
+    storedTheme === "dark" ||
+    ((storedTheme === "system" || storedTheme === null) && prefersDark)
+  );
+}

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { BarChart3, ExternalLink } from "lucide-react";
 import MetaHelmet from "@/components/MetaHelmet";
 import { useEventConsoleRequired } from "@/components/staff/event-console/EventConsoleContext";
+import EventConsoleSectionHeader from "@/components/staff/event-console/EventConsoleSectionHeader";
 import SponsorAnalyticsPanel from "@/components/staff/SponsorAnalyticsPanel";
 import { Button } from "@/components/ui/button";
 import { useEnsureStaffEventDetail } from "@/hooks/useEnsureStaffEventDetail";
@@ -13,29 +14,31 @@ export default function EventConsoleInsights() {
   const { t } = useTranslation();
   const { eventId } = useEventConsoleRequired();
   const { role } = useAppSelector((s) => s.staffAuth);
-  const { loading } = useEnsureStaffEventDetail(eventId);
+  const { event, loading } = useEnsureStaffEventDetail(eventId);
   const staffRole: StaffRole = role === "admin" ? "admin" : "organizer";
 
   return (
     <div className="space-y-6 animate-slide-up">
       <MetaHelmet title={t("staffPortal.eventConsole.insights.title")} />
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">
-            {t("staffPortal.eventConsole.insights.title")}
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t("staffPortal.eventConsole.insights.subtitle")}
-          </p>
-        </div>
-        <Button asChild variant="outline" size="sm">
-          <Link to="/staff/analytics">
-            <BarChart3 className="mr-2 h-4 w-4" />
-            {t("staffPortal.eventConsole.insights.orgAnalytics")}
-            <ExternalLink className="ml-2 h-3.5 w-3.5" />
-          </Link>
-        </Button>
-      </div>
+      <EventConsoleSectionHeader
+        title={t("staffPortal.eventConsole.insights.title")}
+        subdomain={event?.subdomain}
+        subdomainLive={
+          event?.status === "published" || event?.status === "completed"
+        }
+        actions={
+          <Button asChild variant="outline" size="sm">
+            <Link to="/staff/analytics">
+              <BarChart3 className="mr-2 h-4 w-4" />
+              {t("staffPortal.eventConsole.insights.orgAnalytics")}
+              <ExternalLink className="ml-2 h-3.5 w-3.5" />
+            </Link>
+          </Button>
+        }
+      />
+      <p className="text-sm text-muted-foreground -mt-2">
+        {t("staffPortal.eventConsole.insights.subtitle")}
+      </p>
 
       {loading ? (
         <div className="h-40 animate-pulse rounded-2xl bg-muted/40" />

@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import MetaHelmet from "@/components/MetaHelmet";
 import PortalErrorAlert from "@/components/athlete/PortalErrorAlert";
 import { useEventConsole } from "@/components/staff/event-console/EventConsoleContext";
+import EventConsoleSectionHeader from "@/components/staff/event-console/EventConsoleSectionHeader";
 import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import StaffStatusBadge from "@/components/staff/StaffStatusBadge";
 import { StaffTableSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
@@ -184,14 +185,13 @@ export default function StaffEventResults() {
       />
 
       {inEventConsole ? (
-        <div className="space-y-1">
-          <h1 className="text-2xl font-bold tracking-tight">
-            {t("staffPortal.results.title")}
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            {event?.title ?? t("staffPortal.results.subtitle")}
-          </p>
-        </div>
+        <EventConsoleSectionHeader
+          title={t("staffPortal.results.title")}
+          subdomain={event?.subdomain}
+          subdomainLive={
+            event?.status === "published" || event?.status === "completed"
+          }
+        />
       ) : (
         <StaffPageHeader
           back={{

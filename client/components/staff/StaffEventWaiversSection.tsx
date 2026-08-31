@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2, Plus, Save, Trash2 } from "lucide-react";
 import RichHtmlEditor from "@/components/blog/RichHtmlEditor";
@@ -17,6 +17,7 @@ import { uploadEventAssetToCdn } from "@/lib/cdn-upload";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { updateEventWaivers } from "@/store/slices/staffPortalSlice";
 import type { EventWaiverInput, EventWaiverRow, StaffRole } from "@shared/api";
+import { stableJson } from "@/utils/eventEditUnsavedState";
 
 type WaiverDraft = EventWaiverInput & { _key: string };
 
@@ -55,6 +56,7 @@ export interface StaffEventWaiversSectionProps {
   canManage: boolean;
   staffRole: StaffRole;
   isAdmin: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 export default function StaffEventWaiversSection({
@@ -63,6 +65,7 @@ export default function StaffEventWaiversSection({
   canManage,
   staffRole,
   isAdmin,
+  onDirtyChange,
 }: StaffEventWaiversSectionProps) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
@@ -70,6 +73,8 @@ export default function StaffEventWaiversSection({
   const pdfPendingRef = useRef<Map<string, File>>(new Map());
   const [drafts, setDrafts] = useState<WaiverDraft[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [pendingPdfTick, setPendingPdfTick] = useState(0);
+  const bumpPendingPdf = () => setPendingPdfTick((n) => n + 1);
 
   useEffect(() => {
     const active = waivers.filter((w) => Boolean(w.is_active));
@@ -80,6 +85,28 @@ export default function StaffEventWaiversSection({
     }
     pdfPendingRef.current.clear();
   }, [waivers]);
+
+  const savedDrafts = useMemo(
+    () => waivers.filter((w) => Boolean(w.is_active)).map(rowToDraft),
+    [waivers],
+  );
+
+  const waiversDirty = useMemo(() => {
+    const comparable = (items: WaiverDraft[]) =>
+      items.map(({ _key, ...rest }) => rest);
+    return (
+      stableJson(comparable(drafts)) !== stableJson(comparable(savedDrafts)) ||
+      pdfPendingRef.current.size > 0
+    );
+  }, [drafts, savedDrafts, pendingPdfTick]);
+
+  useEffect(() => {
+    onDirtyChange?.(waiversDirty);
+  }, [onDirtyChange, waiversDirty]);
+
+  useEffect(() => {
+    return () => onDirtyChange?.(false);
+  }, [onDirtyChange]);
 
   const updateDraft = (key: string, patch: Partial<WaiverDraft>) => {
     setDrafts((prev) =>
@@ -239,10 +266,12 @@ export default function StaffEventWaiversSection({
                       onSelectFile={(file) => {
                         pdfPendingRef.current.set(d._key, file);
                         updateDraft(d._key, { pdf_url: URL.createObjectURL(file) });
+                        bumpPendingPdf();
                       }}
                       onClear={() => {
                         pdfPendingRef.current.delete(d._key);
                         updateDraft(d._key, { pdf_url: null });
+                        bumpPendingPdf();
                       }}
                     />
                   </FieldRow>

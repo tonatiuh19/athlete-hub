@@ -64,19 +64,16 @@ import {
   assertPaidCategoryMutationAllowed,
   attachEventPaymentAvailability,
   eventHasPaidActiveCategories,
-  loadOrganizerConnectRow,
   registerStripeConnectRoutes,
+  resolveOrganizerCheckoutDestination,
 } from "./stripeConnect.js";
-import {
-  isOrganizerPayoutReady,
-  isTribooPayoutProfileComplete,
-} from "../shared/stripeConnect.js";
 import {
   canOrganizerCreateEvents,
   canOrganizerEditEvents,
   canOrganizerManageRegistrations,
   canOrganizerRecordManualSale,
   canOrganizerViewAllPayments,
+  canOrganizerViewAnalytics,
   canOrganizerViewPayments,
   canOrganizerViewSellerSalesSummary,
 } from "../shared/staffRoles.js";
@@ -103,7 +100,7 @@ import {
 } from "./registrationFields.js";
 import {
   fetchStaffFolioSegments,
-  mapStaffFolioSegment,
+  presentStaffFolioSegments,
   replaceEventFolioSegments,
   type RegistrationFolioContext,
 } from "./folioSegments.js";
@@ -345,6 +342,133 @@ async function assertOrganizerOwnsEvent(
 
 type MemberEventAccess = "all" | number[];
 
+/** Roles that always see every org event (cannot be event-scoped). */
+const ORG_WIDE_EVENT_ROLES = new Set(["owner", "organizer"]);
+
+const ORGANIZER_MEMBER_LIST_SQL = `SELECT id, email, first_name, last_name, phone, role, event_access_scope, status,
+                invited_at, last_login_at, created_at
+         FROM organizer_members WHERE organizer_id = ? AND deleted_at IS NULL
+         ORDER BY FIELD(role,'owner','organizer','operations','marketing','finance','timing','sponsor','seller'), created_at ASC`;
+
+async function enrichMembersWithAssignedEvents(
+  pool: Pool,
+  members: RowDataPacket[],
+): Promise<RowDataPacket[]> {
+  const assignedByMember = new Map<number, number[]>();
+  const memberIds = members.map((m) => Number(m.id));
+  if (memberIds.length > 0) {
+    const placeholders = memberIds.map(() => "?").join(", ");
+    const [assignments] = await pool.query<RowDataPacket[]>(
+      `SELECT organizer_member_id, event_id FROM organizer_member_events
+       WHERE organizer_member_id IN (${placeholders})`,
+      memberIds,
+    );
+    for (const row of assignments) {
+      const mid = Number(row.organizer_member_id);
+      const list = assignedByMember.get(mid) ?? [];
+      list.push(Number(row.event_id));
+      assignedByMember.set(mid, list);
+    }
+  }
+  return members.map((m) => ({
+    ...m,
+    assigned_event_ids: assignedByMember.get(Number(m.id)) ?? [],
+  }));
+}
+
+async function listOrganizerMembersWithAccess(
+  pool: Pool,
+  organizerId: number,
+): Promise<RowDataPacket[]> {
+  const [rows] = await pool.query<RowDataPacket[]>(ORGANIZER_MEMBER_LIST_SQL, [
+    organizerId,
+  ]);
+  return enrichMembersWithAssignedEvents(pool, rows);
+}
+
+/**
+ * Persist event access for a non–org-wide role.
+ * `events` scope requires at least one event_id owned by the organizer.
+ */
+async function applyMemberEventAccess(
+  pool: Pool,
+  organizerId: number,
+  memberId: number,
+  role: string,
+  scopeRaw: unknown,
+  eventIdsRaw: unknown,
+): Promise<{ ok: true; scope: "organization" | "events" } | { ok: false; status: number; error: string }> {
+  if (ORG_WIDE_EVENT_ROLES.has(role)) {
+    await pool.query<ResultSetHeader>(
+      "UPDATE organizer_members SET event_access_scope = 'organization' WHERE id = ? AND organizer_id = ?",
+      [memberId, organizerId],
+    );
+    await pool.query<ResultSetHeader>(
+      "DELETE FROM organizer_member_events WHERE organizer_member_id = ?",
+      [memberId],
+    );
+    return { ok: true, scope: "organization" };
+  }
+
+  const scope =
+    scopeRaw === "events" || scopeRaw === "organization" ? scopeRaw : null;
+  if (!scope) {
+    return {
+      ok: false,
+      status: 400,
+      error: "event_access_scope must be organization or events",
+    };
+  }
+
+  await pool.query<ResultSetHeader>(
+    "UPDATE organizer_members SET event_access_scope = ? WHERE id = ? AND organizer_id = ?",
+    [scope, memberId, organizerId],
+  );
+  await pool.query<ResultSetHeader>(
+    "DELETE FROM organizer_member_events WHERE organizer_member_id = ?",
+    [memberId],
+  );
+
+  if (scope === "events") {
+    if (!Array.isArray(eventIdsRaw) || eventIdsRaw.length === 0) {
+      return {
+        ok: false,
+        status: 400,
+        error: "event_ids required when scope is events",
+      };
+    }
+    const eventIds = [
+      ...new Set(
+        eventIdsRaw
+          .map((id: unknown) => Number(id))
+          .filter((id) => Number.isFinite(id) && id > 0),
+      ),
+    ];
+    if (eventIds.length === 0) {
+      return {
+        ok: false,
+        status: 400,
+        error: "event_ids required when scope is events",
+      };
+    }
+    for (const eventId of eventIds) {
+      if (!(await assertOrganizerOwnsEvent(pool, organizerId, eventId))) {
+        return {
+          ok: false,
+          status: 400,
+          error: `Event ${eventId} is not linked to this organization`,
+        };
+      }
+      await pool.query<ResultSetHeader>(
+        "INSERT INTO organizer_member_events (organizer_member_id, event_id) VALUES (?, ?)",
+        [memberId, eventId],
+      );
+    }
+  }
+
+  return { ok: true, scope };
+}
+
 async function getMemberEventAccess(
   pool: Pool,
   memberId: number,
@@ -356,10 +480,9 @@ async function getMemberEventAccess(
     [memberId, organizerId],
   );
   if (!member) return [];
+  // Sellers and other staff honor event_access_scope; owner/organizer stay org-wide.
   if (
-    member.role === "owner" ||
-    member.role === "organizer" ||
-    member.role === "seller" ||
+    ORG_WIDE_EVENT_ROLES.has(String(member.role)) ||
     member.event_access_scope === "organization"
   ) {
     return "all";
@@ -3625,19 +3748,9 @@ export function registerStaffPortalRoutes(
     organizerId: number,
     eventTitle: string,
   ): Promise<void> {
-    const row = await loadOrganizerConnectRow(pool, organizerId);
-    if (!row) return;
-
-    const tribooComplete = isTribooPayoutProfileComplete(row);
-    const payoutReady = isOrganizerPayoutReady({
-      stripe_connect_status: row.stripe_connect_status ?? "not_started",
-      stripe_account_id: row.stripe_account_id,
-      stripe_charges_enabled: Boolean(row.stripe_charges_enabled),
-      stripe_payouts_enabled: Boolean(row.stripe_payouts_enabled),
-      requirements_currently_due: [],
-      triboo_profile_complete: tribooComplete,
-    });
-    if (payoutReady) return;
+    // Any ready rail (cards / Mercado Pago / Cuenta de Pago) suppresses the nudge.
+    const dest = await resolveOrganizerCheckoutDestination(pool, organizerId);
+    if (dest.ok) return;
 
     void notifyOrganizerPayoutContacts(organizerId, (firstName, locale) =>
       buildOrganizerPayoutSetupEmail({
@@ -4683,7 +4796,9 @@ export function registerStaffPortalRoutes(
         return res.status(404).json({ error: "Event not found" });
       }
       const rows = await fetchStaffFolioSegments(pool, eventId);
-      res.json({ segments: rows.map(mapStaffFolioSegment) });
+      res.json({
+        segments: await presentStaffFolioSegments(pool, eventId, rows),
+      });
     },
   );
 
@@ -4704,7 +4819,13 @@ export function registerStaffPortalRoutes(
           .status(result.error.status)
           .json({ error: result.error.error });
       }
-      res.json({ segments: result.segments.map(mapStaffFolioSegment) });
+      res.json({
+        segments: await presentStaffFolioSegments(
+          pool,
+          eventId,
+          result.segments,
+        ),
+      });
     },
   );
 
@@ -4841,14 +4962,8 @@ export function registerStaffPortalRoutes(
       if (!organizerId) {
         return res.status(403).json({ error: "Organizer context missing" });
       }
-      const [rows] = await pool.query<RowDataPacket[]>(
-        `SELECT id, email, first_name, last_name, phone, role, status, invited_at, last_login_at, created_at
-         FROM organizer_members
-         WHERE organizer_id = ? AND deleted_at IS NULL
-         ORDER BY FIELD(role,'owner','organizer','operations','marketing','finance','timing','sponsor','seller'), created_at ASC`,
-        [organizerId],
-      );
-      res.json({ members: rows });
+      const members = await listOrganizerMembersWithAccess(pool, organizerId);
+      res.json({ members });
     },
   );
 
@@ -4896,6 +5011,14 @@ export function registerStaffPortalRoutes(
         return res.status(400).json({ error: "invalid role" });
       }
 
+      // Sellers default to per-event access; other roles default to org-wide.
+      const defaultScope = role === "seller" ? "events" : "organization";
+      const scopeRaw =
+        req.body?.event_access_scope === "events" ||
+        req.body?.event_access_scope === "organization"
+          ? req.body.event_access_scope
+          : defaultScope;
+
       const [existing] = await pool.query<RowDataPacket[]>(
         "SELECT id FROM organizer_members WHERE organizer_id = ? AND email = ? AND deleted_at IS NULL LIMIT 1",
         [organizerId, email],
@@ -4904,11 +5027,11 @@ export function registerStaffPortalRoutes(
         return res.status(409).json({ error: "Member already exists" });
       }
 
-      await pool.query<ResultSetHeader>(
+      const [insertResult] = await pool.query<ResultSetHeader>(
         `INSERT INTO organizer_members (
-           public_uuid, organizer_id, email, first_name, last_name, phone, role, status,
-           invited_at, invited_by_member_id
-         ) VALUES (?,?,?,?,?,?,?,'active',NOW(),?)`,
+           public_uuid, organizer_id, email, first_name, last_name, phone, role,
+           event_access_scope, status, invited_at, invited_by_member_id
+         ) VALUES (?,?,?,?,?,?,?,?,'active',NOW(),?)`,
         [
           newPublicUuid(),
           organizerId,
@@ -4917,9 +5040,29 @@ export function registerStaffPortalRoutes(
           last_name.slice(0, 100),
           req.body?.phone ? String(req.body.phone).slice(0, 20) : null,
           role,
+          ORG_WIDE_EVENT_ROLES.has(role) ? "organization" : scopeRaw,
           req.auth!.id,
         ],
       );
+      const newMemberId = Number(insertResult.insertId);
+
+      if (!ORG_WIDE_EVENT_ROLES.has(role)) {
+        const access = await applyMemberEventAccess(
+          pool,
+          organizerId,
+          newMemberId,
+          role,
+          scopeRaw,
+          req.body?.event_ids,
+        );
+        if (access.ok === false) {
+          await pool.query<ResultSetHeader>(
+            "DELETE FROM organizer_members WHERE id = ? AND organizer_id = ?",
+            [newMemberId, organizerId],
+          );
+          return res.status(access.status).json({ error: access.error });
+        }
+      }
 
       sendStaffWelcomeEmail({
         to: email,
@@ -4928,12 +5071,8 @@ export function registerStaffPortalRoutes(
         preferredLanguage: req.body?.preferred_language,
       });
 
-      const [rows] = await pool.query<RowDataPacket[]>(
-        `SELECT id, email, first_name, last_name, phone, role, status, invited_at, last_login_at, created_at
-         FROM organizer_members WHERE organizer_id = ? AND deleted_at IS NULL ORDER BY created_at ASC`,
-        [organizerId],
-      );
-      res.status(201).json({ members: rows });
+      const members = await listOrganizerMembersWithAccess(pool, organizerId);
+      res.status(201).json({ members });
     },
   );
 
@@ -4973,6 +5112,7 @@ export function registerStaffPortalRoutes(
       const role = req.body?.role ? String(req.body.role) : null;
       const updates: string[] = [];
       const params: (string | number)[] = [];
+      let nextRole = String(target[0].role);
 
       if (status) {
         if (!["invited", "active", "inactive", "suspended"].includes(status)) {
@@ -4999,24 +5139,61 @@ export function registerStaffPortalRoutes(
         }
         updates.push("role = ?");
         params.push(role);
+        nextRole = role;
       }
 
-      if (updates.length === 0) {
+      const wantsAccessUpdate =
+        req.body?.event_access_scope !== undefined ||
+        req.body?.event_ids !== undefined;
+
+      if (updates.length === 0 && !wantsAccessUpdate) {
         return res.status(400).json({ error: "No updates provided" });
       }
 
-      params.push(memberId, organizerId);
-      await pool.query<ResultSetHeader>(
-        `UPDATE organizer_members SET ${updates.join(", ")} WHERE id = ? AND organizer_id = ?`,
-        params,
-      );
+      if (updates.length > 0) {
+        params.push(memberId, organizerId);
+        await pool.query<ResultSetHeader>(
+          `UPDATE organizer_members SET ${updates.join(", ")} WHERE id = ? AND organizer_id = ?`,
+          params,
+        );
+      }
 
-      const [rows] = await pool.query<RowDataPacket[]>(
-        `SELECT id, email, first_name, last_name, phone, role, status, invited_at, last_login_at, created_at
-         FROM organizer_members WHERE organizer_id = ? AND deleted_at IS NULL ORDER BY created_at ASC`,
-        [organizerId],
-      );
-      res.json({ members: rows });
+      if (ORG_WIDE_EVENT_ROLES.has(nextRole) && (role != null || wantsAccessUpdate)) {
+        const access = await applyMemberEventAccess(
+          pool,
+          organizerId,
+          memberId,
+          nextRole,
+          "organization",
+          undefined,
+        );
+        if (access.ok === false) {
+          return res.status(access.status).json({ error: access.error });
+        }
+      } else if (wantsAccessUpdate) {
+        const scopeForApply =
+          req.body?.event_access_scope ??
+          (req.body?.event_ids !== undefined ? "events" : null);
+        if (!scopeForApply) {
+          return res.status(400).json({
+            error: "event_access_scope must be organization or events",
+          });
+        }
+        const access = await applyMemberEventAccess(
+          pool,
+          organizerId,
+          memberId,
+          nextRole,
+          scopeForApply,
+          req.body?.event_ids,
+        );
+        if (access.ok === false) {
+          return res.status(access.status).json({ error: access.error });
+        }
+      }
+
+      const members = await listOrganizerMembersWithAccess(pool, organizerId);
+      res.json({ members });
     },
   );
 
@@ -5027,6 +5204,16 @@ export function registerStaffPortalRoutes(
       const organizerId = req.auth!.organizerId;
       if (!organizerId) {
         return res.status(403).json({ error: "Organizer context missing" });
+      }
+      const memberRole = await getOrganizerMemberRole(
+        pool,
+        req.auth!.id,
+        organizerId,
+      );
+      if (!memberRole || !canOrganizerViewAnalytics(memberRole)) {
+        return res
+          .status(403)
+          .json({ error: "Insufficient permissions for analytics" });
       }
 
       const [[stats]] = await pool.query<RowDataPacket[]>(
@@ -5162,6 +5349,15 @@ export function registerStaffPortalRoutes(
         organizerId,
       });
       if (!payment) {
+        return res.status(404).json({ error: "Payment not found" });
+      }
+      if (
+        !canOrganizerViewAllPayments(memberRole) &&
+        Number(
+          (payment as { recorded_by_member_id?: number | null })
+            .recorded_by_member_id,
+        ) !== Number(req.auth!.id)
+      ) {
         return res.status(404).json({ error: "Payment not found" });
       }
       res.json({ payment });
@@ -5341,6 +5537,17 @@ export function registerStaffPortalRoutes(
         return res.status(400).json({ error: parsed.error });
       }
       const { data } = parsed;
+      const currentStatus = String(event.status ?? "");
+      if (
+        data.status === "published" &&
+        currentStatus !== "published"
+      ) {
+        return res.status(400).json({
+          error:
+            "Use POST /api/admin/events/:eventId/publish to publish an event",
+          code: "admin_publish_requires_publish_endpoint",
+        });
+      }
       if (
         data.subdomain !== undefined &&
         data.subdomain !== "" &&
@@ -6474,6 +6681,93 @@ export function registerStaffPortalRoutes(
     },
   );
 
+  app.put(
+    "/api/admin/events/:eventId/schedule-waves",
+    requireAdmin,
+    async (req, res) => {
+      const eventId = Number(req.params.eventId);
+      if (!(await adminEventExists(eventId))) {
+        return res.status(404).json({ error: "Event not found" });
+      }
+
+      const raw = req.body?.waves;
+      if (!Array.isArray(raw)) {
+        return res.status(400).json({ error: "waves array required" });
+      }
+
+      const waves = raw
+        .map((w: Record<string, unknown>, index: number) => {
+          const name = String(w.name ?? "").trim();
+          const starts_at = String(w.starts_at ?? "").trim();
+          if (!name || !starts_at) return null;
+          const startsAtDate = new Date(starts_at);
+          if (Number.isNaN(startsAtDate.getTime())) return null;
+          const event_category_id =
+            w.event_category_id != null && Number(w.event_category_id) > 0
+              ? Number(w.event_category_id)
+              : null;
+          const capacity =
+            w.capacity != null && w.capacity !== ""
+              ? Math.max(0, Number(w.capacity))
+              : null;
+          return {
+            name: name.slice(0, 100),
+            starts_at: startsAtDate
+              .toISOString()
+              .slice(0, 19)
+              .replace("T", " "),
+            event_category_id,
+            capacity,
+            sort_order: Number(w.sort_order) || index,
+          };
+        })
+        .filter(Boolean) as Array<{
+        name: string;
+        starts_at: string;
+        event_category_id: number | null;
+        capacity: number | null;
+        sort_order: number;
+      }>;
+
+      const conn = await pool.getConnection();
+      try {
+        await conn.beginTransaction();
+        await conn.query(
+          "DELETE FROM event_schedule_waves WHERE event_id = ?",
+          [eventId],
+        );
+        for (const w of waves) {
+          await conn.query<ResultSetHeader>(
+            `INSERT INTO event_schedule_waves (
+               event_id, event_category_id, name, starts_at, capacity, sort_order
+             ) VALUES (?,?,?,?,?,?)`,
+            [
+              eventId,
+              w.event_category_id,
+              w.name,
+              w.starts_at,
+              w.capacity,
+              w.sort_order,
+            ],
+          );
+        }
+        await conn.commit();
+      } catch (err) {
+        await conn.rollback();
+        throw err;
+      } finally {
+        conn.release();
+      }
+
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT id, event_category_id, name, starts_at, capacity, ${WAVE_REGISTERED_COUNT_SQL} AS registered_count, sort_order
+         FROM event_schedule_waves WHERE event_id = ? ORDER BY sort_order ASC, starts_at ASC`,
+        [eventId],
+      );
+      res.json({ waves: rows });
+    },
+  );
+
   app.get(
     "/api/admin/events/:eventId/discount-codes",
     requireAdmin,
@@ -6923,7 +7217,9 @@ export function registerStaffPortalRoutes(
         return res.status(404).json({ error: "Event not found" });
       }
       const rows = await fetchStaffFolioSegments(pool, eventId);
-      res.json({ segments: rows.map(mapStaffFolioSegment) });
+      res.json({
+        segments: await presentStaffFolioSegments(pool, eventId, rows),
+      });
     },
   );
 
@@ -6945,7 +7241,13 @@ export function registerStaffPortalRoutes(
           .status(result.error.status)
           .json({ error: result.error.error });
       }
-      res.json({ segments: result.segments.map(mapStaffFolioSegment) });
+      res.json({
+        segments: await presentStaffFolioSegments(
+          pool,
+          eventId,
+          result.segments,
+        ),
+      });
     },
   );
 
@@ -7533,79 +7835,20 @@ export function registerStaffPortalRoutes(
           .json({ error: "Owner always has organization-wide event access" });
       }
 
-      const scopeRaw = req.body?.event_access_scope;
-      const scope =
-        scopeRaw === "events" || scopeRaw === "organization" ? scopeRaw : null;
-      if (!scope) {
-        return res
-          .status(400)
-          .json({ error: "event_access_scope must be organization or events" });
+      const access = await applyMemberEventAccess(
+        pool,
+        organizerId,
+        memberId,
+        String(target.role),
+        req.body?.event_access_scope,
+        req.body?.event_ids,
+      );
+      if (access.ok === false) {
+        return res.status(access.status).json({ error: access.error });
       }
 
-      await pool.query<ResultSetHeader>(
-        "UPDATE organizer_members SET event_access_scope = ? WHERE id = ? AND organizer_id = ?",
-        [scope, memberId, organizerId],
-      );
-
-      await pool.query<ResultSetHeader>(
-        "DELETE FROM organizer_member_events WHERE organizer_member_id = ?",
-        [memberId],
-      );
-
-      if (scope === "events") {
-        const eventIdsRaw = req.body?.event_ids;
-        if (!Array.isArray(eventIdsRaw) || eventIdsRaw.length === 0) {
-          return res
-            .status(400)
-            .json({ error: "event_ids required when scope is events" });
-        }
-        const eventIds = eventIdsRaw
-          .map((id: unknown) => Number(id))
-          .filter((id) => Number.isFinite(id));
-        for (const eventId of eventIds) {
-          if (!(await assertOrganizerOwnsEvent(pool, organizerId, eventId))) {
-            return res
-              .status(400)
-              .json({
-                error: `Event ${eventId} is not linked to this organization`,
-              });
-          }
-          await pool.query<ResultSetHeader>(
-            "INSERT INTO organizer_member_events (organizer_member_id, event_id) VALUES (?, ?)",
-            [memberId, eventId],
-          );
-        }
-      }
-
-      const [members] = await pool.query<RowDataPacket[]>(
-        `SELECT id, email, first_name, last_name, phone, role, event_access_scope, status,
-                invited_at, last_login_at, created_at
-         FROM organizer_members WHERE organizer_id = ? AND deleted_at IS NULL
-         ORDER BY FIELD(role,'owner','organizer','operations','marketing','finance','timing','sponsor','seller'), created_at ASC`,
-        [organizerId],
-      );
-      const assignedByMember = new Map<number, number[]>();
-      const memberIds = members.map((m) => Number(m.id));
-      if (memberIds.length > 0) {
-        const placeholders = memberIds.map(() => "?").join(", ");
-        const [assignments] = await pool.query<RowDataPacket[]>(
-          `SELECT organizer_member_id, event_id FROM organizer_member_events
-           WHERE organizer_member_id IN (${placeholders})`,
-          memberIds,
-        );
-        for (const row of assignments) {
-          const mid = Number(row.organizer_member_id);
-          const list = assignedByMember.get(mid) ?? [];
-          list.push(Number(row.event_id));
-          assignedByMember.set(mid, list);
-        }
-      }
-      res.json({
-        members: members.map((m) => ({
-          ...m,
-          assigned_event_ids: assignedByMember.get(Number(m.id)) ?? [],
-        })),
-      });
+      const members = await listOrganizerMembersWithAccess(pool, organizerId);
+      res.json({ members });
     },
   );
 
@@ -7794,6 +8037,14 @@ export function registerStaffPortalRoutes(
         return res.status(400).json({ error: "invalid role" });
       }
 
+      // Sellers default to per-event access; other roles default to org-wide.
+      const defaultScope = role === "seller" ? "events" : "organization";
+      const scopeRaw =
+        req.body?.event_access_scope === "events" ||
+        req.body?.event_access_scope === "organization"
+          ? req.body.event_access_scope
+          : defaultScope;
+
       const [existing] = await pool.query<RowDataPacket[]>(
         "SELECT id FROM organizer_members WHERE organizer_id = ? AND email = ? AND deleted_at IS NULL LIMIT 1",
         [organizerId, email],
@@ -7802,10 +8053,11 @@ export function registerStaffPortalRoutes(
         return res.status(409).json({ error: "Member already exists" });
       }
 
-      await pool.query<ResultSetHeader>(
+      const [insertResult] = await pool.query<ResultSetHeader>(
         `INSERT INTO organizer_members (
-           public_uuid, organizer_id, email, first_name, last_name, phone, role, status, invited_at
-         ) VALUES (?,?,?,?,?,?,?,'active',NOW())`,
+           public_uuid, organizer_id, email, first_name, last_name, phone, role,
+           event_access_scope, status, invited_at
+         ) VALUES (?,?,?,?,?,?,?,?,'active',NOW())`,
         [
           newPublicUuid(),
           organizerId,
@@ -7814,8 +8066,28 @@ export function registerStaffPortalRoutes(
           last_name.slice(0, 100),
           req.body?.phone ? String(req.body.phone).slice(0, 20) : null,
           role,
+          ORG_WIDE_EVENT_ROLES.has(role) ? "organization" : scopeRaw,
         ],
       );
+      const newMemberId = Number(insertResult.insertId);
+
+      if (!ORG_WIDE_EVENT_ROLES.has(role)) {
+        const access = await applyMemberEventAccess(
+          pool,
+          organizerId,
+          newMemberId,
+          role,
+          scopeRaw,
+          req.body?.event_ids,
+        );
+        if (access.ok === false) {
+          await pool.query<ResultSetHeader>(
+            "DELETE FROM organizer_members WHERE id = ? AND organizer_id = ?",
+            [newMemberId, organizerId],
+          );
+          return res.status(access.status).json({ error: access.error });
+        }
+      }
 
       sendStaffWelcomeEmail({
         to: email,
@@ -7824,12 +8096,7 @@ export function registerStaffPortalRoutes(
         preferredLanguage: req.body?.preferred_language,
       });
 
-      const [members] = await pool.query<RowDataPacket[]>(
-        `SELECT id, email, first_name, last_name, phone, role, status, invited_at, last_login_at, created_at
-         FROM organizer_members WHERE organizer_id = ? AND deleted_at IS NULL
-         ORDER BY FIELD(role,'owner','organizer','operations','marketing','finance','timing','sponsor','seller'), created_at ASC`,
-        [organizerId],
-      );
+      const members = await listOrganizerMembersWithAccess(pool, organizerId);
       res.status(201).json({ members });
     },
   );

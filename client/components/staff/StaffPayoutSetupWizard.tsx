@@ -14,6 +14,7 @@ import {
 import { useTranslation } from "react-i18next";
 import WizardProgress from "@/components/events/registration/WizardProgress";
 import StaffFeeCalculatorCard from "@/components/staff/StaffFeeCalculatorCard";
+import StaffManualPayoutAccountForm from "@/components/staff/StaffManualPayoutAccountForm";
 import StaffStripeConnectEmbedded from "@/components/staff/StaffStripeConnectEmbedded";
 import { Button } from "@/components/ui/button";
 import { ConsentCheck } from "@/components/ui/consent-check";
@@ -25,6 +26,7 @@ import { cn } from "@/lib/utils";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   acceptOrganizerPayoutTerms,
+  disconnectMercadoPago,
   loginOrganizerPayoutDashboard,
   onboardOrganizerPayouts,
   setOrganizerPayoutRail,
@@ -37,7 +39,7 @@ import { DEFAULT_SERVICE_FEE_PERCENT } from "@shared/checkoutBreakdown";
 import { DEFAULT_MP_SERVICE_FEE_PERCENT } from "@shared/payoutRail";
 
 type WizardStep = "overview" | "terms" | "connect";
-type PayoutRailChoice = "stripe" | "mercadopago";
+type PayoutRailChoice = "stripe" | "mercadopago" | "manual";
 
 const STEPS: WizardStep[] = ["overview", "terms", "connect"];
 
@@ -100,6 +102,8 @@ export default function StaffPayoutSetupWizard({
   const payoutReady = payoutStatus.payoutReady;
   const stripeReady = Boolean(payoutStatus.stripeReady);
   const mpReady = Boolean(payoutStatus.mpReady);
+  const manualReady = Boolean(payoutStatus.manualReady);
+  const manualAccounts = payoutStatus.manualAccounts ?? [];
   const tribooComplete = payoutStatus.tribooChecklist.complete;
   const connectDashboard = payoutStatus.connectDashboard;
   const embeddedPreferred = payoutStatus.embeddedPreferred !== false;
@@ -108,14 +112,17 @@ export default function StaffPayoutSetupWizard({
     ? "connect"
     : org.stripe_account_id ||
         org.mp_oauth_status === "ready" ||
-        org.payout_terms_accepted_at
+        org.payout_terms_accepted_at ||
+        manualAccounts.length > 0
       ? "connect"
       : "overview";
 
   const [step, setStep] = useState<WizardStep>(initialStep);
-  const [selectedRail, setSelectedRail] = useState<PayoutRailChoice>(
-    org.payout_rail === "mercadopago" && mpAvailable ? "mercadopago" : "stripe",
-  );
+  const [selectedRail, setSelectedRail] = useState<PayoutRailChoice>(() => {
+    if (org.payout_rail === "manual") return "manual";
+    if (org.payout_rail === "mercadopago" && mpAvailable) return "mercadopago";
+    return "stripe";
+  });
   const [legalName, setLegalName] = useState(org.legal_name ?? "");
   const [billingEmail, setBillingEmail] = useState(org.billing_email ?? org.email ?? "");
   const [samplePriceMxn, setSamplePriceMxn] = useState(1000);
@@ -126,19 +133,26 @@ export default function StaffPayoutSetupWizard({
       Boolean(org.stripe_account_id) &&
       embeddedPreferred &&
       !(mpReady && !stripeReady) &&
+      org.payout_rail !== "manual" &&
       (org.payout_rail !== "mercadopago" || !mpAvailable),
   );
+  const [editingManualId, setEditingManualId] = useState<number | "new" | null>(null);
 
   useEffect(() => {
     setLegalName(org.legal_name ?? "");
     setBillingEmail(org.billing_email ?? org.email ?? "");
-    if (org.payout_rail === "mercadopago" && mpAvailable) {
+    if (org.payout_rail === "manual") {
+      setSelectedRail("manual");
+      setShowEmbedded(false);
+    } else if (org.payout_rail === "mercadopago" && mpAvailable) {
       setSelectedRail("mercadopago");
     } else if (org.payout_rail === "stripe") {
       setSelectedRail("stripe");
     }
     const preferEmbedded = payoutStatus.embeddedPreferred !== false;
-    if (mpReady && !stripeReady) {
+    if (org.payout_rail === "manual") {
+      setShowEmbedded(false);
+    } else if (mpReady && !stripeReady) {
       setShowEmbedded(false);
     } else if (org.stripe_account_id && preferEmbedded) {
       setShowEmbedded(true);
@@ -157,7 +171,8 @@ export default function StaffPayoutSetupWizard({
 
   const feePresentation = payoutStatus.feePresentation ?? org.fee_presentation ?? "pass_through";
   const absorbAllFees = feePresentation === "absorb_all";
-  const displayFee = selectedRail === "mercadopago" ? mpFee : stripeFee;
+  const displayFee =
+    selectedRail === "mercadopago" ? mpFee : stripeFee;
   const termsContactValid =
     legalName.trim().length > 0 &&
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(billingEmail.trim());
@@ -167,6 +182,21 @@ export default function StaffPayoutSetupWizard({
     showEmbedded &&
     tribooComplete &&
     !(mpReady && !stripeReady);
+  const hasVerifiedDefaultManual = manualAccounts.some(
+    (a) => a.status === "verified" && a.is_default,
+  );
+  const editableManual =
+    editingManualId === "new"
+      ? null
+      : manualAccounts.find((a) => a.id === editingManualId) ??
+        manualAccounts.find((a) => a.status === "draft" || a.status === "rejected") ??
+        null;
+  const showManualForm =
+    selectedRail === "manual" &&
+    tribooComplete &&
+    (editingManualId != null ||
+      (!hasVerifiedDefaultManual &&
+        (editableManual != null || manualAccounts.length === 0 || editingManualId === "new")));
 
   const goNext = () => {
     const i = STEPS.indexOf(step);
@@ -220,7 +250,7 @@ export default function StaffPayoutSetupWizard({
       }
     }
 
-    if (mpAvailable && selectedRail !== org.payout_rail) {
+    if (selectedRail !== org.payout_rail) {
       const railResult = await dispatch(setOrganizerPayoutRail(selectedRail));
       if (setOrganizerPayoutRail.rejected.match(railResult)) {
         toast({
@@ -233,6 +263,10 @@ export default function StaffPayoutSetupWizard({
 
     if (selectedRail === "stripe" && embeddedPreferred) {
       setShowEmbedded(true);
+    }
+    if (selectedRail === "manual") {
+      setShowEmbedded(false);
+      setEditingManualId("new");
     }
     goNext();
   };
@@ -292,6 +326,21 @@ export default function StaffPayoutSetupWizard({
       title: startMercadoPagoOauth.rejected.match(result)
         ? result.payload || t("staffPortal.errors.mpOauthStart")
         : t("staffPortal.errors.mpOauthStart"),
+    });
+  };
+
+  const handleMercadoPagoDisconnect = async () => {
+    if (!window.confirm(t("staffPortal.payouts.mpDisconnectConfirm"))) return;
+    const result = await dispatch(disconnectMercadoPago());
+    if (disconnectMercadoPago.fulfilled.match(result)) {
+      toast({ title: t("staffPortal.payouts.mpDisconnectCta") });
+      return;
+    }
+    toast({
+      variant: "destructive",
+      title: disconnectMercadoPago.rejected.match(result)
+        ? result.payload || t("staffPortal.errors.mpDisconnect")
+        : t("staffPortal.errors.mpDisconnect"),
     });
   };
 
@@ -423,8 +472,7 @@ export default function StaffPayoutSetupWizard({
             </p>
           </div>
 
-          {mpAvailable ? (
-            <div className="grid sm:grid-cols-2 gap-3">
+          <div className={cn("grid gap-3", mpAvailable ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
               <button
                 type="button"
                 onClick={() => setSelectedRail("stripe")}
@@ -441,24 +489,41 @@ export default function StaffPayoutSetupWizard({
                   {t("staffPortal.payouts.wizard.stripeShort")}
                 </p>
               </button>
+              {mpAvailable ? (
+                <button
+                  type="button"
+                  onClick={() => setSelectedRail("mercadopago")}
+                  className={cn(
+                    "rounded-xl border p-4 text-left transition-all",
+                    selectedRail === "mercadopago"
+                      ? "border-primary bg-primary/10 ring-2 ring-primary/30"
+                      : "border-border hover:border-primary/40",
+                  )}
+                >
+                  <p className="font-semibold">{t("staffPortal.payouts.railMercadoPago")}</p>
+                  <p className="text-2xl font-bold mt-2 tabular-nums">{mpFee}%</p>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    {t("staffPortal.payouts.wizard.mpShort")}
+                  </p>
+                </button>
+              ) : null}
               <button
                 type="button"
-                onClick={() => setSelectedRail("mercadopago")}
+                onClick={() => setSelectedRail("manual")}
                 className={cn(
                   "rounded-xl border p-4 text-left transition-all",
-                  selectedRail === "mercadopago"
+                  selectedRail === "manual"
                     ? "border-primary bg-primary/10 ring-2 ring-primary/30"
                     : "border-border hover:border-primary/40",
                 )}
               >
-                <p className="font-semibold">{t("staffPortal.payouts.railMercadoPago")}</p>
-                <p className="text-2xl font-bold mt-2 tabular-nums">{mpFee}%</p>
+                <p className="font-semibold">{t("staffPortal.payouts.railManual")}</p>
+                <p className="text-2xl font-bold text-primary mt-2 tabular-nums">{stripeFee}%</p>
                 <p className="text-xs text-muted-foreground mt-1">
-                  {t("staffPortal.payouts.wizard.mpShort")}
+                  {t("staffPortal.payouts.wizard.manualShort")}
                 </p>
               </button>
             </div>
-          ) : null}
 
           <div className="flex justify-end">
             <Button type="button" onClick={goNext} className="gap-2">
@@ -562,6 +627,27 @@ export default function StaffPayoutSetupWizard({
                 items={payoutStatus.mercadoPagoChecklist.items}
                 itemKeyPrefix="staffPortal.payouts.mpItem"
               />
+            ) : selectedRail === "manual" ? (
+              <div className="card-sport p-5 space-y-3">
+                <div>
+                  <h2 className="font-semibold">{t("staffPortal.payouts.railManual")}</h2>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    {t("staffPortal.payouts.wizard.manualChecklistHint")}
+                  </p>
+                </div>
+                <ul className="space-y-2">
+                  <li className="flex items-start gap-2 text-sm">
+                    {manualReady ? (
+                      <CheckCircle2 className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 text-muted-foreground shrink-0 mt-0.5" />
+                    )}
+                    <span className={manualReady ? "text-foreground" : "text-muted-foreground"}>
+                      {t("staffPortal.payoutAccounts.checklistVerifiedDefault")}
+                    </span>
+                  </li>
+                </ul>
+              </div>
             ) : (
               <ChecklistSection
                 title={t("staffPortal.payouts.wizard.stripeChecklistTitle")}
@@ -576,7 +662,82 @@ export default function StaffPayoutSetupWizard({
             <p className="text-sm text-destructive">{payoutOnboardError}</p>
           ) : null}
 
-          {mpReady && !stripeReady ? (
+          {selectedRail === "manual" ? (
+            <div className="space-y-4">
+              {manualAccounts.length > 0 ? (
+                <div className="space-y-2">
+                  {manualAccounts.map((acc) => (
+                    <div
+                      key={acc.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium truncate">
+                          {acc.nickname} · ••••{acc.clabe_last4}
+                          {acc.is_default ? (
+                            <span className="ml-2 text-[10px] uppercase tracking-wide text-accent">
+                              {t("staffPortal.payoutAccounts.defaultBadge")}
+                            </span>
+                          ) : null}
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {t(`staffPortal.payoutAccounts.status.${acc.status}`)}
+                          {acc.rejection_reason
+                            ? ` — ${acc.rejection_reason}`
+                            : ""}
+                        </p>
+                      </div>
+                      {(acc.status === "draft" || acc.status === "rejected") &&
+                      !hasVerifiedDefaultManual ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setEditingManualId(acc.id)}
+                        >
+                          {t("staffPortal.payoutAccounts.edit")}
+                        </Button>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+
+              {!hasVerifiedDefaultManual && editingManualId == null ? (
+                <Button
+                  type="button"
+                  onClick={() => setEditingManualId(editableManual?.id ?? "new")}
+                  disabled={!tribooComplete}
+                >
+                  {t("staffPortal.payoutAccounts.addAccount")}
+                </Button>
+              ) : null}
+
+              {showManualForm || editingManualId != null ? (
+                <StaffManualPayoutAccountForm
+                  account={
+                    editingManualId === "new"
+                      ? null
+                      : (manualAccounts.find((a) => a.id === editingManualId) ??
+                        editableManual)
+                  }
+                  onSaved={() => {
+                    setEditingManualId(null);
+                    void dispatch(syncOrganizerPayouts());
+                  }}
+                />
+              ) : null}
+
+              {manualReady ? (
+                <div className="rounded-lg border border-accent/30 bg-accent/5 px-3 py-2 text-sm flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+                  <span>{t("staffPortal.payoutAccounts.readyBanner")}</span>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {mpReady && !stripeReady && selectedRail !== "manual" ? (
             <div className="card-sport p-5 space-y-3 border-accent/30">
               <div className="flex items-start gap-2">
                 <CheckCircle2 className="w-5 h-5 text-accent shrink-0 mt-0.5" />
@@ -587,11 +748,20 @@ export default function StaffPayoutSetupWizard({
                   </p>
                 </div>
               </div>
-              {mpAvailable ? (
-                <Button type="button" variant="outline" onClick={() => void handleMercadoPagoConnect()}>
-                  {t("staffPortal.payouts.mpConnectCta")}
+              <div className="flex flex-wrap gap-2">
+                {mpAvailable ? (
+                  <Button type="button" variant="outline" onClick={() => void handleMercadoPagoConnect()}>
+                    {t("staffPortal.payouts.mpConnectCta")}
+                  </Button>
+                ) : null}
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void handleMercadoPagoDisconnect()}
+                >
+                  {t("staffPortal.payouts.mpDisconnectCta")}
                 </Button>
-              ) : null}
+              </div>
             </div>
           ) : null}
 

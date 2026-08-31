@@ -3,9 +3,11 @@ import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { staffPayoutSetupPath } from "@/utils/staffNav";
 
 export interface StaffPaidEventPayoutAlertProps {
   isAdmin?: boolean;
+  organizerId?: number | null;
   className?: string;
   compact?: boolean;
   eventEditPath?: string;
@@ -14,6 +16,7 @@ export interface StaffPaidEventPayoutAlertProps {
 /** Shown when a published event has paid categories but organizer payout is not ready. */
 export default function StaffPaidEventPayoutAlert({
   isAdmin = false,
+  organizerId,
   className,
   compact = false,
   eventEditPath,
@@ -45,17 +48,13 @@ export default function StaffPaidEventPayoutAlert({
         </p>
         {!compact ? (
           <div className="flex flex-wrap gap-2">
-            {isAdmin ? (
-              <Button asChild variant="outline" size="sm" className="border-destructive/40">
-                <Link to="/staff/people?tab=organizers">
-                  {t("staffPortal.payouts.publishBlockedCtaAdmin")}
-                </Link>
-              </Button>
-            ) : (
-              <Button asChild variant="outline" size="sm" className="border-destructive/40">
-                <Link to="/staff/payouts">{t("staffPortal.payouts.publishBlockedCta")}</Link>
-              </Button>
-            )}
+            <Button asChild variant="outline" size="sm" className="border-destructive/40">
+              <Link to={staffPayoutSetupPath(isAdmin, organizerId)}>
+                {isAdmin
+                  ? t("staffPortal.payouts.publishBlockedCtaAdmin")
+                  : t("staffPortal.payouts.publishBlockedCta")}
+              </Link>
+            </Button>
             {eventEditPath ? (
               <Button asChild variant="ghost" size="sm" className="text-destructive">
                 <Link to={eventEditPath}>{t("staffPortal.payouts.paymentsUnavailableEditEvent")}</Link>

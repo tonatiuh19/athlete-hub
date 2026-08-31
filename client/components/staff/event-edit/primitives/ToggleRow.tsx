@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
+import FieldHelpTip from "@/components/ui/field-help-tip";
 import { cn } from "@/lib/utils";
 
 export type ToggleRowProps = {
   id?: string;
   label: ReactNode;
+  /** Shown as hover (?) after the label. */
   description?: ReactNode;
   control: ReactNode;
   className?: string;
@@ -27,13 +29,11 @@ export default function ToggleRow({
         className,
       )}
     >
-      <div className="min-w-0 space-y-0.5">
-        <p className="text-xs font-medium text-foreground">{label}</p>
-        {description ? (
-          <p className="text-[11px] leading-snug text-muted-foreground">
-            {description}
-          </p>
-        ) : null}
+      <div className="min-w-0">
+        <p className="inline-flex items-center gap-1 text-xs font-medium text-foreground">
+          <span className="min-w-0">{label}</span>
+          {description ? <FieldHelpTip content={description} /> : null}
+        </p>
       </div>
       <div className="shrink-0 pt-0.5">{control}</div>
     </div>

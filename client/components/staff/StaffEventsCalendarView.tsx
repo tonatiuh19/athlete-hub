@@ -14,7 +14,7 @@ import {
   startOfWeek,
   subMonths,
 } from "date-fns";
-import { ChevronLeft, ChevronRight, ExternalLink, LayoutDashboard, MapPin, Pencil } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, LayoutDashboard, MapPin } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { StaffEventRow } from "@shared/api";
 import StaffStatusBadge from "@/components/staff/StaffStatusBadge";
@@ -227,14 +227,7 @@ export default function StaffEventsCalendarView({
                       className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
                     >
                       <LayoutDashboard className="w-3.5 h-3.5" />
-                      {t("staffPortal.events.manage")}
-                    </Link>
-                    <Link
-                      to={`/staff/events/${ev.id}/edit`}
-                      className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-primary"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                      {t("staffPortal.events.edit")}
+                      {t("staffPortal.events.enter")}
                     </Link>
                   </div>
                 </div>

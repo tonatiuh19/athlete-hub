@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Label } from "@/components/ui/label";
+import FieldHelpTip from "@/components/ui/field-help-tip";
 import { cn } from "@/lib/utils";
 
 export type FieldRowProps = {
@@ -7,7 +8,13 @@ export type FieldRowProps = {
   label: ReactNode;
   children: ReactNode;
   error?: ReactNode;
+  /** Shown as a hover (?) icon after the label — not as body text under the control. */
   hint?: ReactNode;
+  /**
+   * Where to place the help icon. Default `label`.
+   * Use `control` to sit the tip beside the input row (e.g. after a trailing control).
+   */
+  hintPlacement?: "label" | "control";
   /** Span full width in a 2-col grid parent. */
   fullWidth?: boolean;
   className?: string;
@@ -18,6 +25,7 @@ export type FieldRowProps = {
 
 /**
  * Compact labeled control — text-xs label, h-9-friendly controls, tight gaps.
+ * Helpers use {@link FieldHelpTip} after the label (or control) on hover.
  */
 export default function FieldRow({
   id,
@@ -25,11 +33,14 @@ export default function FieldRow({
   children,
   error,
   hint,
+  hintPlacement = "label",
   fullWidth,
   className,
   required,
   layout = "stack",
 }: FieldRowProps) {
+  const help = hint ? <FieldHelpTip content={hint} /> : null;
+
   return (
     <div
       className={cn(
@@ -42,17 +53,23 @@ export default function FieldRow({
     >
       <Label
         htmlFor={id}
-        className="text-xs font-medium text-muted-foreground leading-none pt-0.5"
+        className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground leading-none pt-0.5"
       >
-        {label}
-        {required ? <span className="text-destructive ml-0.5">*</span> : null}
+        <span className="min-w-0">{label}</span>
+        {required ? <span className="text-destructive">*</span> : null}
+        {hintPlacement === "label" ? help : null}
       </Label>
       <div className="min-w-0 space-y-1">
-        {children}
+        {hintPlacement === "control" && help ? (
+          <div className="flex items-start gap-1.5">
+            <div className="min-w-0 flex-1">{children}</div>
+            <div className="pt-2.5">{help}</div>
+          </div>
+        ) : (
+          children
+        )}
         {error ? (
           <p className="text-[11px] text-destructive leading-snug">{error}</p>
-        ) : hint ? (
-          <p className="text-[11px] text-muted-foreground leading-snug">{hint}</p>
         ) : null}
       </div>
     </div>

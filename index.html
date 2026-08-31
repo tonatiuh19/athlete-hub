@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Triboo Sport — Events &amp; Athlete Community</title>
+    <title>Triboo Sport — Plataforma de inscripciones deportivas</title>
     <meta
       name="description"
-      content="Connect. Participate. Push your limits. Discover and register for triathlons, marathons, and races across Mexico and Latin America."
+      content="Plataforma de inscripciones especializada en eventos deportivos. Descubre triatlones, maratones, trails y más en México y Latinoamérica—y regístrate en minutos."
     />
     <meta name="theme-color" content="#f5f6f9" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#05070D" media="(prefers-color-scheme: dark)" />
@@ -16,17 +16,17 @@
         const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
         const useDark =
           stored === "dark" || ((stored === "system" || stored === null) && prefersDark);
-        if (useDark) document.documentElement.classList.add("dark");
+        document.documentElement.classList.toggle("dark", useDark);
       } catch (e) {}
     </script>
     <meta name="robots" content="index, follow" />
     <!-- Canonical is set per-route by MetaHelmet (href="/" breaks Vite build) -->
     <meta property="og:site_name" content="Triboo Sport" />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="Triboo Sport — Events &amp; Athlete Community" />
+    <meta property="og:title" content="Triboo Sport — Plataforma de inscripciones deportivas" />
     <meta
       property="og:description"
-      content="Connect. Participate. Push your limits. Discover and register for triathlons, marathons, and races across Mexico and Latin America."
+      content="Plataforma de inscripciones especializada en eventos deportivos. Descubre triatlones, maratones, trails y más en México y Latinoamérica—y regístrate en minutos."
     />
     <meta
       property="og:image"
@@ -38,18 +38,18 @@
     />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Triboo Sport — sports events and athlete community" />
+    <meta property="og:image:alt" content="Triboo Sport — inscripciones y operación de eventos deportivos" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Triboo Sport — Events &amp; Athlete Community" />
+    <meta name="twitter:title" content="Triboo Sport — Plataforma de inscripciones deportivas" />
     <meta
       name="twitter:description"
-      content="Connect. Participate. Push your limits. Discover and register for triathlons, marathons, and races across Mexico and Latin America."
+      content="Plataforma de inscripciones especializada en eventos deportivos. Descubre triatlones, maratones, trails y más en México y Latinoamérica—y regístrate en minutos."
     />
     <meta
       name="twitter:image"
       content="https://disruptinglabs.com/data/athlete-hub/assets/images/og/triboo-sport-share.jpg"
     />
-    <meta name="twitter:image:alt" content="Triboo Sport — sports events and athlete community" />
+    <meta name="twitter:image:alt" content="Triboo Sport — inscripciones y operación de eventos deportivos" />
   </head>
 
   <body>

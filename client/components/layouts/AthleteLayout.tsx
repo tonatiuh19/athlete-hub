@@ -27,14 +27,12 @@ import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   fetchAthleteMe,
   updateAthleteLanguage,
-  updateAthleteTheme,
 } from "@/store/slices/athleteAuthSlice";
 import { claimGuestRegistration } from "@/store/slices/athletePortalSlice";
 import { useAthleteLogout } from "@/hooks/useAthleteLogout";
 import { dismissRegistrationWizard } from "@/utils/dismissRegistrationWizard";
 import type { AppLocale } from "@shared/i18n";
-import { normalizeTheme, type AppTheme } from "@shared/theme";
-import { useTheme } from "next-themes";
+import { useThemePersistence } from "@/hooks/use-theme-persistence";
 import ThemeToggle from "@/components/ThemeToggle";
 import { athleteNeedsProfileCompletion } from "@/utils/athleteProfileCompletion";
 
@@ -62,20 +60,11 @@ export default function AthleteLayout() {
   );
   const [mobileOpen, setMobileOpen] = useState(false);
   const { logout: handleLogout, loggingOut } = useAthleteLogout();
-  const { setTheme } = useTheme();
+  const persistTheme = useThemePersistence();
 
   const persistLanguage = (locale: AppLocale) => {
     void dispatch(updateAthleteLanguage(locale));
   };
-
-  const persistTheme = (theme: AppTheme) => {
-    void dispatch(updateAthleteTheme(theme));
-  };
-
-  useEffect(() => {
-    if (!user?.preferredTheme) return;
-    setTheme(normalizeTheme(user.preferredTheme));
-  }, [user?.preferredTheme, setTheme]);
 
   // Success modal must not follow athletes into the portal.
   useEffect(() => {
@@ -149,7 +138,13 @@ export default function AthleteLayout() {
   }, [token, user, dispatch]);
 
   if (!token && !loggingOut) {
-    return <Navigate to="/login" state={{ from: location.pathname }} replace />;
+    return (
+      <Navigate
+        to="/login"
+        state={{ from: `${location.pathname}${location.search}` }}
+        replace
+      />
+    );
   }
 
   if (loggingOut) {

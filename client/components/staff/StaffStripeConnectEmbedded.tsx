@@ -25,11 +25,55 @@ type Props = {
   onFallbackToHostedLink?: () => void;
 };
 
+type ConnectAppearance = {
+  overlays: "dialog";
+  variables: {
+    colorPrimary: string;
+    colorBackground: string;
+    colorText: string;
+    colorDanger: string;
+    borderRadius: string;
+    fontFamily: string;
+  };
+};
+
+/** Map Triboo CSS tokens → Connect embedded appearance (Stripe white-label theming). */
+function readConnectAppearance(): ConnectAppearance {
+  if (typeof document === "undefined") {
+    return {
+      overlays: "dialog",
+      variables: {
+        colorPrimary: "#ff5a1f",
+        colorBackground: "#ffffff",
+        colorText: "#0f172a",
+        colorDanger: "#dc2626",
+        borderRadius: "12px",
+        fontFamily: "Archivo, ui-sans-serif, system-ui, sans-serif",
+      },
+    };
+  }
+  const styles = getComputedStyle(document.documentElement);
+  const hsl = (token: string, fallback: string) => {
+    const raw = styles.getPropertyValue(token).trim();
+    return raw ? `hsl(${raw})` : fallback;
+  };
+  return {
+    overlays: "dialog",
+    variables: {
+      colorPrimary: hsl("--primary", "#ff5a1f"),
+      colorBackground: hsl("--card", "#ffffff"),
+      colorText: hsl("--foreground", "#0f172a"),
+      colorDanger: hsl("--destructive", "#dc2626"),
+      borderRadius: "12px",
+      fontFamily: "Archivo, ui-sans-serif, system-ui, sans-serif",
+    },
+  };
+}
+
 /**
- * In-app Stripe Connect embedded onboarding for marketplace recipients.
+ * In-app Connect embedded onboarding for marketplace recipients (white-label).
  * Connect.js calls fetchClientSecret for the initial session and refreshes.
- * When publishable key is missing from status, we seed one AccountSession and
- * reuse that client secret for the first Connect.js call (no double create).
+ * Appearance tracks Triboo theme tokens + dark/light via MutationObserver.
  */
 export default function StaffStripeConnectEmbedded({
   publishableKey: publishableKeyProp,
@@ -50,18 +94,19 @@ export default function StaffStripeConnectEmbedded({
 
   const fetchClientSecret = useCallback(async () => {
     if (seededSecretRef.current) {
-      const seeded = seededSecretRef.current;
+      const secret = seededSecretRef.current;
       seededSecretRef.current = null;
-      return seeded;
+      return secret;
     }
     const result = await dispatch(createOrganizerAccountSession());
-    if (createOrganizerAccountSession.fulfilled.match(result)) {
+    if (createOrganizerAccountSession.fulfilled.match(result) && result.payload.clientSecret) {
       return result.payload.clientSecret;
     }
-    const message =
-      (createOrganizerAccountSession.rejected.match(result) && result.payload) ||
-      t("staffPortal.errors.startPayoutVerification");
-    throw new Error(message);
+    throw new Error(
+      createOrganizerAccountSession.rejected.match(result)
+        ? result.payload || t("staffPortal.payouts.embedded.loadError")
+        : t("staffPortal.payouts.embedded.loadError"),
+    );
   }, [dispatch, t]);
 
   useEffect(() => {
@@ -69,20 +114,16 @@ export default function StaffStripeConnectEmbedded({
     async function init() {
       setLoading(true);
       setError(null);
-      seededSecretRef.current = null;
       try {
         let pk = publishableKeyProp?.trim() || "";
         if (!pk) {
-          const sessionResult = await dispatch(createOrganizerAccountSession());
-          if (!createOrganizerAccountSession.fulfilled.match(sessionResult)) {
-            throw new Error(
-              (createOrganizerAccountSession.rejected.match(sessionResult) &&
-                sessionResult.payload) ||
-                t("staffPortal.errors.startPayoutVerification"),
-            );
+          const seed = await dispatch(createOrganizerAccountSession());
+          if (createOrganizerAccountSession.fulfilled.match(seed)) {
+            pk = seed.payload.publishableKey?.trim() || "";
+            if (seed.payload.clientSecret) {
+              seededSecretRef.current = seed.payload.clientSecret;
+            }
           }
-          pk = sessionResult.payload.publishableKey?.trim() || "";
-          seededSecretRef.current = sessionResult.payload.clientSecret;
         }
         if (!pk) {
           throw new Error(t("staffPortal.errors.stripePublishableKeyMissing"));
@@ -92,17 +133,7 @@ export default function StaffStripeConnectEmbedded({
           publishableKey: pk,
           fetchClientSecret,
           locale: connectLocale,
-          appearance: {
-            overlays: "dialog",
-            variables: {
-              colorPrimary: "#1e3a5f",
-              colorBackground: "#ffffff",
-              colorText: "#0f172a",
-              colorDanger: "#dc2626",
-              borderRadius: "12px",
-              fontFamily: "inherit",
-            },
-          },
+          appearance: readConnectAppearance(),
         });
         if (!cancelled) {
           setConnectInstance(instance);
@@ -121,12 +152,27 @@ export default function StaffStripeConnectEmbedded({
     return () => {
       cancelled = true;
     };
-  }, [dispatch, fetchClientSecret, publishableKeyProp, t]);
+  }, [dispatch, fetchClientSecret, publishableKeyProp, t, connectLocale]);
 
   useEffect(() => {
     if (!connectInstance) return;
     connectInstance.update({ locale: connectLocale });
   }, [connectInstance, connectLocale]);
+
+  // Keep Connect embedded chrome in sync with Triboo light/dark theme.
+  useEffect(() => {
+    if (!connectInstance) return;
+    const syncAppearance = () => {
+      connectInstance.update({ appearance: readConnectAppearance() });
+    };
+    syncAppearance();
+    const observer = new MutationObserver(syncAppearance);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+    return () => observer.disconnect();
+  }, [connectInstance]);
 
   const handleExit = useCallback(() => {
     void dispatch(syncOrganizerPayouts());
@@ -167,34 +213,31 @@ export default function StaffStripeConnectEmbedded({
             }}
           />
         </div>
-
         {!payoutReady ? (
-          <div className="card-sport p-4 sm:p-5 space-y-3">
-            <div>
-              <h3 className="font-semibold">
-                {t("staffPortal.payouts.embedded.onboardingTitle")}
-              </h3>
-              <p className="text-xs text-muted-foreground mt-1">
-                {t("staffPortal.payouts.embedded.onboardingHint")}
-              </p>
-            </div>
+          <div className="rounded-xl border border-border overflow-hidden bg-card p-2 sm:p-3">
+            <p className="text-sm font-medium px-2 pt-2">
+              {t("staffPortal.payouts.embedded.onboardingTitle")}
+            </p>
+            <p className="text-xs text-muted-foreground px-2 pb-2">
+              {t("staffPortal.payouts.embedded.onboardingHint")}
+            </p>
             <ConnectAccountOnboarding onExit={handleExit} />
           </div>
         ) : (
-          <div className="space-y-4">
-            <div className="card-sport p-4 sm:p-5 space-y-3">
-              <h3 className="font-semibold">
+          <>
+            <div className="rounded-xl border border-border overflow-hidden bg-card p-2 sm:p-3">
+              <p className="text-sm font-medium px-2 pt-2">
                 {t("staffPortal.payouts.embedded.payoutsTitle")}
-              </h3>
+              </p>
               <ConnectPayouts />
             </div>
-            <div className="card-sport p-4 sm:p-5 space-y-3">
-              <h3 className="font-semibold">
+            <div className="rounded-xl border border-border overflow-hidden bg-card p-2 sm:p-3">
+              <p className="text-sm font-medium px-2 pt-2">
                 {t("staffPortal.payouts.embedded.accountTitle")}
-              </h3>
+              </p>
               <ConnectAccountManagement />
             </div>
-          </div>
+          </>
         )}
       </div>
     </ConnectComponentsProvider>

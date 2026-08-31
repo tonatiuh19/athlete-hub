@@ -55,6 +55,14 @@ import type {
   BulkBibImportResponse,
   BulkBibRow,
   BulkMessageResponse,
+  CreateEventBroadcastRequest,
+  EventBroadcastAudienceResponse,
+  EventBroadcastListResponse,
+  EventBroadcastPreviewResponse,
+  EventBroadcastRow,
+  EventBroadcastSendResponse,
+  EventBroadcastTemplatesResponse,
+  EventBroadcastTemplateKey,
   EventMediaResponse,
   RegistrationExportCatalogResponse,
   StaffMediaAssetRow,
@@ -66,6 +74,11 @@ import type {
   AdminOrganizerUpdateRequest,
   OrganizerPayoutOnboardResponse,
   OrganizerPayoutAccountSessionResponse,
+  OrganizerPayoutAccountPublic,
+  OrganizerPayoutAccountResponse,
+  OrganizerPayoutAccountsListResponse,
+  OrganizerPayoutAccountUpsertRequest,
+  AdminOrganizerPayoutClabeRevealResponse,
   OrganizerPayoutProfileUpdateRequest,
   OrganizerPayoutStatusResponse,
   OrganizerSellerSalesSummaryResponse,
@@ -148,6 +161,19 @@ interface StaffPortalState {
   sendingBulkMessage: boolean;
   bulkMessageResult: BulkMessageResponse | null;
   bulkMessageError: string | null;
+  eventBroadcasts: EventBroadcastRow[];
+  loadingEventBroadcasts: boolean;
+  eventBroadcastsError: string | null;
+  eventBroadcastAudience: EventBroadcastAudienceResponse | null;
+  loadingEventBroadcastAudience: boolean;
+  eventBroadcastTemplates: EventBroadcastTemplatesResponse["templates"];
+  loadingEventBroadcastTemplates: boolean;
+  sendingEventBroadcast: boolean;
+  eventBroadcastSendError: string | null;
+  lastEventBroadcastSend: EventBroadcastSendResponse | null;
+  previewingEventBroadcast: boolean;
+  eventBroadcastPreviewHtml: string | null;
+  eventBroadcastPreviewFrom: string | null;
   importingBulkBibs: boolean;
   bulkBibResult: BulkBibImportResponse | null;
   bulkBibError: string | null;
@@ -236,6 +262,8 @@ interface StaffPortalState {
   onboardingPayouts: boolean;
   payoutOnboardError: string | null;
   syncingPayouts: boolean;
+  savingPayoutAccount: boolean;
+  submittingPayoutAccount: boolean;
   adminOrganizerConnect: OrganizerPayoutStatusResponse | null;
   loadingAdminOrganizerConnect: boolean;
   adminOrganizerConnectError: string | null;
@@ -311,6 +339,19 @@ const initialState: StaffPortalState = {
   sendingBulkMessage: false,
   bulkMessageResult: null,
   bulkMessageError: null,
+  eventBroadcasts: [],
+  loadingEventBroadcasts: false,
+  eventBroadcastsError: null,
+  eventBroadcastAudience: null,
+  loadingEventBroadcastAudience: false,
+  eventBroadcastTemplates: [],
+  loadingEventBroadcastTemplates: false,
+  sendingEventBroadcast: false,
+  eventBroadcastSendError: null,
+  lastEventBroadcastSend: null,
+  previewingEventBroadcast: false,
+  eventBroadcastPreviewHtml: null,
+  eventBroadcastPreviewFrom: null,
   importingBulkBibs: false,
   bulkBibResult: null,
   bulkBibError: null,
@@ -399,6 +440,8 @@ const initialState: StaffPortalState = {
   onboardingPayouts: false,
   payoutOnboardError: null,
   syncingPayouts: false,
+  savingPayoutAccount: false,
+  submittingPayoutAccount: false,
   adminOrganizerConnect: null,
   loadingAdminOrganizerConnect: false,
   adminOrganizerConnectError: null,
@@ -674,6 +717,8 @@ export const inviteStaffOrganizerMember = createAsyncThunk<
     last_name: string;
     role: string;
     phone?: string;
+    event_access_scope?: "organization" | "events";
+    event_ids?: number[];
   },
   { rejectValue: string }
 >("staffPortal/inviteStaffOrganizerMember", async (body, { rejectWithValue }) => {
@@ -1465,7 +1510,7 @@ export const syncOrganizerPayouts = createAsyncThunk<
 
 export const setOrganizerPayoutRail = createAsyncThunk<
   OrganizerPayoutStatusResponse,
-  "stripe" | "mercadopago",
+  "stripe" | "mercadopago" | "manual",
   { rejectValue: string }
 >("staffPortal/payoutRail", async (payout_rail, { rejectWithValue }) => {
   try {
@@ -1475,6 +1520,82 @@ export const setOrganizerPayoutRail = createAsyncThunk<
     return data;
   } catch (e: unknown) {
     return rejectWithValue(rejectMessage(e, "staffPortal.errors.savePayoutRail"));
+  }
+});
+
+export const fetchOrganizerPayoutAccounts = createAsyncThunk<
+  OrganizerPayoutAccountsListResponse,
+  void,
+  { rejectValue: string }
+>("staffPortal/payoutAccountsList", async (_, { rejectWithValue }) => {
+  try {
+    const { data } = await api.get<OrganizerPayoutAccountsListResponse>(
+      "/organizer/payouts/accounts",
+    );
+    return data;
+  } catch (e: unknown) {
+    return rejectWithValue(rejectMessage(e, "staffPortal.payoutAccounts.errors.load"));
+  }
+});
+
+export const createOrganizerPayoutAccount = createAsyncThunk<
+  OrganizerPayoutAccountResponse & Partial<OrganizerPayoutStatusResponse>,
+  OrganizerPayoutAccountUpsertRequest,
+  { rejectValue: string }
+>("staffPortal/payoutAccountCreate", async (body, { rejectWithValue }) => {
+  try {
+    const { data } = await api.post<
+      OrganizerPayoutAccountResponse & Partial<OrganizerPayoutStatusResponse>
+    >("/organizer/payouts/accounts", body);
+    return data;
+  } catch (e: unknown) {
+    return rejectWithValue(rejectMessage(e, "staffPortal.payoutAccounts.errors.save"));
+  }
+});
+
+export const updateOrganizerPayoutAccount = createAsyncThunk<
+  OrganizerPayoutAccountResponse,
+  { id: number; body: OrganizerPayoutAccountUpsertRequest },
+  { rejectValue: string }
+>("staffPortal/payoutAccountUpdate", async ({ id, body }, { rejectWithValue }) => {
+  try {
+    const { data } = await api.patch<OrganizerPayoutAccountResponse>(
+      `/organizer/payouts/accounts/${id}`,
+      body,
+    );
+    return data;
+  } catch (e: unknown) {
+    return rejectWithValue(rejectMessage(e, "staffPortal.payoutAccounts.errors.save"));
+  }
+});
+
+export const submitOrganizerPayoutAccount = createAsyncThunk<
+  OrganizerPayoutAccountResponse & Partial<OrganizerPayoutStatusResponse>,
+  { id: number; body?: OrganizerPayoutAccountUpsertRequest },
+  { rejectValue: string }
+>("staffPortal/payoutAccountSubmit", async ({ id, body }, { rejectWithValue }) => {
+  try {
+    const { data } = await api.post<
+      OrganizerPayoutAccountResponse & Partial<OrganizerPayoutStatusResponse>
+    >(`/organizer/payouts/accounts/${id}/submit`, body ?? {});
+    return data;
+  } catch (e: unknown) {
+    return rejectWithValue(rejectMessage(e, "staffPortal.payoutAccounts.errors.submit"));
+  }
+});
+
+export const setDefaultOrganizerPayoutAccount = createAsyncThunk<
+  OrganizerPayoutAccountResponse & Partial<OrganizerPayoutStatusResponse>,
+  { id: number },
+  { rejectValue: string }
+>("staffPortal/payoutAccountDefault", async ({ id }, { rejectWithValue }) => {
+  try {
+    const { data } = await api.post<
+      OrganizerPayoutAccountResponse & Partial<OrganizerPayoutStatusResponse>
+    >(`/organizer/payouts/accounts/${id}/default`);
+    return data;
+  } catch (e: unknown) {
+    return rejectWithValue(rejectMessage(e, "staffPortal.payoutAccounts.errors.save"));
   }
 });
 
@@ -1488,6 +1609,21 @@ export const startMercadoPagoOauth = createAsyncThunk<
     return data;
   } catch (e: unknown) {
     return rejectWithValue(rejectMessage(e, "staffPortal.errors.mpOauthStart"));
+  }
+});
+
+export const disconnectMercadoPago = createAsyncThunk<
+  OrganizerPayoutStatusResponse,
+  void,
+  { rejectValue: string }
+>("staffPortal/mpDisconnect", async (_, { rejectWithValue }) => {
+  try {
+    const { data } = await api.post<OrganizerPayoutStatusResponse>(
+      "/organizer/payouts/mp/disconnect",
+    );
+    return data;
+  } catch (e: unknown) {
+    return rejectWithValue(rejectMessage(e, "staffPortal.errors.mpDisconnect"));
   }
 });
 
@@ -1604,6 +1740,76 @@ export const adminEnableOrganizerConnect = createAsyncThunk<
   }
 });
 
+export const adminVerifyOrganizerPayoutAccount = createAsyncThunk<
+  OrganizerPayoutAccountResponse & Partial<OrganizerPayoutStatusResponse>,
+  { organizerId: number; id: number },
+  { rejectValue: string }
+>("staffPortal/adminVerifyPayoutAccount", async ({ organizerId, id }, { rejectWithValue }) => {
+  try {
+    const { data } = await api.post<
+      OrganizerPayoutAccountResponse & Partial<OrganizerPayoutStatusResponse>
+    >(`/admin/organizers/${organizerId}/payout-accounts/${id}/verify`);
+    return data;
+  } catch (e: unknown) {
+    return rejectWithValue(rejectMessage(e, "staffPortal.payoutAccounts.errors.verify"));
+  }
+});
+
+export const adminRejectOrganizerPayoutAccount = createAsyncThunk<
+  OrganizerPayoutAccountResponse & Partial<OrganizerPayoutStatusResponse>,
+  { organizerId: number; id: number; reason?: string },
+  { rejectValue: string }
+>(
+  "staffPortal/adminRejectPayoutAccount",
+  async ({ organizerId, id, reason }, { rejectWithValue }) => {
+    try {
+      const { data } = await api.post<
+        OrganizerPayoutAccountResponse & Partial<OrganizerPayoutStatusResponse>
+      >(`/admin/organizers/${organizerId}/payout-accounts/${id}/reject`, {
+        reason: reason || undefined,
+      });
+      return data;
+    } catch (e: unknown) {
+      return rejectWithValue(rejectMessage(e, "staffPortal.payoutAccounts.errors.reject"));
+    }
+  },
+);
+
+export const adminRevealOrganizerPayoutClabe = createAsyncThunk<
+  AdminOrganizerPayoutClabeRevealResponse,
+  { organizerId: number; id: number },
+  { rejectValue: string }
+>("staffPortal/adminRevealPayoutClabe", async ({ organizerId, id }, { rejectWithValue }) => {
+  try {
+    const { data } = await api.post<AdminOrganizerPayoutClabeRevealResponse>(
+      `/admin/organizers/${organizerId}/payout-accounts/${id}/reveal-clabe`,
+    );
+    return data;
+  } catch (e: unknown) {
+    return rejectWithValue(rejectMessage(e, "staffPortal.payoutAccounts.errors.reveal"));
+  }
+});
+
+export const adminUnverifyOrganizerPayoutAccount = createAsyncThunk<
+  OrganizerPayoutAccountResponse & Partial<OrganizerPayoutStatusResponse>,
+  { organizerId: number; id: number; reason?: string },
+  { rejectValue: string }
+>(
+  "staffPortal/adminUnverifyPayoutAccount",
+  async ({ organizerId, id, reason }, { rejectWithValue }) => {
+    try {
+      const { data } = await api.post<
+        OrganizerPayoutAccountResponse & Partial<OrganizerPayoutStatusResponse>
+      >(`/admin/organizers/${organizerId}/payout-accounts/${id}/unverify`, {
+        reason: reason || undefined,
+      });
+      return data;
+    } catch (e: unknown) {
+      return rejectWithValue(rejectMessage(e, "staffPortal.payoutAccounts.errors.unverify"));
+    }
+  },
+);
+
 export const fetchOrganizerMembers = createAsyncThunk<
   OrganizerMemberRow[],
   void,
@@ -1625,6 +1831,8 @@ export const inviteOrganizerMember = createAsyncThunk<
     last_name: string;
     role: string;
     phone?: string;
+    event_access_scope?: "organization" | "events";
+    event_ids?: number[];
   },
   { rejectValue: string }
 >("staffPortal/inviteMember", async (body, { rejectWithValue }) => {
@@ -1638,7 +1846,13 @@ export const inviteOrganizerMember = createAsyncThunk<
 
 export const updateOrganizerMember = createAsyncThunk<
   OrganizerMemberRow[],
-  { memberId: number; status?: string; role?: string },
+  {
+    memberId: number;
+    status?: string;
+    role?: string;
+    event_access_scope?: "organization" | "events";
+    event_ids?: number[];
+  },
   { rejectValue: string }
 >("staffPortal/updateMember", async ({ memberId, ...body }, { rejectWithValue }) => {
   try {
@@ -1976,6 +2190,155 @@ export const sendBulkMessage = createAsyncThunk<
     return rejectWithValue(rejectMessage(e, "staffPortal.errors.sendMessages"));
   }
 });
+
+function eventBroadcastBasePath(role: StaffRole, eventId: number): string {
+  return role === "admin"
+    ? `/admin/events/${eventId}/broadcasts`
+    : `/organizer/events/${eventId}/broadcasts`;
+}
+
+export const fetchEventBroadcastHistory = createAsyncThunk<
+  EventBroadcastListResponse,
+  { eventId: number; role?: StaffRole },
+  { rejectValue: string }
+>(
+  "staffPortal/fetchEventBroadcastHistory",
+  async ({ eventId, role = "organizer" }, { rejectWithValue }) => {
+    try {
+      const { data } = await api.get<EventBroadcastListResponse>(
+        eventBroadcastBasePath(role, eventId),
+      );
+      return data;
+    } catch (e: unknown) {
+      return rejectWithValue(
+        rejectMessage(e, "staffPortal.errors.loadBroadcasts"),
+      );
+    }
+  },
+);
+
+export const fetchEventBroadcastAudience = createAsyncThunk<
+  EventBroadcastAudienceResponse,
+  { eventId: number; role?: StaffRole },
+  { rejectValue: string }
+>(
+  "staffPortal/fetchEventBroadcastAudience",
+  async ({ eventId, role = "organizer" }, { rejectWithValue }) => {
+    try {
+      const { data } = await api.get<EventBroadcastAudienceResponse>(
+        `${eventBroadcastBasePath(role, eventId)}/audience`,
+      );
+      return data;
+    } catch (e: unknown) {
+      return rejectWithValue(
+        rejectMessage(e, "staffPortal.errors.loadBroadcastAudience"),
+      );
+    }
+  },
+);
+
+export const fetchEventBroadcastTemplates = createAsyncThunk<
+  EventBroadcastTemplatesResponse,
+  { eventId: number; role?: StaffRole },
+  { rejectValue: string }
+>(
+  "staffPortal/fetchEventBroadcastTemplates",
+  async ({ eventId, role = "organizer" }, { rejectWithValue }) => {
+    try {
+      const { data } = await api.get<EventBroadcastTemplatesResponse>(
+        `${eventBroadcastBasePath(role, eventId)}/templates`,
+      );
+      return data;
+    } catch (e: unknown) {
+      return rejectWithValue(
+        rejectMessage(e, "staffPortal.errors.loadBroadcastTemplates"),
+      );
+    }
+  },
+);
+
+export const previewEventBroadcast = createAsyncThunk<
+  EventBroadcastPreviewResponse,
+  {
+    eventId: number;
+    role?: StaffRole;
+    subject: string;
+    contentHtml: string;
+    preheader?: string;
+    title?: string;
+  },
+  { rejectValue: string }
+>(
+  "staffPortal/previewEventBroadcast",
+  async (
+    { eventId, role = "organizer", subject, contentHtml, preheader, title },
+    { rejectWithValue },
+  ) => {
+    try {
+      const { data } = await api.post<EventBroadcastPreviewResponse>(
+        `${eventBroadcastBasePath(role, eventId)}/preview`,
+        { subject, contentHtml, preheader, title },
+      );
+      return data;
+    } catch (e: unknown) {
+      return rejectWithValue(
+        rejectMessage(e, "staffPortal.errors.previewBroadcast"),
+      );
+    }
+  },
+);
+
+export const createEventBroadcast = createAsyncThunk<
+  EventBroadcastSendResponse,
+  {
+    eventId: number;
+    role?: StaffRole;
+    subject: string;
+    contentHtml: string;
+    preheader?: string;
+    title?: string;
+    templateKey?: EventBroadcastTemplateKey | null;
+    sendMode?: CreateEventBroadcastRequest["sendMode"];
+    scheduledAt?: string | null;
+  },
+  { rejectValue: string }
+>(
+  "staffPortal/createEventBroadcast",
+  async (
+    {
+      eventId,
+      role = "organizer",
+      subject,
+      contentHtml,
+      preheader,
+      title,
+      templateKey,
+      sendMode,
+      scheduledAt,
+    },
+    { rejectWithValue },
+  ) => {
+    try {
+      const { data } = await api.post<EventBroadcastSendResponse>(
+        eventBroadcastBasePath(role, eventId),
+        {
+          subject,
+          contentHtml,
+          preheader,
+          title,
+          templateKey,
+          sendMode,
+          scheduledAt,
+        },
+      );
+      return data;
+    } catch (e: unknown) {
+      return rejectWithValue(
+        rejectMessage(e, "staffPortal.errors.sendBroadcast"),
+      );
+    }
+  },
+);
 
 export const bulkAssignBibs = createAsyncThunk<
   BulkBibImportResponse,
@@ -2555,6 +2918,10 @@ const slice = createSlice({
       s.payoutStatusError = a.payload || "Error loading payouts";
     });
 
+    b.addCase(disconnectMercadoPago.fulfilled, (s, a) => {
+      s.payoutStatus = a.payload;
+    });
+
     b.addCase(updateOrganizerPayoutProfile.pending, (s) => {
       s.savingPayoutProfile = true;
     });
@@ -2606,9 +2973,70 @@ const slice = createSlice({
       s.payoutStatus = a.payload;
     });
 
+    const mergePayoutAccountIntoStatus = (
+      s: StaffPortalState,
+      account: OrganizerPayoutAccountPublic,
+      statusPartial?: Partial<OrganizerPayoutStatusResponse>,
+    ) => {
+      if (statusPartial?.organizer) {
+        s.payoutStatus = statusPartial as OrganizerPayoutStatusResponse;
+        return;
+      }
+      if (!s.payoutStatus) return;
+      const existing = s.payoutStatus.manualAccounts ?? [];
+      const idx = existing.findIndex((a) => a.id === account.id);
+      const next =
+        idx >= 0
+          ? existing.map((a) => (a.id === account.id ? account : a))
+          : [account, ...existing];
+      s.payoutStatus = { ...s.payoutStatus, manualAccounts: next };
+    };
+
+    b.addCase(createOrganizerPayoutAccount.pending, (s) => {
+      s.savingPayoutAccount = true;
+    });
+    b.addCase(createOrganizerPayoutAccount.fulfilled, (s, a) => {
+      s.savingPayoutAccount = false;
+      const { account, ...rest } = a.payload;
+      mergePayoutAccountIntoStatus(s, account, rest);
+    });
+    b.addCase(createOrganizerPayoutAccount.rejected, (s) => {
+      s.savingPayoutAccount = false;
+    });
+
+    b.addCase(updateOrganizerPayoutAccount.pending, (s) => {
+      s.savingPayoutAccount = true;
+    });
+    b.addCase(updateOrganizerPayoutAccount.fulfilled, (s, a) => {
+      s.savingPayoutAccount = false;
+      mergePayoutAccountIntoStatus(s, a.payload.account);
+    });
+    b.addCase(updateOrganizerPayoutAccount.rejected, (s) => {
+      s.savingPayoutAccount = false;
+    });
+
+    b.addCase(submitOrganizerPayoutAccount.pending, (s) => {
+      s.submittingPayoutAccount = true;
+    });
+    b.addCase(submitOrganizerPayoutAccount.fulfilled, (s, a) => {
+      s.submittingPayoutAccount = false;
+      const { account, ...rest } = a.payload;
+      mergePayoutAccountIntoStatus(s, account, rest);
+    });
+    b.addCase(submitOrganizerPayoutAccount.rejected, (s) => {
+      s.submittingPayoutAccount = false;
+    });
+
+    b.addCase(setDefaultOrganizerPayoutAccount.fulfilled, (s, a) => {
+      const { account, ...rest } = a.payload;
+      mergePayoutAccountIntoStatus(s, account, rest);
+    });
+
     b.addCase(fetchAdminOrganizerConnect.pending, (s) => {
       s.loadingAdminOrganizerConnect = true;
       s.adminOrganizerConnectError = null;
+      // Avoid cross-organizer gate flicker: never keep a prior organizer's payoutReady.
+      s.adminOrganizerConnect = null;
     });
     b.addCase(fetchAdminOrganizerConnect.fulfilled, (s, a) => {
       s.loadingAdminOrganizerConnect = false;
@@ -2659,6 +3087,56 @@ const slice = createSlice({
     });
     b.addCase(adminEnableOrganizerConnect.fulfilled, adminConnectDone);
     b.addCase(adminEnableOrganizerConnect.rejected, (s) => {
+      s.adminConnectActionLoading = false;
+    });
+
+    const mergeAdminManualAccountAction = (
+      s: typeof initialState,
+      a: {
+        payload: OrganizerPayoutAccountResponse & Partial<OrganizerPayoutStatusResponse>;
+      },
+    ) => {
+      s.adminConnectActionLoading = false;
+      const { account, ...rest } = a.payload;
+      if (rest.payoutReady !== undefined || rest.manualAccounts) {
+        s.adminOrganizerConnect = {
+          ...(s.adminOrganizerConnect ?? (rest as OrganizerPayoutStatusResponse)),
+          ...rest,
+          manualAccounts: rest.manualAccounts ??
+            (s.adminOrganizerConnect?.manualAccounts
+              ? s.adminOrganizerConnect.manualAccounts.map((row) =>
+                  row.id === account.id ? account : row,
+                )
+              : [account]),
+        } as OrganizerPayoutStatusResponse;
+        return;
+      }
+      if (!s.adminOrganizerConnect) return;
+      const existing = s.adminOrganizerConnect.manualAccounts ?? [];
+      const next = existing.some((row) => row.id === account.id)
+        ? existing.map((row) => (row.id === account.id ? account : row))
+        : [...existing, account];
+      s.adminOrganizerConnect = { ...s.adminOrganizerConnect, manualAccounts: next };
+    };
+    b.addCase(adminVerifyOrganizerPayoutAccount.pending, (s) => {
+      s.adminConnectActionLoading = true;
+    });
+    b.addCase(adminVerifyOrganizerPayoutAccount.fulfilled, mergeAdminManualAccountAction);
+    b.addCase(adminVerifyOrganizerPayoutAccount.rejected, (s) => {
+      s.adminConnectActionLoading = false;
+    });
+    b.addCase(adminRejectOrganizerPayoutAccount.pending, (s) => {
+      s.adminConnectActionLoading = true;
+    });
+    b.addCase(adminRejectOrganizerPayoutAccount.fulfilled, mergeAdminManualAccountAction);
+    b.addCase(adminRejectOrganizerPayoutAccount.rejected, (s) => {
+      s.adminConnectActionLoading = false;
+    });
+    b.addCase(adminUnverifyOrganizerPayoutAccount.pending, (s) => {
+      s.adminConnectActionLoading = true;
+    });
+    b.addCase(adminUnverifyOrganizerPayoutAccount.fulfilled, mergeAdminManualAccountAction);
+    b.addCase(adminUnverifyOrganizerPayoutAccount.rejected, (s) => {
       s.adminConnectActionLoading = false;
     });
 
@@ -2937,6 +3415,68 @@ const slice = createSlice({
     b.addCase(sendBulkMessage.rejected, (s, a) => {
       s.sendingBulkMessage = false;
       s.bulkMessageError = a.payload || "Error sending messages";
+    });
+
+    b.addCase(fetchEventBroadcastHistory.pending, (s) => {
+      s.loadingEventBroadcasts = true;
+      s.eventBroadcastsError = null;
+    });
+    b.addCase(fetchEventBroadcastHistory.fulfilled, (s, a) => {
+      s.loadingEventBroadcasts = false;
+      s.eventBroadcasts = a.payload.broadcasts;
+    });
+    b.addCase(fetchEventBroadcastHistory.rejected, (s, a) => {
+      s.loadingEventBroadcasts = false;
+      s.eventBroadcastsError = a.payload || "Error loading broadcasts";
+    });
+
+    b.addCase(fetchEventBroadcastAudience.pending, (s) => {
+      s.loadingEventBroadcastAudience = true;
+    });
+    b.addCase(fetchEventBroadcastAudience.fulfilled, (s, a) => {
+      s.loadingEventBroadcastAudience = false;
+      s.eventBroadcastAudience = a.payload;
+    });
+    b.addCase(fetchEventBroadcastAudience.rejected, (s) => {
+      s.loadingEventBroadcastAudience = false;
+    });
+
+    b.addCase(fetchEventBroadcastTemplates.pending, (s) => {
+      s.loadingEventBroadcastTemplates = true;
+    });
+    b.addCase(fetchEventBroadcastTemplates.fulfilled, (s, a) => {
+      s.loadingEventBroadcastTemplates = false;
+      s.eventBroadcastTemplates = a.payload.templates;
+    });
+    b.addCase(fetchEventBroadcastTemplates.rejected, (s) => {
+      s.loadingEventBroadcastTemplates = false;
+    });
+
+    b.addCase(previewEventBroadcast.pending, (s) => {
+      s.previewingEventBroadcast = true;
+    });
+    b.addCase(previewEventBroadcast.fulfilled, (s, a) => {
+      s.previewingEventBroadcast = false;
+      s.eventBroadcastPreviewHtml = a.payload.html;
+      s.eventBroadcastPreviewFrom = a.payload.fromDisplay;
+    });
+    b.addCase(previewEventBroadcast.rejected, (s) => {
+      s.previewingEventBroadcast = false;
+    });
+
+    b.addCase(createEventBroadcast.pending, (s) => {
+      s.sendingEventBroadcast = true;
+      s.eventBroadcastSendError = null;
+      s.lastEventBroadcastSend = null;
+    });
+    b.addCase(createEventBroadcast.fulfilled, (s, a) => {
+      s.sendingEventBroadcast = false;
+      s.lastEventBroadcastSend = a.payload;
+      s.eventBroadcasts = [a.payload.broadcast, ...s.eventBroadcasts];
+    });
+    b.addCase(createEventBroadcast.rejected, (s, a) => {
+      s.sendingEventBroadcast = false;
+      s.eventBroadcastSendError = a.payload || "Error sending broadcast";
     });
 
     b.addCase(bulkAssignBibs.pending, (s) => {

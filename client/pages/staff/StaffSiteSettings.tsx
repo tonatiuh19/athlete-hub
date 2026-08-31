@@ -3,7 +3,7 @@ import { Navigate, Link } from "react-router-dom";
 import { useFormik } from "formik";
 import * as Yup from "yup";
 import { useTranslation } from "react-i18next";
-import { ExternalLink, Globe, Loader2, Save } from "lucide-react";
+import { ExternalLink, Globe, Loader2, Mail, Save } from "lucide-react";
 import MetaHelmet from "@/components/MetaHelmet";
 import PortalErrorAlert from "@/components/athlete/PortalErrorAlert";
 import StaffPageHeader from "@/components/staff/StaffPageHeader";
@@ -15,7 +15,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   clearSiteAdminErrors,
+  fetchAdminEmailSettings,
   fetchAdminSiteProfile,
+  updateAdminEmailSettings,
   updateAdminSiteProfile,
 } from "@/store/slices/siteAdminSlice";
 import type { ContactPageConfig, LegalEntityConfig, SitePublicProfile } from "@shared/siteLegal";
@@ -146,13 +148,30 @@ export default function StaffSiteSettings() {
   const { profile, loading, saving, error, saveError, loaded } = useAppSelector(
     (s) => s.siteAdmin,
   );
+  const {
+    resendEventUpdatesTopicId,
+    loadingEmailSettings,
+    savingEmailSettings,
+    emailSettingsError,
+    emailSettingsSaveError,
+    emailSettingsLoaded,
+  } = useAppSelector((s) => s.siteAdmin);
   const [saved, setSaved] = useState(false);
+  const [emailSettingsSaved, setEmailSettingsSaved] = useState(false);
+  const [topicIdInput, setTopicIdInput] = useState("");
 
   useEffect(() => {
     if (role === "admin") {
       dispatch(fetchAdminSiteProfile());
+      dispatch(fetchAdminEmailSettings());
     }
   }, [dispatch, role]);
+
+  useEffect(() => {
+    if (emailSettingsLoaded) {
+      setTopicIdInput(resendEventUpdatesTopicId);
+    }
+  }, [emailSettingsLoaded, resendEventUpdatesTopicId]);
 
   const validationSchema = useMemo(
     () =>
@@ -227,11 +246,83 @@ export default function StaffSiteSettings() {
 
       {error ? <PortalErrorAlert error={t(error)} /> : null}
       {saveError ? <PortalErrorAlert error={t(saveError)} /> : null}
+      {emailSettingsError ? <PortalErrorAlert error={t(emailSettingsError)} /> : null}
+      {emailSettingsSaveError ? (
+        <PortalErrorAlert error={t(emailSettingsSaveError)} />
+      ) : null}
       {saved ? (
         <div className="rounded-lg border border-accent/30 bg-accent/10 px-4 py-3 text-sm text-foreground">
           {t("staffPortal.siteSettings.saved")}
         </div>
       ) : null}
+      {emailSettingsSaved ? (
+        <div className="rounded-lg border border-accent/30 bg-accent/10 px-4 py-3 text-sm text-foreground">
+          {t("staffPortal.siteSettings.emailSettings.saved")}
+        </div>
+      ) : null}
+
+      {loadingEmailSettings && !emailSettingsLoaded ? (
+        <StaffPageSkeleton variant="form" className="max-w-none" />
+      ) : (
+        <section className="rounded-2xl border border-border bg-card/40 p-5 md:p-6 space-y-4">
+          <div>
+            <div className="inline-flex items-center gap-2 text-primary mb-2">
+              <Mail className="w-4 h-4" />
+              <span className="text-xs font-bold uppercase tracking-wider">
+                {t("staffPortal.siteSettings.emailSettings.badge")}
+              </span>
+            </div>
+            <h2 className="text-lg font-semibold">
+              {t("staffPortal.siteSettings.emailSettings.title")}
+            </h2>
+            <p className="text-sm text-muted-foreground mt-1">
+              {t("staffPortal.siteSettings.emailSettings.hint")}
+            </p>
+          </div>
+          <Field
+            id="resendEventUpdatesTopicId"
+            label={t("staffPortal.siteSettings.emailSettings.topicId")}
+            hint={t("staffPortal.siteSettings.emailSettings.topicIdHint")}
+            name="resendEventUpdatesTopicId"
+            value={topicIdInput}
+            onChange={(e) => {
+              setEmailSettingsSaved(false);
+              setTopicIdInput(e.target.value);
+            }}
+            placeholder="top_..."
+          />
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={
+                savingEmailSettings ||
+                topicIdInput.trim() === resendEventUpdatesTopicId.trim()
+              }
+              onClick={() => {
+                dispatch(clearSiteAdminErrors());
+                setEmailSettingsSaved(false);
+                void dispatch(
+                  updateAdminEmailSettings({
+                    topicId: topicIdInput.trim() || null,
+                  }),
+                ).then((result) => {
+                  if (updateAdminEmailSettings.fulfilled.match(result)) {
+                    setEmailSettingsSaved(true);
+                  }
+                });
+              }}
+            >
+              {savingEmailSettings ? (
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+              ) : (
+                <Save className="w-4 h-4 mr-2" />
+              )}
+              {t("staffPortal.siteSettings.emailSettings.save")}
+            </Button>
+          </div>
+        </section>
+      )}
 
       {loading && !loaded ? (
         <StaffPageSkeleton variant="form" className="max-w-none" />

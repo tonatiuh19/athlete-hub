@@ -17,6 +17,7 @@ export type FolioSegmentRow = RowDataPacket & {
   pattern_tokens: string;
   seq_padding: number;
   start_number: number;
+  end_number: number | null;
   created_at: string;
   updated_at: string;
 };
@@ -155,6 +156,7 @@ export function handleFolioSegmentsScenarioSql(
       row.pattern_tokens = String(params[9]);
       row.seq_padding = Number(params[10]);
       row.start_number = Number(params[11]);
+      row.end_number = params[12] == null ? null : Number(params[12]);
       row.updated_at = new Date().toISOString();
     }
     return { type: "header", header: header(0, row ? 1 : 0) };
@@ -178,6 +180,7 @@ export function handleFolioSegmentsScenarioSql(
       pattern_tokens: String(params[10]),
       seq_padding: Number(params[11]),
       start_number: Number(params[12]),
+      end_number: params[13] == null ? null : Number(params[13]),
       created_at: now,
       updated_at: now,
     } as FolioSegmentRow;
@@ -208,6 +211,20 @@ export function handleFolioSegmentsScenarioSql(
         item.scope_key === scopeKey,
     );
     return { type: "rows", rows: row ? [{ ...row }] : [] };
+  }
+
+  if (
+    q.includes("from event_folio_counters") &&
+    q.includes("where event_id") &&
+    !q.includes("for update")
+  ) {
+    const eventId = Number(params[0]);
+    return {
+      type: "rows",
+      rows: ctx.counters
+        .filter((row) => Number(row.event_id) === eventId)
+        .map((row) => ({ ...row })) as RowDataPacket[],
+    };
   }
 
   if (q.startsWith("insert into event_folio_counters")) {

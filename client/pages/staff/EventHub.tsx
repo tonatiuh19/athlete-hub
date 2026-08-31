@@ -20,6 +20,7 @@ import { useTranslation } from "react-i18next";
 import MetaHelmet from "@/components/MetaHelmet";
 import PortalErrorAlert from "@/components/athlete/PortalErrorAlert";
 import { useEventConsole } from "@/components/staff/event-console/EventConsoleContext";
+import EventConsoleSectionHeader from "@/components/staff/event-console/EventConsoleSectionHeader";
 import { SectionShell } from "@/components/staff/event-edit/primitives";
 import StaffCheckInPanel from "@/components/staff/StaffCheckInPanel";
 import StaffEventRegistrationsPanel from "@/components/staff/StaffEventRegistrationsPanel";
@@ -405,48 +406,55 @@ export default function StaffEventHub() {
         description={t("staffPortal.eventHub.subtitle")}
       />
 
-      <div className="space-y-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-2xl font-bold tracking-tight">
-            {mode === "ops"
-              ? t("staffPortal.eventConsole.nav.ops")
-              : t("staffPortal.eventConsole.nav.overview")}
-          </h1>
-          {event ? <StaffStatusBadge status={event.status} /> : null}
-          {simulationsEnabled &&
-          event &&
-          Number(event.is_simulation) === 1 ? (
-            <span className="inline-flex items-center gap-1 rounded-md bg-secondary px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-secondary-foreground">
-              {t("simulation.badge")}
-            </span>
-          ) : null}
-        </div>
-        {event ? (
-          <p className="text-sm text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1">
-            {event.sport_name ? <span>{event.sport_name}</span> : null}
-            <span className="inline-flex items-center gap-1">
-              <Calendar className="w-3.5 h-3.5" />
-              {format(new Date(event.start_date), "d MMM yyyy", {
-                locale: dateLocale,
-              })}
-            </span>
-            {event.location_city ? (
-              <span className="inline-flex items-center gap-1">
-                <MapPin className="w-3.5 h-3.5" />
-                {event.location_city}
+      <EventConsoleSectionHeader
+        title={
+          mode === "ops"
+            ? t("staffPortal.eventConsole.nav.ops")
+            : t("staffPortal.eventConsole.nav.overview")
+        }
+        badge={
+          <>
+            {event ? <StaffStatusBadge status={event.status} /> : null}
+            {simulationsEnabled &&
+            event &&
+            Number(event.is_simulation) === 1 ? (
+              <span className="inline-flex items-center gap-1 rounded-md bg-secondary px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-secondary-foreground">
+                {t("simulation.badge")}
               </span>
             ) : null}
-          </p>
-        ) : isLoading ? (
-          <div className="h-4 w-48 animate-pulse rounded bg-muted" />
-        ) : null}
-      </div>
+          </>
+        }
+        subdomain={event?.subdomain}
+        subdomainLive={
+          event?.status === "published" || event?.status === "completed"
+        }
+      />
+      {event ? (
+        <p className="text-sm text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 -mt-2">
+          {event.sport_name ? <span>{event.sport_name}</span> : null}
+          <span className="inline-flex items-center gap-1">
+            <Calendar className="w-3.5 h-3.5" />
+            {format(new Date(event.start_date), "d MMM yyyy", {
+              locale: dateLocale,
+            })}
+          </span>
+          {event.location_city ? (
+            <span className="inline-flex items-center gap-1">
+              <MapPin className="w-3.5 h-3.5" />
+              {event.location_city}
+            </span>
+          ) : null}
+        </p>
+      ) : isLoading ? (
+        <div className="h-4 w-48 animate-pulse rounded bg-muted" />
+      ) : null}
 
       <PortalErrorAlert error={loadError} onRetry={reload} />
 
       {showPaymentsUnavailableAlert ? (
         <StaffPaidEventPayoutAlert
           isAdmin={isAdmin}
+          organizerId={event?.organizer_id}
           eventEditPath={`/staff/events/${eventId}/edit`}
         />
       ) : null}

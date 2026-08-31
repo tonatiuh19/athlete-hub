@@ -33,6 +33,19 @@ export interface SitePublicProfileResponse {
   profile: import("./siteLegal.js").SitePublicProfile;
 }
 
+export interface ResendEventUpdatesTopicSetting {
+  topicId: string | null;
+}
+
+export interface AdminEmailSettingsResponse {
+  resendEventUpdatesTopic: ResendEventUpdatesTopicSetting;
+}
+
+export interface AdminEmailSettingsUpdateResponse {
+  ok: boolean;
+  resendEventUpdatesTopic: ResendEventUpdatesTopicSetting;
+}
+
 export interface SportType {
   id: number;
   slug: string;
@@ -587,6 +600,8 @@ export interface OrganizerMemberUser {
   avatarUrl?: string | null;
   preferredLanguage?: string;
   preferredTheme?: string;
+  eventAccessScope?: "organization" | "events";
+  assignedEventIds?: number[];
   lastLoginAt?: string | null;
   createdAt?: string;
 }
@@ -2007,7 +2022,7 @@ export interface OrganizerConnectInfo {
   tax_regime?: string | null;
   service_fee_percent: number;
   fee_presentation: FeePresentation;
-  payout_rail?: "stripe" | "mercadopago";
+  payout_rail?: "stripe" | "mercadopago" | "manual";
   mp_user_id?: string | null;
   mp_oauth_status?: string;
   mp_oauth_connected_at?: string | null;
@@ -2028,6 +2043,89 @@ export interface OrganizerConnectInfo {
   requirements_disabled_reason?: string | null;
 }
 
+export type OrganizerPayoutAccountStatus =
+  | "draft"
+  | "submitted"
+  | "verified"
+  | "rejected";
+
+export type OrganizerPayoutPersonType = "persona_fisica" | "persona_moral";
+
+/** Public payout account — never includes full CLABE. */
+export interface OrganizerPayoutAccountPublic {
+  id: number;
+  organizer_id: number;
+  nickname: string;
+  holder_name: string;
+  clabe_last4: string;
+  bank_name?: string | null;
+  person_type: OrganizerPayoutPersonType;
+  legal_name: string;
+  tax_regime?: string | null;
+  rfc?: string | null;
+  curp?: string | null;
+  fiscal_street?: string | null;
+  fiscal_ext_number?: string | null;
+  fiscal_int_number?: string | null;
+  fiscal_neighborhood?: string | null;
+  fiscal_city?: string | null;
+  fiscal_municipality?: string | null;
+  fiscal_state?: string | null;
+  fiscal_postal_code?: string | null;
+  phone?: string | null;
+  invoice_email?: string | null;
+  constancia_url?: string | null;
+  bank_statement_url?: string | null;
+  is_default: boolean;
+  status: OrganizerPayoutAccountStatus;
+  rejection_reason?: string | null;
+  locked_at?: string | null;
+  submitted_at?: string | null;
+  verified_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface OrganizerPayoutAccountUpsertRequest {
+  nickname?: string;
+  holder_name?: string;
+  /** Full CLABE — write-only; never returned. */
+  clabe?: string;
+  bank_name?: string | null;
+  person_type?: OrganizerPayoutPersonType;
+  legal_name?: string;
+  tax_regime?: string | null;
+  rfc?: string | null;
+  curp?: string | null;
+  fiscal_street?: string | null;
+  fiscal_ext_number?: string | null;
+  fiscal_int_number?: string | null;
+  fiscal_neighborhood?: string | null;
+  fiscal_city?: string | null;
+  fiscal_municipality?: string | null;
+  fiscal_state?: string | null;
+  fiscal_postal_code?: string | null;
+  phone?: string | null;
+  invoice_email?: string | null;
+  constancia_url?: string | null;
+  bank_statement_url?: string | null;
+  is_default?: boolean;
+}
+
+export interface OrganizerPayoutAccountsListResponse {
+  accounts: OrganizerPayoutAccountPublic[];
+}
+
+export interface OrganizerPayoutAccountResponse {
+  account: OrganizerPayoutAccountPublic;
+}
+
+/** Admin-only: full CLABE for SPEI (never returned on public account payloads). */
+export interface AdminOrganizerPayoutClabeRevealResponse {
+  clabe: string;
+  account: OrganizerPayoutAccountPublic;
+}
+
 export interface OrganizerPayoutStatusResponse {
   organizer: OrganizerConnectInfo;
   tribooChecklist: { items: PayoutChecklistItem[]; complete: boolean };
@@ -2036,8 +2134,8 @@ export interface OrganizerPayoutStatusResponse {
   /** False when platform MP env keys are missing — hide digital-wallet UI. */
   mercadoPagoAvailable?: boolean;
   payoutReady: boolean;
-  preferredRail?: "stripe" | "mercadopago";
-  effectiveRail?: "stripe" | "mercadopago" | null;
+  preferredRail?: "stripe" | "mercadopago" | "manual";
+  effectiveRail?: "stripe" | "mercadopago" | "manual" | null;
   railFallback?: boolean;
   serviceFeePercent: number;
   stripeServiceFeePercent?: number;
@@ -2045,6 +2143,9 @@ export interface OrganizerPayoutStatusResponse {
   feePresentation: FeePresentation;
   stripeReady?: boolean;
   mpReady?: boolean;
+  /** Verified default Cuenta de Pago + Triboo checklist. */
+  manualReady?: boolean;
+  manualAccounts?: OrganizerPayoutAccountPublic[];
   /** Publishable key for Connect.js embedded components. */
   stripePublishableKey?: string;
   /** Prefer in-app embedded onboarding over hosted Account Links. */
@@ -2223,6 +2324,10 @@ export interface StaffFolioSegmentRow {
   pattern_tokens: FolioPatternPart[];
   seq_padding: number;
   start_number: number;
+  /** Inclusive end of block; null = unlimited. */
+  end_number: number | null;
+  last_issued_number?: number | null;
+  folios_remaining?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -2242,6 +2347,8 @@ export interface StaffFolioSegmentInput {
   pattern_tokens: FolioPatternPart[];
   seq_padding?: number;
   start_number?: number;
+  /** Inclusive end of block; null/omit = unlimited. */
+  end_number?: number | null;
 }
 
 // ── Phase 2: Teams & Gamification ───────────────────────────────────────────
@@ -2331,10 +2438,97 @@ export interface BulkMessageRequest {
   body: string;
 }
 
+/** @deprecated Use event broadcasts (Resend) instead */
 export interface BulkMessageResponse {
   queued: number;
   skipped: number;
   total: number;
+}
+
+export type EventBroadcastStatus =
+  | "draft"
+  | "scheduled"
+  | "sent"
+  | "failed"
+  | "cancelled";
+
+export type EventBroadcastSendMode = "now" | "scheduled";
+
+export type EventBroadcastTemplateKey =
+  | "race_day_reminder"
+  | "weather_update"
+  | "schedule_change"
+  | "parking_info"
+  | "general_update";
+
+export interface EventBroadcastRow {
+  id: number;
+  publicUuid: string;
+  eventId: number;
+  organizerId: number;
+  audienceType: "confirmed";
+  templateKey: string | null;
+  subject: string;
+  contentHtml: string;
+  fromDisplay: string;
+  status: EventBroadcastStatus;
+  sendMode: EventBroadcastSendMode;
+  scheduledAt: string | null;
+  sentAt: string | null;
+  recipientCount: number;
+  errorMessage: string | null;
+  createdAt: string;
+  createdByMemberId: number | null;
+  createdByAdminId: number | null;
+}
+
+export interface EventBroadcastListResponse {
+  broadcasts: EventBroadcastRow[];
+}
+
+export interface EventBroadcastAudienceResponse {
+  audienceType: "confirmed";
+  recipientCount: number;
+}
+
+export interface EventBroadcastTemplateItem {
+  key: EventBroadcastTemplateKey;
+  subject: string;
+  preheader: string;
+  title: string;
+  bodyHtml: string;
+}
+
+export interface EventBroadcastTemplatesResponse {
+  templates: EventBroadcastTemplateItem[];
+}
+
+export interface EventBroadcastPreviewRequest {
+  subject: string;
+  contentHtml: string;
+  preheader?: string;
+  title?: string;
+}
+
+export interface EventBroadcastPreviewResponse {
+  html: string;
+  fromDisplay: string;
+  subject: string;
+}
+
+export interface CreateEventBroadcastRequest {
+  subject: string;
+  contentHtml: string;
+  preheader?: string;
+  title?: string;
+  templateKey?: EventBroadcastTemplateKey | null;
+  sendMode?: EventBroadcastSendMode;
+  scheduledAt?: string | null;
+}
+
+export interface EventBroadcastSendResponse {
+  broadcast: EventBroadcastRow;
+  recipientCount: number;
 }
 
 export interface TransferRequest {

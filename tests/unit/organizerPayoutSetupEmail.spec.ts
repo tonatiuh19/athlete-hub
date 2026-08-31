@@ -17,6 +17,8 @@ describe("buildOrganizerPayoutSetupEmail", () => {
     expect(mail.html).toContain("/staff/payouts");
     expect(mail.html).toContain("Smoke Test Marathon");
     expect(mail.html).toContain("3 quick steps");
+    expect(mail.html).toContain("Cuenta de Pago");
+    expect(mail.html).not.toMatch(/Stripe Express/i);
     expect(mail.text).toContain("https://triboosport.com/staff/payouts");
   });
 
@@ -31,5 +33,7 @@ describe("buildOrganizerPayoutSetupEmail", () => {
     expect(mail.subject).toMatch(/cobros/i);
     expect(mail.html).toContain("En 3 pasos");
     expect(mail.html).toContain("Carrera de prueba");
+    expect(mail.html).toContain("Cuenta de Pago");
+    expect(mail.html).not.toMatch(/Stripe Express/i);
   });
 });

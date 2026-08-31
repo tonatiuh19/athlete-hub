@@ -47,6 +47,10 @@ import {
   ORGANIZER_STATUSES,
 } from "@/utils/organizerForm";
 import type { FeePresentation } from "@shared/checkoutBreakdown";
+import StaffMemberEventAccessFields, {
+  memberRoleSupportsEventScope,
+  type MemberEventAccessScope,
+} from "@/components/staff/StaffMemberEventAccessFields";
 import { useToast } from "@/hooks/use-toast";
 
 const MEMBER_ROLES = [
@@ -56,7 +60,13 @@ const MEMBER_ROLES = [
   "finance",
   "timing",
   "sponsor",
+  "seller",
 ] as const;
+
+function defaultScopeForRole(role: string): MemberEventAccessScope {
+  if (!memberRoleSupportsEventScope(role)) return "organization";
+  return role === "seller" ? "events" : "organization";
+}
 
 interface StaffOrganizerDetailSheetProps {
   organizerId: number | null;
@@ -209,9 +219,27 @@ export default function StaffOrganizerDetailSheet({
   };
 
   const inviteForm = useFormik({
-    initialValues: { email: "", first_name: "", last_name: "", role: "organizer" },
+    initialValues: {
+      email: "",
+      first_name: "",
+      last_name: "",
+      role: "organizer",
+      event_access_scope: "organization" as MemberEventAccessScope,
+      event_ids: [] as number[],
+    },
     onSubmit: async (values, { resetForm }) => {
       if (!organizerId) return;
+      const scope = memberRoleSupportsEventScope(values.role)
+        ? values.event_access_scope
+        : "organization";
+      if (scope === "events" && values.event_ids.length === 0) {
+        toast({
+          title: t("staffPortal.team.eventAccess"),
+          description: t("common.required"),
+          variant: "destructive",
+        });
+        return;
+      }
       const result = await dispatch(
         inviteStaffOrganizerMember({
           organizerId,
@@ -219,9 +247,22 @@ export default function StaffOrganizerDetailSheet({
           first_name: values.first_name.trim(),
           last_name: values.last_name.trim(),
           role: values.role,
+          event_access_scope: scope,
+          event_ids: scope === "events" ? values.event_ids : undefined,
         }),
       );
-      if (inviteStaffOrganizerMember.fulfilled.match(result)) resetForm();
+      if (inviteStaffOrganizerMember.fulfilled.match(result)) {
+        resetForm({
+          values: {
+            email: "",
+            first_name: "",
+            last_name: "",
+            role: "organizer",
+            event_access_scope: "organization",
+            event_ids: [],
+          },
+        });
+      }
     },
   });
 
@@ -593,7 +634,19 @@ export default function StaffOrganizerDetailSheet({
                 />
                 <Select
                   value={inviteForm.values.role}
-                  onValueChange={(v) => inviteForm.setFieldValue("role", v)}
+                  onValueChange={(v) => {
+                    void inviteForm.setFieldValue("role", v);
+                    void inviteForm.setFieldValue(
+                      "event_access_scope",
+                      defaultScopeForRole(v),
+                    );
+                    if (v === "seller" && inviteForm.values.event_ids.length === 0) {
+                      void inviteForm.setFieldValue(
+                        "event_ids",
+                        linkedEvents.slice(0, 1).map((e) => e.id),
+                      );
+                    }
+                  }}
                 >
                   <SelectTrigger>
                     <SelectValue />
@@ -609,6 +662,18 @@ export default function StaffOrganizerDetailSheet({
                 <Input placeholder={t("staffPortal.team.fieldFirst")} {...inviteForm.getFieldProps("first_name")} />
                 <Input placeholder={t("staffPortal.team.fieldLast")} {...inviteForm.getFieldProps("last_name")} />
               </div>
+              <StaffMemberEventAccessFields
+                role={inviteForm.values.role}
+                scope={inviteForm.values.event_access_scope}
+                eventIds={inviteForm.values.event_ids}
+                events={linkedEvents}
+                onScopeChange={(scope) =>
+                  void inviteForm.setFieldValue("event_access_scope", scope)
+                }
+                onEventIdsChange={(eventIds) =>
+                  void inviteForm.setFieldValue("event_ids", eventIds)
+                }
+              />
               {staffOrganizerMemberError ? (
                 <p className="text-sm text-destructive">{staffOrganizerMemberError}</p>
               ) : null}
