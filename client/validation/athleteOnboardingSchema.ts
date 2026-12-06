@@ -1,6 +1,7 @@
 import * as Yup from "yup";
 import type { TFunction } from "i18next";
 import { ageOnReferenceDate } from "@shared/categoryEligibility";
+import { SELECTABLE_ATHLETE_GENDERS } from "@shared/api";
 
 function todayIsoDate(): string {
   return new Date().toISOString().slice(0, 10);
@@ -17,15 +18,9 @@ export function athleteDateOfBirthSchema(t: TFunction) {
     });
 }
 
+/** Gender is required and limited to male/female (awards, gender categories, shirt cuts). */
 export function athleteGenderSchema(t: TFunction) {
   return Yup.string()
-    .oneOf(["", "male", "female", "other", "prefer_not_to_say"], t("auth.athlete.genderInvalid"))
-    .optional();
-}
-
-/** Profile completion requires an explicit gender choice (including prefer_not_to_say). */
-export function athleteGenderRequiredSchema(t: TFunction) {
-  return Yup.string()
-    .oneOf(["male", "female", "other", "prefer_not_to_say"], t("auth.athlete.genderInvalid"))
+    .oneOf([...SELECTABLE_ATHLETE_GENDERS], t("auth.athlete.genderInvalid"))
     .required(t("auth.athlete.genderRequired"));
 }

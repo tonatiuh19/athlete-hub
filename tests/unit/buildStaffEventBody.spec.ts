@@ -12,6 +12,7 @@ const baseFormValues = {
   sport_type_id: 1,
   short_description: "",
   description: "",
+  rules_html: "",
   status: "draft",
   visibility: "public",
   featured: false,

@@ -61,7 +61,8 @@ describe("HTTP smoke: registration checkout & confirm ($0 mock)", () => {
         idempotencyKey: "idem-waiver-missing",
       });
     expect(missing.status).toBe(400);
-    expect(missing.body.error).toMatch(/waiver/i);
+    expect(missing.body.code).toBe("waiver_required");
+    expect(missing.body.error).toMatch(/waiver|carta responsiva/i);
 
     const stale = await request(app)
       .post(`/api/events/${SCENARIO.slug}/register/checkout`)
@@ -88,6 +89,71 @@ describe("HTTP smoke: registration checkout & confirm ($0 mock)", () => {
         waiverSignatures: defaultWaiverSignatures(),
       });
     expect(ok.status).toBe(200);
+  });
+
+  it("stamps acceptance PDFs and attaches them on confirm + resign", async () => {
+    const { resetCapturedTestEmails, getCapturedTestEmails } = await import("./testHooks");
+    resetCapturedTestEmails();
+
+    const { app, authHeader, db } = await mountRegistrationScenario(
+      seeds.freeWithWaiver(),
+    );
+
+    const checkout = await request(app)
+      .post(`/api/events/${SCENARIO.slug}/register/checkout`)
+      .set("Authorization", authHeader)
+      .send({
+        categoryId: SCENARIO.categoryId,
+        fieldValues: {},
+        idempotencyKey: "idem-waiver-stamp",
+        waiverSignatures: defaultWaiverSignatures(),
+      });
+    expect(checkout.status).toBe(200);
+
+    const confirm = await request(app)
+      .post(`/api/events/${SCENARIO.slug}/register/confirm`)
+      .set("Authorization", authHeader)
+      .send({ paymentPublicUuid: checkout.body.paymentPublicUuid });
+    expect(confirm.status).toBe(200);
+    expect(confirm.body.registration.status).toBe("confirmed");
+
+    const reg = db.registrations.find((r) => r.status === "confirmed");
+    expect(reg).toBeTruthy();
+    const stampedUrls = db.waiverSignatures.filter(
+      (s) => s.registration_id === reg!.id && s.acceptance_pdf_url,
+    );
+    expect(stampedUrls.length).toBe(2);
+    expect(stampedUrls.every((s) => s.acceptance_pdf_url?.startsWith("test://"))).toBe(
+      true,
+    );
+
+    const emails = getCapturedTestEmails();
+    const confirmMail = emails.find((e) =>
+      /registration confirmed/i.test(e.subject),
+    );
+    expect(confirmMail).toBeTruthy();
+    expect(confirmMail!.html).toContain("stamped acceptance PDF is attached");
+    expect(confirmMail!.attachments?.length).toBe(2);
+    expect(
+      Buffer.from(confirmMail!.attachments![0].content).subarray(0, 4).toString(),
+    ).toBe("%PDF");
+
+    resetCapturedTestEmails();
+    const resign = await request(app)
+      .post(
+        `/api/athlete/registrations/${confirm.body.registration.public_uuid}/waivers/resign`,
+      )
+      .set("Authorization", authHeader)
+      .send({ waiverSignatures: defaultWaiverSignatures() });
+    expect(resign.status).toBe(200);
+    expect(resign.body.ok).toBe(true);
+    expect(resign.body.acceptancePdfsAttached).toBe(2);
+
+    const resignMail = getCapturedTestEmails().find((e) =>
+      /waiver acceptance updated/i.test(e.subject),
+    );
+    expect(resignMail).toBeTruthy();
+    expect(resignMail!.attachments?.length).toBe(2);
   });
 
   it("returns 409 already_registered when athlete has confirmed reg", async () => {

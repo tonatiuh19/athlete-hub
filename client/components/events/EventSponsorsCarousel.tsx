@@ -49,15 +49,17 @@ function SponsorChip({
     <div
       title={title}
       className={cn(
-        "flex items-center justify-center rounded-md border bg-background/50 backdrop-blur-sm transition-colors shrink-0",
+        // Full-color logos on a white chip in both themes: brand colors stay intact and
+        // JPG logos with a white background blend in instead of showing as a box.
+        "flex items-center justify-center rounded-md border bg-logo-surface shadow-sm transition-shadow hover:shadow-md shrink-0",
         variant === "inline"
           ? cn(
-              "h-8 px-3",
-              isTitle ? "border-cyan/35 min-w-[72px]" : "border-border/60 min-w-[56px]",
+              "h-9 px-2.5",
+              isTitle ? "border-cyan/40 min-w-[80px]" : "border-border/60 min-w-[64px]",
             )
           : cn(
-              "h-10 px-3.5 w-full",
-              isTitle ? "border-cyan/30" : "border-border/45",
+              "h-12 px-3 w-full",
+              isTitle ? "border-cyan/40" : "border-border/50",
             ),
       )}
     >
@@ -66,10 +68,10 @@ function SponsorChip({
           src={sponsor.logo_url}
           alt=""
           className={cn(
-            "w-auto object-contain brightness-0 invert opacity-75 hover:opacity-100 transition-opacity",
+            "w-auto object-contain",
             variant === "inline"
-              ? cn("max-h-[18px] max-w-[64px]", isTitle && "max-h-[20px] max-w-[72px]")
-              : "max-h-[22px] max-w-[100px]",
+              ? cn("max-h-[26px] max-w-[84px]", isTitle && "max-h-[28px] max-w-[96px]")
+              : "max-h-[34px] max-w-[120px]",
           )}
           loading="lazy"
           onError={() => setFailed(true)}
@@ -77,9 +79,8 @@ function SponsorChip({
       ) : (
         <span
           className={cn(
-            "font-bold text-muted-foreground",
+            "font-bold text-triboo-black",
             variant === "inline" ? "text-[10px]" : "text-xs",
-            isTitle && "text-muted-foreground",
           )}
         >
           {initials || sponsor.name.slice(0, 3)}

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { format } from "date-fns";
-import { Search } from "lucide-react";
+import { Loader2, RotateCcw, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import PortalErrorAlert from "@/components/athlete/PortalErrorAlert";
 import StaffCreateOrganizerDialog from "@/components/staff/StaffCreateOrganizerDialog";
@@ -16,7 +16,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
-import { fetchStaffOrganizers } from "@/store/slices/staffPortalSlice";
+import { fetchStaffOrganizers, restoreStaffOrganizer } from "@/store/slices/staffPortalSlice";
+import { Button } from "@/components/ui/button";
+import { useToast } from "@/hooks/use-toast";
 import { useGridListState } from "@/hooks/useGridListState";
 import { getDateFnsLocale } from "@/utils/dateLocale";
 import type { AdminOrganizerRow } from "@shared/api";
@@ -33,8 +35,14 @@ export default function StaffOrganizersPanel({
 }: StaffOrganizersPanelProps) {
   const { t, i18n } = useTranslation();
   const dispatch = useAppDispatch();
-  const { staffOrganizers, staffOrganizersPagination, loadingStaffOrganizers, staffOrganizersError } =
-    useAppSelector((s) => s.staffPortal);
+  const {
+    staffOrganizers,
+    staffOrganizersPagination,
+    loadingStaffOrganizers,
+    staffOrganizersError,
+    restoringOrganizerId,
+  } = useAppSelector((s) => s.staffPortal);
+  const { toast } = useToast();
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   const [status, setStatus] = useState("all");
@@ -79,6 +87,17 @@ export default function StaffOrganizersPanel({
         ...gridParams,
       }),
     );
+
+  const showingArchived = status === "archived";
+
+  const restore = async (o: AdminOrganizerRow) => {
+    const result = await dispatch(restoreStaffOrganizer({ organizerId: o.id }));
+    if (restoreStaffOrganizer.fulfilled.match(result)) {
+      toast({ title: t("staffPortal.archive.restoredToast", { name: o.name }) });
+    } else {
+      toast({ title: result.payload ?? t("staffPortal.archive.errors.restore"), variant: "destructive" });
+    }
+  };
 
   const columns = useMemo((): DataGridColumn<AdminOrganizerRow>[] => {
     return [
@@ -125,7 +144,7 @@ export default function StaffOrganizersPanel({
         label: t("staffPortal.staffManagement.fieldStatus"),
         sortable: true,
         shrink: true,
-        render: (o) => <StaffStatusBadge status={o.status} />,
+        render: (o) => <StaffStatusBadge status={o.deleted_at ? "archived" : o.status} />,
       },
       {
         key: "created_at",
@@ -137,8 +156,37 @@ export default function StaffOrganizersPanel({
             ? format(new Date(o.created_at), "d MMM yyyy", { locale: dateLocale })
             : "—",
       },
+      ...(showingArchived
+        ? [
+            {
+              key: "actions",
+              label: "",
+              shrink: true,
+              render: (o: AdminOrganizerRow) => (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={restoringOrganizerId === o.id}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void restore(o);
+                  }}
+                >
+                  {restoringOrganizerId === o.id ? (
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                  )}
+                  {t("staffPortal.archive.restoreButton")}
+                </Button>
+              ),
+            } satisfies DataGridColumn<AdminOrganizerRow>,
+          ]
+        : []),
     ];
-  }, [t, dateLocale]);
+    // restore closes over dispatch/toast only
+  }, [t, dateLocale, showingArchived, restoringOrganizerId]);
 
   return (
     <div className="space-y-4">
@@ -164,9 +212,9 @@ export default function StaffOrganizersPanel({
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">{t("staffPortal.events.statusAll")}</SelectItem>
-            {["pending", "active", "suspended", "inactive"].map((s) => (
+            {["pending", "active", "suspended", "inactive", "archived"].map((s) => (
               <SelectItem key={s} value={s}>
-                {s}
+                {t(`staffPortal.status.${s}`)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -187,8 +235,12 @@ export default function StaffOrganizersPanel({
           pagination={staffOrganizersPagination}
           onPageChange={setPage}
           isLoading={loadingStaffOrganizers}
-          emptyMessage={t("staffPortal.staffManagement.emptyOrganizers")}
-          onRowClick={(o) => setSelectedId(o.id)}
+          emptyMessage={
+            showingArchived
+              ? t("staffPortal.archive.emptyArchived")
+              : t("staffPortal.staffManagement.emptyOrganizers")
+          }
+          onRowClick={showingArchived ? undefined : (o) => setSelectedId(o.id)}
           noBleeding
         />
       </div>

@@ -10,14 +10,35 @@
     />
     <meta name="theme-color" content="#f5f6f9" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#05070D" media="(prefers-color-scheme: dark)" />
-    <script>
-      try {
-        const stored = localStorage.getItem("triboo-theme");
-        const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-        const useDark =
-          stored === "dark" || ((stored === "system" || stored === null) && prefersDark);
-        document.documentElement.classList.toggle("dark", useDark);
-      } catch (e) {}
+    <script id="theme-boot">
+      // Pre-paint theme (no flash). Mirrors shared/preferences.ts bootPrefRealm +
+      // resolveEffectivePref + shouldUseDarkClass — tests/unit/themeBootScript.spec.ts keeps them in sync.
+      (function () {
+        try {
+          var ls = window.localStorage;
+          var path = location.pathname || "/";
+          var athlete = ls.getItem("athlete_hub_athlete_token");
+          var staff = ls.getItem("athlete_hub_staff_token") && ls.getItem("athlete_hub_staff_role");
+          var realm = "guest";
+          if (path.indexOf("/staff") === 0 || path.indexOf("/admin") === 0) realm = staff ? "staff" : "guest";
+          else if (path.indexOf("/portal") === 0) realm = athlete ? "athlete" : "guest";
+          else if (athlete) realm = "athlete";
+          else if (staff) realm = "staff";
+          var valid = function (v) {
+            return v === "light" || v === "dark" || v === "system" ? v : null;
+          };
+          var legacy = { guest: "triboo-theme", athlete: "triboo-theme:athlete", staff: "triboo-theme:staff" };
+          var theme =
+            valid(ls.getItem("triboo.pref." + realm + ".theme")) ||
+            valid(ls.getItem("triboo.pref.guest.theme")) ||
+            valid(ls.getItem(legacy[realm])) ||
+            valid(ls.getItem("triboo-theme"));
+          var prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+          var dark = theme === "dark" || ((theme === "system" || theme === null) && prefersDark);
+          document.documentElement.classList.toggle("dark", dark);
+          document.documentElement.style.colorScheme = dark ? "dark" : "light";
+        } catch (e) {}
+      })();
     </script>
     <meta name="robots" content="index, follow" />
     <!-- Canonical is set per-route by MetaHelmet (href="/" breaks Vite build) -->

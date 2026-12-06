@@ -4,7 +4,7 @@ import { ArrowRight } from "lucide-react";
 import { motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import MetaHelmet from "@/components/MetaHelmet";
-import LanguageSwitcher from "@/components/LanguageSwitcher";
+import PreferenceControls from "@/components/PreferenceControls";
 
 const NotFound = () => {
   const location = useLocation();
@@ -25,7 +25,7 @@ const NotFound = () => {
         noindex
       />
       <div className="absolute top-6 right-6">
-        <LanguageSwitcher variant="ghost" />
+        <PreferenceControls variant="footer" />
       </div>
       <div className="text-center">
         <motion.div

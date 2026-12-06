@@ -1,5 +1,12 @@
 import type { EventCreatePreviewData } from "@/components/staff/event-create/types";
-import type { StaffEventCategory, StaffEventDetail } from "@shared/api";
+import type {
+  EventSponsor,
+  FeePresentation,
+  StaffEventCategory,
+  StaffEventDetail,
+  StaffEventExtra,
+  StaffScheduleWaveRow,
+} from "@shared/api";
 import { fromDatetimeLocal } from "@/utils/datetimeLocal";
 import { normalizeCdnUploadUrl } from "@/lib/cdn-url";
 
@@ -16,6 +23,7 @@ export type BuildEventEditPreviewInput = {
     location_lng?: string;
     short_description?: string;
     hero_image_url?: string;
+    rules_html?: string;
   };
   event?: StaffEventDetail | null;
   categories: StaffEventCategory[];
@@ -26,7 +34,40 @@ export type BuildEventEditPreviewInput = {
   sportSlug?: string;
   organizerName?: string;
   organizerLogo?: string | null;
+  sponsors?: EventSponsor[];
+  scheduleWaves?: StaffScheduleWaveRow[];
+  extras?: StaffEventExtra[];
+  feePresentation?: FeePresentation;
 };
+
+/** Preview-shaped sponsors / waves / add-ons (saved data, active add-ons only). */
+export function previewEventExtrasData(input: {
+  sponsors?: EventSponsor[];
+  scheduleWaves?: StaffScheduleWaveRow[];
+  extras?: StaffEventExtra[];
+  event?: StaffEventDetail | null;
+  feePresentation?: FeePresentation;
+}): Pick<
+  EventCreatePreviewData,
+  "sponsors" | "waves" | "extras" | "serviceFeePercent" | "feePresentation" | "timeZone"
+> {
+  const feePercent = Number(
+    input.event?.service_fee_percent ?? input.event?.organizer_service_fee_percent ?? 0,
+  );
+  return {
+    sponsors: input.sponsors ?? [],
+    waves: (input.scheduleWaves ?? []).map((w) => ({
+      key: w.id,
+      name: w.name,
+      starts_at: w.starts_at,
+      capacity: w.capacity ?? null,
+    })),
+    extras: (input.extras ?? []).filter((x) => x.is_active !== 0 && x.is_active !== false),
+    serviceFeePercent: Number.isFinite(feePercent) ? feePercent : 0,
+    feePresentation: input.feePresentation,
+    timeZone: input.event?.timezone ?? null,
+  };
+}
 
 export function buildEventEditPreviewData(
   input: BuildEventEditPreviewInput,
@@ -65,6 +106,7 @@ export function buildEventEditPreviewData(
     media: input.media,
     shortDescription: formValues.short_description?.trim() || event?.short_description || undefined,
     description: event?.description?.trim() || undefined,
+    rulesHtml: formValues.rules_html?.trim() || event?.rules_html?.trim() || undefined,
     subdomain: event?.subdomain || undefined,
     organizerName: input.organizerName ?? event?.organizer_name ?? undefined,
     organizerLogo: input.organizerLogo ?? null,
@@ -77,5 +119,6 @@ export function buildEventEditPreviewData(
         distance_km: c.distance_km ?? undefined,
         description: c.description ?? undefined,
       })),
+    ...previewEventExtrasData(input),
   };
 }

@@ -4,7 +4,6 @@ export type AppLocale = "es" | "en";
 export const DEFAULT_LOCALE: AppLocale = "es";
 export const SUPPORTED_LOCALES: AppLocale[] = ["es", "en"];
 
-const LOCALE_STORAGE_KEY = "athlete_hub_locale";
 
 /** Normalize browser / DB / header values to es | en */
 export function normalizeLocale(input?: string | null): AppLocale {
@@ -15,43 +14,65 @@ export function normalizeLocale(input?: string | null): AppLocale {
   return DEFAULT_LOCALE;
 }
 
-/** Parse Accept-Language header (first supported match) */
+/**
+ * Parse Accept-Language for the first *supported* tag.
+ * Unsupported languages (e.g. fr) return null — do not collapse to DEFAULT_LOCALE.
+ */
 export function localeFromAcceptLanguage(
   header?: string | null,
 ): AppLocale | null {
   if (!header) return null;
-  const parts = header.split(",").map((p) => p.split(";")[0]?.trim());
+  const parts = header.split(",").map((p) => p.split(";")[0]?.trim()).filter(Boolean);
   for (const part of parts) {
-    const normalized = normalizeLocale(part);
-    if (SUPPORTED_LOCALES.includes(normalized)) return normalized;
+    const tag = part.toLowerCase();
+    if (tag.startsWith("en")) return "en";
+    if (tag.startsWith("es")) return "es";
   }
   return null;
 }
 
-/** Browser navigator.language with es default */
+/**
+ * First supported language from the browser's preference list (navigator.languages, then
+ * navigator.language); Spanish when none is supported.
+ */
 export function detectBrowserLocale(): AppLocale {
   if (typeof navigator === "undefined") return DEFAULT_LOCALE;
-  return normalizeLocale(navigator.language);
-}
-
-export function getStoredLocale(): AppLocale | null {
-  if (typeof localStorage === "undefined") return null;
-  const stored = localStorage.getItem(LOCALE_STORAGE_KEY);
-  return stored ? normalizeLocale(stored) : null;
-}
-
-export function setStoredLocale(locale: AppLocale): void {
-  if (typeof localStorage === "undefined") return;
-  localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+  const list = [...(navigator.languages ?? []), navigator.language].filter(Boolean);
+  for (const tag of list) {
+    const t = tag.toLowerCase();
+    if (t.startsWith("es")) return "es";
+    if (t.startsWith("en")) return "en";
+  }
+  return DEFAULT_LOCALE;
 }
 
 export function resolveLocale(
   ...candidates: (string | null | undefined)[]
 ): AppLocale {
   for (const c of candidates) {
-    if (c) return normalizeLocale(c);
+    if (c != null && String(c).trim() !== "") return normalizeLocale(c);
   }
   return DEFAULT_LOCALE;
+}
+
+/**
+ * Resolve locale for API requests / emails.
+ * - Existing account (`dbLocale` set): DB preference wins over transient UI `bodyLocale`.
+ * - New account / no DB: body → Accept-Language → default.
+ */
+export function resolveRequestLocaleCandidates(opts: {
+  bodyLocale?: string | null;
+  dbLocale?: string | null;
+  acceptLanguage?: string | null;
+}): AppLocale {
+  const accept = localeFromAcceptLanguage(opts.acceptLanguage);
+  const db = opts.dbLocale != null && String(opts.dbLocale).trim() !== ""
+    ? opts.dbLocale
+    : null;
+  if (db) {
+    return resolveLocale(db, opts.bodyLocale, accept);
+  }
+  return resolveLocale(opts.bodyLocale, accept);
 }
 
 export const LOCALE_LABELS: Record<AppLocale, string> = {
@@ -63,3 +84,12 @@ export const LOCALE_HTML_LANG: Record<AppLocale, string> = {
   es: "es-MX",
   en: "en",
 };
+
+/** Mercado Pago Brick / Stripe Elements locale tags from app locale */
+export function mercadoPagoLocale(locale: AppLocale): "es-MX" | "en-US" {
+  return locale === "en" ? "en-US" : "es-MX";
+}
+
+export function stripeElementsLocale(locale: AppLocale): "es" | "en" {
+  return locale === "en" ? "en" : "es";
+}

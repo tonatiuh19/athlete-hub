@@ -54,10 +54,17 @@ export default function StaffCourseWizardDialog({
   const [draft, setDraft] = useState<StaffEventCoursePayload | null>(value);
   const [routeSource, setRouteSource] = useState<"manual" | "gpx">("manual");
   const [discardOpen, setDiscardOpen] = useState(false);
+  /**
+   * Start-line coordinates picked inside the builder. Held locally and only pushed to the
+   * event location on save — cancelling the builder must not change the event form.
+   */
+  const [pendingStart, setPendingStart] = useState<{ lat: number; lng: number } | null>(null);
+  const effectiveEventLat = pendingStart?.lat ?? eventLat;
+  const effectiveEventLng = pendingStart?.lng ?? eventLng;
 
   const wizardDirty = useMemo(
-    () => stableJson(draft) !== stableJson(value),
-    [draft, value],
+    () => stableJson(draft) !== stableJson(value) || pendingStart != null,
+    [draft, value, pendingStart],
   );
 
   const handleOpenChange = (next: boolean) => {
@@ -82,6 +89,7 @@ export default function StaffCourseWizardDialog({
       setStep("route");
       setDraft(value);
       setRouteSource("manual");
+      setPendingStart(null);
     }
   }, [open, value]);
 
@@ -103,23 +111,24 @@ export default function StaffCourseWizardDialog({
     const fromDraft = draft
       ? resolveCareerStartCoords({
           points: draft.points ?? [],
-          eventLat,
-          eventLng,
+          eventLat: effectiveEventLat,
+          eventLng: effectiveEventLng,
           route: routePoints,
           preferRouteStart: routeSource === "gpx",
         })
       : null;
     if (fromDraft) return true;
-    const lat = parseCoord(eventLat);
-    const lng = parseCoord(eventLng);
+    const lat = parseCoord(effectiveEventLat);
+    const lng = parseCoord(effectiveEventLng);
     return lat != null && lng != null && isValidGeoCoordinate(lat, lng);
-  }, [draft, eventLat, eventLng, routePoints, routeSource]);
+  }, [draft, effectiveEventLat, effectiveEventLng, routePoints, routeSource]);
 
   const canNextRoute =
     hasValidRoute && (routeSource === "gpx" || hasValidStart);
 
   const handleSave = () => {
     if (!draft || !canNextRoute) return;
+    if (pendingStart) onEventLocationChange?.(pendingStart.lat, pendingStart.lng);
     onSave(draft);
   };
 
@@ -197,9 +206,9 @@ export default function StaffCourseWizardDialog({
           <StaffCourseMapEditor
             value={draft}
             onChange={setDraft}
-            eventLat={eventLat}
-            eventLng={eventLng}
-            onEventLocationChange={onEventLocationChange}
+            eventLat={effectiveEventLat}
+            eventLng={effectiveEventLng}
+            onEventLocationChange={(lat, lng) => setPendingStart({ lat, lng })}
             onRouteSourceChange={setRouteSource}
             active={open}
             focus={step}

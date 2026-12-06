@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import PreferenceControls from "@/components/PreferenceControls";
 import { useFormik } from "formik";
 import * as Yup from "yup";
 import { format } from "date-fns";
@@ -19,16 +20,16 @@ import StaffProfileAvatarUpload from "@/components/staff/StaffProfileAvatarUploa
 import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import { StaffPageSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
 import { Input } from "@/components/ui/input";
+import { PhoneInput } from "@/components/ui/phone-input";
+import { optionalPhoneSchema } from "@/validation/phoneSchema";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   clearStaffError,
   fetchStaffMe,
-  updateStaffLanguage,
   updateStaffProfile,
 } from "@/store/slices/staffAuthSlice";
-import { LOCALE_LABELS, normalizeLocale, type AppLocale } from "@shared/i18n";
 import { getDateFnsLocale } from "@/utils/dateLocale";
 
 type ProfileFormValues = {
@@ -44,9 +45,7 @@ export default function StaffProfile() {
     (s) => s.staffAuth,
   );
   const [saved, setSaved] = useState(false);
-  const [languageSaved, setLanguageSaved] = useState(false);
   const dateLocale = getDateFnsLocale(i18n.language);
-  const currentLocale = normalizeLocale(i18n.language);
   const isAdmin = role === "admin";
 
   useEffect(() => {
@@ -58,7 +57,7 @@ export default function StaffProfile() {
       Yup.object({
         firstName: Yup.string().trim().required(t("staffPortal.profile.validation.firstNameRequired")),
         lastName: Yup.string().trim().required(t("staffPortal.profile.validation.lastNameRequired")),
-        phone: Yup.string().trim().max(20, t("staffPortal.profile.validation.phoneMax")),
+        phone: optionalPhoneSchema(t("common.invalidPhone")),
       }),
     [t],
   );
@@ -88,14 +87,6 @@ export default function StaffProfile() {
       }
     },
   });
-
-  const handleLanguageChange = async (locale: AppLocale) => {
-    if (!role) return;
-    await i18n.changeLanguage(locale);
-    await dispatch(updateStaffLanguage({ locale, role }));
-    setLanguageSaved(true);
-    window.setTimeout(() => setLanguageSaved(false), 2500);
-  };
 
   if (loading && !user) {
     return <StaffPageSkeleton variant="form" className="max-w-2xl py-6" />;
@@ -166,7 +157,16 @@ export default function StaffProfile() {
             <Phone className="w-4 h-4 text-primary" />
             {t("staffPortal.profile.phone")}
           </Label>
-          <Input id="staff-phone" type="tel" placeholder="+52 …" {...formik.getFieldProps("phone")} />
+          <PhoneInput
+            id="staff-phone"
+            value={formik.values.phone}
+            onChange={(v) => void formik.setFieldValue("phone", v)}
+            onBlur={() => void formik.setFieldTouched("phone", true)}
+            invalid={Boolean(formik.touched.phone && formik.errors.phone)}
+          />
+          {formik.touched.phone && formik.errors.phone ? (
+            <p className="text-xs text-destructive">{formik.errors.phone}</p>
+          ) : null}
         </div>
 
         <div className="space-y-2">
@@ -188,28 +188,7 @@ export default function StaffProfile() {
         </Button>
       </form>
 
-      <div className="card-sport p-6 space-y-4">
-        <h2 className="font-semibold">{t("staffPortal.settings.language")}</h2>
-        <div className="flex gap-2">
-          {(["es", "en"] as AppLocale[]).map((locale) => (
-            <button
-              key={locale}
-              type="button"
-              onClick={() => handleLanguageChange(locale)}
-              className={`flex-1 py-2.5 rounded-xl text-sm font-medium border transition-all ${
-                currentLocale === locale
-                  ? "bg-cyan text-navy-deep border-cyan"
-                  : "border-border text-muted-foreground hover:border-cyan/40"
-              }`}
-            >
-              {LOCALE_LABELS[locale]}
-            </button>
-          ))}
-        </div>
-        {languageSaved ? (
-          <p className="text-xs text-primary">{t("staffPortal.settings.languageSaved")}</p>
-        ) : null}
-      </div>
+      <PreferenceControls />
 
       <div className="card-sport p-6 space-y-3 text-sm">
         <h2 className="font-semibold">{t("staffPortal.profile.activitySection")}</h2>

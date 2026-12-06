@@ -1,6 +1,7 @@
 import type { Pool, RowDataPacket } from "mysql2/promise";
 import type { ResolvedGeoCity } from "./geo.js";
 import { eventMatchesGeoCitySql } from "./geo.js";
+import { organizerPublicSql } from "../shared/organizerStanding.js";
 import { fuzzyScore, likePatternsForTokens, searchTokens } from "./searchFuzzy.js";
 
 export const MARKETPLACE_FUZZY_MIN_SCORE = 28;
@@ -16,6 +17,8 @@ export type MarketplaceListFilters = {
   dateTo: string | null;
   minPrice: number | null;
   maxPrice: number | null;
+  /** Organizer slug (exact) */
+  organizer?: string | null;
 };
 
 export function appendMarketplaceListFilters(
@@ -26,6 +29,10 @@ export function appendMarketplaceListFilters(
   if (filters.sport) {
     sql += " AND st.slug = ?";
     params.push(filters.sport);
+  }
+  if (filters.organizer) {
+    sql += " AND o.slug = ?";
+    params.push(filters.organizer);
   }
   if (filters.resolvedGeoCity) {
     sql += ` AND ${eventMatchesGeoCitySql("e")}`;
@@ -228,7 +235,7 @@ export function buildMarketplaceEventFromClause(): string {
   return `
     FROM events e
     JOIN sport_types st ON st.id = e.sport_type_id
-    JOIN organizers o ON o.id = e.organizer_id AND o.deleted_at IS NULL
+    JOIN organizers o ON o.id = e.organizer_id AND ${organizerPublicSql("o")}
     ${MARKETPLACE_MIN_PRICE_JOIN_SQL}
     WHERE e.status = 'published' AND e.visibility = 'public' AND e.deleted_at IS NULL
   `;

@@ -136,6 +136,13 @@ export default function OrganizerStart() {
             <Sparkles className="w-3.5 h-3.5 text-primary shrink-0" />
             {t("organizerSignup.start.reviewNote")}
           </p>
+          <Link
+            to="/organizers/pricing"
+            className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
+          >
+            {t("pricingPage.seePricing")}
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
         </div>
       </section>
 

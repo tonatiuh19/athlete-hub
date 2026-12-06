@@ -2,13 +2,13 @@ import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import TribooLogo from "@/components/brand/TribooLogo";
 import AppVersionLabel from "@/components/AppVersionLabel";
-import LanguageSwitcher from "@/components/LanguageSwitcher";
-import ThemeToggle from "@/components/ThemeToggle";
+import PreferenceControls from "@/components/PreferenceControls";
+import { FaFacebookF, FaInstagram, FaYoutube } from "react-icons/fa";
 
 const SOCIAL_LINKS = [
-  { name: "Instagram", url: "#" },
-  { name: "Facebook", url: "#" },
-  { name: "YouTube", url: "#" },
+  { name: "Instagram", url: "#", icon: FaInstagram },
+  { name: "Facebook", url: "#", icon: FaFacebookF },
+  { name: "YouTube", url: "#", icon: FaYoutube },
 ] as const;
 
 export default function SiteFooter() {
@@ -48,6 +48,11 @@ export default function SiteFooter() {
               <li>
                 <Link to="/organizers/start" className="hover:text-primary transition-colors duration-300">
                   {t("home.hostEvent")}
+                </Link>
+              </li>
+              <li>
+                <Link to="/organizers/pricing" className="hover:text-primary transition-colors duration-300">
+                  {t("pricingPage.footerLink")}
                 </Link>
               </li>
             </ul>
@@ -128,42 +133,47 @@ export default function SiteFooter() {
           </div>
         </div>
 
-        <div className="border-t border-border pt-6 md:pt-8">
-          <div className="flex flex-col md:flex-row items-center justify-between gap-4">
-            <p className="text-muted-foreground text-sm flex flex-wrap items-center justify-center md:justify-start gap-x-2 gap-y-1">
-              <span>
-                &copy; {new Date().getFullYear()} Triboo Sport. {t("home.rightsReserved")}
-              </span>
-              <AppVersionLabel className="text-muted-foreground/60" />
-            </p>
-            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
-              <ThemeToggle variant="ghost" />
-              <LanguageSwitcher
-                variant="ghost"
-                className="border-border bg-card/60 text-muted-foreground hover:text-primary"
-              />
-              <Link
-                to="/help"
-                className="text-muted-foreground hover:text-primary text-xs transition-colors"
-              >
-                {t("home.footer.help")}
-              </Link>
-              <Link
-                to="/staff/login"
-                className="text-muted-foreground hover:text-primary text-xs transition-colors"
-              >
-                {t("home.staffAccess")}
-              </Link>
-              {SOCIAL_LINKS.map((social) => (
+        <div className="space-y-6 border-t border-border pt-6 md:pt-8">
+          {/* Row 1: preferences capsule + socials */}
+          <div className="flex flex-col items-center gap-4 md:flex-row md:justify-between">
+            <PreferenceControls variant="footer" />
+            <div className="flex items-center gap-2">
+              {SOCIAL_LINKS.map(({ name, url, icon: Icon }) => (
                 <a
-                  key={social.name}
-                  href={social.url}
-                  className="text-muted-foreground hover:text-primary text-sm transition-colors duration-300"
+                  key={name}
+                  href={url}
+                  aria-label={name}
+                  title={name}
+                  className="flex h-10 w-10 items-center justify-center rounded-full border border-border bg-background/60 text-muted-foreground transition-all duration-300 hover:-translate-y-0.5 hover:border-primary/50 hover:text-primary hover:shadow-glow-triboo"
                 >
-                  {social.name}
+                  <Icon className="h-4 w-4" />
                 </a>
               ))}
             </div>
+          </div>
+
+          {/* Row 2: legal */}
+          <div className="flex flex-col-reverse items-center gap-3 text-xs text-muted-foreground md:flex-row md:justify-between">
+            <p className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center md:text-left">
+              <span>
+                &copy; {new Date().getFullYear()} Triboo Sport. {t("home.rightsReserved")}
+              </span>
+              <AppVersionLabel className="rounded-full border border-border px-2 py-0.5 text-[10px] text-muted-foreground/70" />
+            </p>
+            <nav className="flex items-center gap-1">
+              <Link to="/help" className="rounded-full px-3 py-1.5 transition-colors hover:bg-muted hover:text-foreground">
+                {t("home.footer.help")}
+              </Link>
+              <span className="text-border" aria-hidden>
+                •
+              </span>
+              <Link
+                to="/staff/login"
+                className="rounded-full px-3 py-1.5 transition-colors hover:bg-muted hover:text-foreground"
+              >
+                {t("home.staffAccess")}
+              </Link>
+            </nav>
           </div>
         </div>
       </div>

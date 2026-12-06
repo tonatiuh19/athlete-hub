@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { initMercadoPago, Payment } from "@mercadopago/sdk-react";
 import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { mercadoPagoLocale, normalizeLocale } from "@shared/i18n";
 import { logger } from "@/utils/logger";
 
 interface MercadoPagoCheckoutProps {
@@ -36,20 +37,21 @@ export default function MercadoPagoCheckout({
   onCashOrWalletPending,
   onError,
 }: MercadoPagoCheckoutProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [ready, setReady] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [cashPending, setCashPending] = useState(false);
 
   useEffect(() => {
     try {
-      initMercadoPago(publicKey, { locale: "es-MX" });
+      const mpLocale = mercadoPagoLocale(normalizeLocale(i18n.language));
+      initMercadoPago(publicKey, { locale: mpLocale });
       setReady(true);
     } catch (err) {
       logger.error("mp_init_failed", err);
       onError(t("registrationWizard.payment.mpInitFailed"));
     }
-  }, [publicKey, onError, t]);
+  }, [publicKey, onError, t, i18n.language]);
 
   if (!ready) {
     return (

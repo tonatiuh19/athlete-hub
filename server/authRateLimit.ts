@@ -46,6 +46,8 @@ export type AthleteAuthRateLimitScope =
   | "check-email"
   | "register"
   | "login"
+  | "request-otp"
+  | "verify-otp"
   | "forgot-password"
   | "reset-password";
 
@@ -58,6 +60,8 @@ const LIMITS: Record<
   "check-email": { limit: 40, windowMs: 15 * 60 * 1000 },
   register: { limit: 8, windowMs: 60 * 60 * 1000 },
   login: { limit: 12, windowMs: 15 * 60 * 1000, emailKey: true },
+  "request-otp": { limit: 8, windowMs: 15 * 60 * 1000, emailKey: true },
+  "verify-otp": { limit: 12, windowMs: 15 * 60 * 1000, emailKey: true },
   "forgot-password": { limit: 6, windowMs: 60 * 60 * 1000, emailKey: true },
   "reset-password": { limit: 12, windowMs: 15 * 60 * 1000, emailKey: true },
 };

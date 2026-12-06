@@ -22,15 +22,19 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
+import SegmentedChoice from "@/components/ui/segmented-choice";
+import { formatPriceMxn } from "@/utils/eventFormat";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { createStaffRegistration, fetchStaffEventDetail } from "@/store/slices/staffPortalSlice";
-import type { StaffEventCategory, StaffEventRow, StaffRole } from "@shared/api";
+import {
+  SELECTABLE_ATHLETE_GENDERS,
+  type SelectableAthleteGender,
+  type StaffEventCategory,
+  type StaffEventRow,
+  type StaffRole,
+} from "@shared/api";
 import { canOrganizerEditEvents, canOrganizerRecordManualSale } from "@/utils/staffNav";
 
-const schema = Yup.object({
-  athlete_email: Yup.string().email("Invalid email").required("Required"),
-  event_category_id: Yup.string().required("Required"),
-});
 
 interface StaffAddRegistrationDialogProps {
   /** Fixed event — omit when using `events` picker mode */
@@ -40,6 +44,8 @@ interface StaffAddRegistrationDialogProps {
   categories?: StaffEventCategory[];
   /** Event list for picker mode (global registrations, all-events filter) */
   events?: StaffEventRow[];
+  /** Folio = bib events assign the bib from the folio — no manual bib input. */
+  bibMode?: string | null;
   onCreated?: () => void;
 }
 
@@ -48,9 +54,10 @@ export default function StaffAddRegistrationDialog({
   role,
   categories = [],
   events,
+  bibMode,
   onCreated,
 }: StaffAddRegistrationDialogProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const dispatch = useAppDispatch();
   const {
     creatingStaffRegistration,
@@ -94,12 +101,23 @@ export default function StaffAddRegistrationDialog({
       guest_first_name: "",
       guest_last_name: "",
       guest_date_of_birth: "",
+      guest_gender: "" as SelectableAthleteGender | "",
       managed_by_purchaser: false,
       purchaser_email: "",
       waiver_waived: false,
       bib_number: "",
     },
-    validationSchema: schema,
+    validationSchema: Yup.object({
+      athlete_email: Yup.string()
+        .email(t("common.invalidEmail"))
+        .required(t("common.required")),
+      event_category_id: Yup.string().required(t("common.required")),
+      // New guests need M/F like every registration (categories, awards, shirt cuts).
+      guest_gender: Yup.string().when("create_guest", {
+        is: true,
+        then: (s) => s.oneOf([...SELECTABLE_ATHLETE_GENDERS], t("common.required")).required(t("common.required")),
+      }),
+    }),
     enableReinitialize: true,
     onSubmit: async (values, { resetForm }) => {
       if (!resolvedEventId) return;
@@ -116,6 +134,7 @@ export default function StaffAddRegistrationDialog({
             guest_first_name: values.create_guest ? values.guest_first_name.trim() : undefined,
             guest_last_name: values.create_guest ? values.guest_last_name.trim() : undefined,
             guest_date_of_birth: values.create_guest ? values.guest_date_of_birth : undefined,
+            guest_gender: values.create_guest ? values.guest_gender || undefined : undefined,
             managed_by_purchaser: values.managed_by_purchaser || undefined,
             purchaser_email: values.create_guest && values.purchaser_email.trim() ? values.purchaser_email.trim() : undefined,
             waiver_waived: values.waiver_waived,
@@ -179,39 +198,67 @@ export default function StaffAddRegistrationDialog({
           ) : null}
           <div className="space-y-2">
             <Label htmlFor="athlete_email">{t("staffPortal.team.fieldEmail")}</Label>
-            <Input id="athlete_email" type="email" {...formik.getFieldProps("athlete_email")} />
+            <Input
+              id="athlete_email"
+              type="email"
+              aria-invalid={Boolean(formik.touched.athlete_email && formik.errors.athlete_email) || undefined}
+              {...formik.getFieldProps("athlete_email")}
+            />
+            {formik.touched.athlete_email && formik.errors.athlete_email ? (
+              <p className="text-xs text-destructive">{formik.errors.athlete_email}</p>
+            ) : null}
           </div>
-          <label className="flex items-center gap-2 text-sm">
+          <div className="flex items-center gap-2 text-sm">
             <Checkbox
+              id="manual-create-guest"
               checked={formik.values.create_guest}
               onCheckedChange={(v) => formik.setFieldValue("create_guest", Boolean(v))}
             />
-            {t("staffPortal.registrations.createGuest")}
-          </label>
+            <Label htmlFor="manual-create-guest" className="font-normal">
+              {t("staffPortal.registrations.createGuest")}
+            </Label>
+          </div>
           {formik.values.create_guest ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-2">
-                <Label>{t("staffPortal.registrations.guestFirstName")}</Label>
-                <Input {...formik.getFieldProps("guest_first_name")} />
+                <Label htmlFor="manual-guest-first">{t("staffPortal.registrations.guestFirstName")}</Label>
+                <Input id="manual-guest-first" {...formik.getFieldProps("guest_first_name")} />
               </div>
               <div className="space-y-2">
-                <Label>{t("staffPortal.registrations.guestLastName")}</Label>
-                <Input {...formik.getFieldProps("guest_last_name")} />
+                <Label htmlFor="manual-guest-last">{t("staffPortal.registrations.guestLastName")}</Label>
+                <Input id="manual-guest-last" {...formik.getFieldProps("guest_last_name")} />
               </div>
-              <div className="space-y-2 sm:col-span-2">
-                <Label>{t("staffPortal.registrations.guestDob")}</Label>
-                <Input type="date" {...formik.getFieldProps("guest_date_of_birth")} />
+              <div className="space-y-2">
+                <Label htmlFor="manual-guest-dob">{t("staffPortal.registrations.guestDob")}</Label>
+                <Input id="manual-guest-dob" type="date" {...formik.getFieldProps("guest_date_of_birth")} />
               </div>
-              <label className="flex items-start gap-2 text-sm sm:col-span-2">
+              <div className="space-y-2">
+                <Label id="manual-guest-gender-label">{t("groupRegistration.gender")}</Label>
+                <SegmentedChoice
+                  aria-labelledby="manual-guest-gender-label"
+                  value={formik.values.guest_gender}
+                  options={SELECTABLE_ATHLETE_GENDERS.map((g) => ({
+                    value: g,
+                    label: t(`athletePortal.profile.gender.${g}`),
+                  }))}
+                  onChange={(g) => void formik.setFieldValue("guest_gender", g)}
+                  invalid={Boolean(formik.submitCount > 0 && formik.errors.guest_gender)}
+                />
+              </div>
+              <div className="flex items-start gap-2 text-sm sm:col-span-2">
                 <Checkbox
+                  id="manual-guest-managed"
                   checked={formik.values.managed_by_purchaser}
                   onCheckedChange={(v) => formik.setFieldValue("managed_by_purchaser", Boolean(v))}
+                  className="mt-0.5"
                 />
-                <span>{t("staffPortal.registrations.managedByPurchaser")}</span>
-              </label>
+                <Label htmlFor="manual-guest-managed" className="font-normal leading-snug">
+                  {t("staffPortal.registrations.managedByPurchaser")}
+                </Label>
+              </div>
               <div className="space-y-2 sm:col-span-2">
-                <Label>{t("staffPortal.registrations.purchaserEmail")}</Label>
-                <Input type="email" {...formik.getFieldProps("purchaser_email")} />
+                <Label htmlFor="manual-purchaser-email">{t("staffPortal.registrations.purchaserEmail")}</Label>
+                <Input id="manual-purchaser-email" type="email" {...formik.getFieldProps("purchaser_email")} />
                 <p className="text-xs text-muted-foreground">{t("staffPortal.registrations.purchaserEmailHint")}</p>
               </div>
             </div>
@@ -235,51 +282,52 @@ export default function StaffAddRegistrationDialog({
                 <SelectContent>
                   {activeCategories.map((c) => (
                     <SelectItem key={c.id} value={String(c.id)}>
-                      {c.name} — ${(c.price_cents / 100).toFixed(0)}
+                      {c.name} — {formatPriceMxn(c.price_cents, i18n.language)}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             )}
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="bib">{t("staffPortal.registrations.bibOptional")}</Label>
-            <Input id="bib" {...formik.getFieldProps("bib_number")} />
-          </div>
-          {!manualSaleOnly ? (
-            <label className="flex items-center gap-2 text-sm">
-              <Checkbox
-                checked={formik.values.comp && !formik.values.manual_sale}
-                onCheckedChange={(v) => {
-                  formik.setFieldValue("comp", Boolean(v));
-                  if (v) formik.setFieldValue("manual_sale", false);
+          {bibMode === "separate" || (bibMode == null && eventDetail?.event?.bib_mode === "separate") ? (
+            <div className="space-y-2">
+              <Label htmlFor="bib">{t("staffPortal.registrations.bibOptional")}</Label>
+              <Input id="bib" {...formik.getFieldProps("bib_number")} />
+            </div>
+          ) : null}
+          {/* Comp and manual sale are exclusive — one choice, not two checkboxes. */}
+          {manualSaleOnly ? (
+            <p className="text-sm text-muted-foreground">{t("staffPortal.registrations.modePaid")}</p>
+          ) : (
+            <div className="space-y-2">
+              <Label id="manual-mode-label">{t("staffPortal.registrations.modeLabel")}</Label>
+              <SegmentedChoice
+                aria-labelledby="manual-mode-label"
+                value={formik.values.manual_sale ? "manual_sale" : "comp"}
+                options={[
+                  { value: "comp", label: t("staffPortal.registrations.modeComp") },
+                  { value: "manual_sale", label: t("staffPortal.registrations.modePaid") },
+                ]}
+                onChange={(mode) => {
+                  void formik.setFieldValue("comp", mode === "comp");
+                  void formik.setFieldValue("manual_sale", mode === "manual_sale");
                 }}
               />
-              {t("staffPortal.registrations.modeComp")}
-            </label>
-          ) : null}
-          <label className="flex items-center gap-2 text-sm">
-            <Checkbox
-              checked={formik.values.manual_sale || manualSaleOnly}
-              disabled={manualSaleOnly}
-              onCheckedChange={(v) => {
-                formik.setFieldValue("manual_sale", Boolean(v));
-                if (v) formik.setFieldValue("comp", false);
-              }}
-            />
-            {t("staffPortal.registrations.modePaid")}
-          </label>
+            </div>
+          )}
           {eventDetail?.event?.requires_waiver !== false &&
           eventDetail?.event?.requires_waiver !== 0 ? (
-            <label className="flex items-start gap-2 text-sm">
+            <div className="flex items-start gap-2 text-sm">
               <Checkbox
+                id="manual-waiver-waived"
                 checked={formik.values.waiver_waived}
                 onCheckedChange={(v) => formik.setFieldValue("waiver_waived", Boolean(v))}
+                className="mt-0.5"
               />
-              <span className="leading-snug text-muted-foreground">
+              <Label htmlFor="manual-waiver-waived" className="font-normal leading-snug text-muted-foreground">
                 {t("staffPortal.registrations.waiverWaivedManual")}
-              </span>
-            </label>
+              </Label>
+            </div>
           ) : null}
           {createStaffRegistrationError ? (
             <p className="text-sm text-destructive">{createStaffRegistrationError}</p>

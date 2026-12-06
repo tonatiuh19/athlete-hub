@@ -19,8 +19,7 @@
     "invalidPhone": "Invalid phone",
     "retry": "Try again",
     "sixDigits": "6 digits",
-    "language": "Language",
-    "copyright": "© {{year}} Athlete Hub",
+    "copyright": "© {{year}} Triboo Sport",
     "noPassword": "Secure password",
     "instantQr": "Instant QR",
     "exploreEvents": "Browse events without an account",
@@ -38,17 +37,17 @@
       "changeDate": "Change date",
       "hour": "Hour",
       "minute": "Minutes ({{step}})",
-      "useNow": "Use now",
+      "useNow": "Use current date & time",
+      "done": "Done",
       "clear": "Clear"
     },
+    "locationPin": {
+      "hintPlace": "Tap the map to mark the exact event location.",
+      "hintAdjust": "Drag the pin or tap the map to fine-tune the exact spot (start line or venue)."
+    },
+    "phoneCountry": "Phone country",
     "fieldHelp": "More information",
     "staff": "Staff",
-    "theme": {
-      "light": "Light theme",
-      "dark": "Dark theme",
-      "system": "System theme",
-      "cycleHint": "Tap to cycle light, dark, and system"
-    },
     "copied": "Copied",
     "next": "Next",
     "close": "Close",
@@ -65,10 +64,21 @@
       "titleRegister": "Create your",
       "titleRegisterHighlight": "profile",
       "subtitleIdentify": "Enter your email to sign in or create your athlete account.",
-      "subtitleEmailOnly": "Enter your email to continue with password or social sign-in.",
-      "subtitleLogin": "Enter your password for {{email}}",
+      "subtitleEmailOnly": "Enter your email — we’ll send a code (no password). Or continue with Google.",
+      "subtitleLogin": "Enter the code we emailed to {{email}}",
+      "otpRequiredLegacy": "This account uses email codes. Check your inbox for a one-time code.",
       "subtitleRegister": "Looks like you're new. Tell us your name to create your athlete profile.",
       "subtitleRegisterPassword": "Create your profile with a strong password to protect your account.",
+      "subtitleRegisterPasswordless": "Create your profile — we’ll email you a one-time code (no password).",
+      "titleOtp": "Check your inbox",
+      "subtitleOtp": "Enter the 6-digit code we sent to {{email}}",
+      "otpInvalid": "Enter the 6-digit code",
+      "verifying": "Verifying…",
+      "verifyContinue": "Verify & continue",
+      "resendCode": "Resend code",
+      "resendingCode": "Sending…",
+      "sendingCode": "Sending code…",
+      "sendCodeContinue": "Send code & continue",
       "subtitleCode": "We sent a code to {{destination}}",
       "firstNameLabel": "First name",
       "lastNameLabel": "Last name",
@@ -99,7 +109,7 @@
       "testimonial2Quote": "Finally a platform that gets runners: results, registrations, and your Triboo in one place.",
       "testimonial2Name": "Carlos R.",
       "testimonial2Detail": "Trail Running",
-      "testimonial3Quote": "Every race is a new chapter. Athlete Hub helps me never miss one.",
+      "testimonial3Quote": "Every race is a new chapter. Triboo Sport helps me never miss one.",
       "testimonial3Name": "Ana T.",
       "testimonial3Detail": "Hyrox Open",
       "otpError": "We couldn't send the code. Please try again.",
@@ -109,13 +119,12 @@
       "dobRequired": "Date of birth is required",
       "dobInvalid": "Enter a valid date of birth",
       "genderLabel": "Gender",
-      "genderOptional": "Skip for now",
       "genderSelect": "Select gender",
-      "genderRequired": "Please select a gender option",
-      "genderHint": "Optional — required only for categories with gender restrictions.",
+      "genderRequired": "Select Male or Female",
+      "genderHint": "Used for awards, gender categories and shirt sizes.",
       "genderInvalid": "Invalid gender",
       "socialOnlyTitle": "Sign in with social account",
-      "socialOnlySubtitle": "{{email}} is linked to social sign-in. Continue with your provider below, or set a password by email.",
+      "socialOnlySubtitle": "{{email}} is linked to social sign-in. Continue with Google or your linked provider below.",
       "oauthAccountPickerHint": "You'll be asked to choose which account to use.",
       "setPasswordViaEmail": "Set a password via email"
     },
@@ -139,6 +148,7 @@
       "resetTitle": "Choose a new password",
       "resetSubtitle": "Use a strong password you don't use anywhere else.",
       "resetSubtitleCode": "Enter the 6-digit code from your email and choose a new password.",
+      "preferOtpHint": "Prefer passwordless? Sign in with an email code instead.",
       "resetCodeLabel": "Reset code",
       "resetInvalid": "This reset link is invalid or expired. Request a new one from sign in.",
       "savePassword": "Save password",
@@ -158,9 +168,25 @@
       }
     },
     "rateLimited": "Too many attempts. Try again in {{seconds}} seconds.",
+    "errors": {
+      "validEmailRequired": "Valid email required",
+      "emailAndCodeRequired": "Email and code required",
+      "emailAndPasswordRequired": "Email and password required",
+      "accountNotFound": "No account found for that email. Create your profile first.",
+      "socialAccountExists": "This email is linked to social sign-in. Continue with Google or your linked provider.",
+      "accountExists": "An account with this email already exists",
+      "invalidOrExpiredCode": "Invalid or expired code",
+      "invalidCredentials": "Invalid email or password",
+      "clerkNotConfigured": "Social sign-in is not configured",
+      "invalidClerkSession": "Invalid or expired social session. Please try again.",
+      "profileIncomplete": "Complete your profile (date of birth and gender) before registering for this category",
+      "staffAccountNotFound": "No staff account found for that email.",
+      "organizerAccountNotFound": "No organizer account found for that email.",
+      "generic": "Something went wrong. Please try again."
+    },
     "staff": {
       "metaTitle": "Staff Console",
-      "metaDescription": "Access for Athlete Hub administrators and organizers.",
+      "metaDescription": "Access for Triboo Sport administrators and organizers.",
       "titleUnified": "Staff",
       "titleUnifiedHighlight": "Console",
       "titleCode": "Verify your email",
@@ -225,8 +251,8 @@
     },
     "completeProfile": {
       "title": "Complete your athlete profile",
-      "subtitle": "We need your date of birth to recommend the right race category and verify eligibility.",
-      "wizardHint": "Add your date of birth to continue registration.",
+      "subtitle": "We need your date of birth and gender to recommend the right category, verify eligibility and handle awards.",
+      "wizardHint": "Confirm your date of birth and gender to continue registration.",
       "submit": "Save and continue"
     },
     "dashboard": {
@@ -281,7 +307,8 @@
       "viewEvent": "View event",
       "claimSpot": "Claim spot",
       "offerExpiresIn": "Offer expires in {{time}}",
-      "offerExpired": "Offer expired"
+      "offerExpired": "Offer expired",
+      "claimFailed": "Couldn't open the event to claim the spot. Try again."
     },
     "transfer": {
       "title": "Transfer registration",
@@ -342,8 +369,6 @@
       "notSpecified": "Not specified",
       "saveProfile": "Save profile",
       "profileSaved": "Profile updated successfully",
-      "language": "Preferred language",
-      "languageSaved": "Language updated",
       "manageCards": "Manage payment methods",
       "avatarLabel": "Profile photo",
       "avatarHint": "JPG, PNG or WebP · max 180 KB after compression",
@@ -414,6 +439,7 @@
   "staffPortal": {
     "errors": {
       "generic": "Something went wrong. Please try again.",
+      "restoreSession": "We could not restore your staff session. Check your connection and try again — you should not need a new login code.",
       "loadDashboard": "Could not load dashboard",
       "loadAnalytics": "Could not load analytics",
       "loadChartData": "Could not load chart data",
@@ -541,7 +567,7 @@
     "dashboard": {
       "titleAdmin": "Platform dashboard",
       "titleOrganizer": "Your events hub",
-      "welcomeAdmin": "Welcome, {{name}}. Global view of Athlete Hub.",
+      "welcomeAdmin": "Welcome, {{name}}. Global view of Triboo Sport.",
       "welcomeOrganizer": "Welcome, {{name}}. Manage registrations and operations.",
       "statAthletes": "Athletes",
       "statOrganizers": "Organizers",
@@ -1005,6 +1031,13 @@
           "formTitle": "Ready to launch?",
           "formHint": "We check the essentials before your event goes live on the marketplace.",
           "backLabel": "Back: Customize"
+        },
+        "extras": {
+          "label": "Add-ons",
+          "hint": "Extras & experiences",
+          "heading": "Offer add-ons",
+          "subtitle": "Optional — shirts, medals, photos or experiences athletes add when they register.",
+          "backLabel": "Back: Add-ons"
         }
       },
       "preview": {
@@ -1041,13 +1074,16 @@
         "info": "Be specific with the title and double-check the start date — athletes rely on both for planning.",
         "tickets": "Keep it simple: 2–3 core ticket types first. You can add waves, coupons, and folios later.",
         "customize": "A strong cover photo increases registrations. The preview on the right updates as you type.",
-        "publish": "Paid ticket types need payout setup. You can still save a draft and finish payouts before going live."
+        "publish": "Paid ticket types need payout setup. You can still save a draft and finish payouts before going live.",
+        "extras": "Add-ons raise revenue per athlete. Start with 1–2 (official shirt or photo package); you can adjust prices and stock later."
       },
       "publish": {
         "checkDetails": "Title, sport, and start date",
         "checkLocation": "Location with map coordinates",
         "checkCategories": "At least one ticket type",
         "checkPayouts": "Payout account ready for paid tickets",
+        "fixIt": "Fix",
+        "advancedHint": "Your progress is saved. The advanced editor opens on “Event progress”, with this same checklist and the “Submit for approval” button — you can also find it under Edit.",
         "notReady": "Complete the items above before submitting for approval."
       },
       "errors": {
@@ -1069,7 +1105,9 @@
           "taken": "Already taken — try another.",
           "network": "Could not check availability. Try again."
         }
-      }
+      },
+      "backTo": "Back: {{step}}",
+      "skipExtras": "Skip for now"
     },
     "eventSetup": {
       "metaTitle": "Set up {{title}} — Triboo",
@@ -1221,7 +1259,7 @@
       "fieldBannerHint": "Wide 21:9 image for the event detail hero and social previews. Falls back to the hero if empty.",
       "fieldBannerUrlFallback": "Or paste banner URL",
       "savingAssets": "Uploading assets…",
-      "sponsorsHelp": "Upload sponsor logos (PNG/JPG) or paste URLs. Logos upload to CDN when you save sponsors.",
+      "sponsorsHelp": "Upload the logo in any format (JPG, PNG, SVG, WebP or HEIC). It is shown whole and in full color on a white tile. Logos upload when you save.",
       "checklistTitle": "Publish readiness",
       "checklistRequiredPending": "Complete required items before publishing.",
       "checklistRequiredDone": "Required items done · {{done}}/{{total}} recommended complete",
@@ -1297,7 +1335,8 @@
           "ultraWide": "Ultra wide (3:1)",
           "logoWide": "Logo wide (3:1)",
           "free": "Free crop",
-          "standard": "Gallery (4:3)"
+          "standard": "Gallery (4:3)",
+          "logoFit": "Whole logo (3:1)"
         },
         "preview": {
           "marketplaceCard": "Events browse card",
@@ -1315,14 +1354,14 @@
         "roleHint": {
           "hero": "Hero images power marketplace cards, home featured events, search, and compact list layouts. Prefer keeping key subjects centered.",
           "banner": "Banner images fill the event detail hero and social previews. Use a wide crop with title-safe space at the bottom.",
-          "sponsor": "Sponsor logos render on dark backgrounds with inverted styling. Prefer transparent PNGs and keep logos centered.",
+          "sponsor": "Logos are shown in color on a white tile. “Whole logo” fits it without cropping; leftover space stays transparent (shows as white).",
           "gallery": "Gallery images appear in the media grid and may also surface on cards. Avoid tiny text near the edges."
         }
       },
       "imageRecommended": {
         "hero": "Recommended: {{width}}×{{height}} px ({{ratio}}). Best for event cards, home, and search.",
         "banner": "Recommended: {{width}}×{{height}} px ({{ratio}}). Best for the event detail hero and social previews.",
-        "sponsor": "Recommended: {{width}}×{{height}} px ({{ratio}}). PNG with transparent background works best.",
+        "sponsor": "Any format: JPG, PNG, SVG or WebP (ideal {{width}}×{{height}} px, {{ratio}}). We show it whole and in full color on a white background.",
         "gallery": "Recommended: {{width}}×{{height}} px ({{ratio}}). Used in the event media gallery."
       },
       "assetUpload": "Upload file",
@@ -1401,9 +1440,9 @@
         "categoryPrice": "Enter a valid price (0 or more)"
       },
       "fieldCheckInSection": "QR check-in window",
-      "fieldCheckInSectionHint": "When athletes can be scanned at the venue. Leave both empty to open at midnight on the first event day and close at the event end time.",
-      "fieldCheckInOpens": "Check-in opens",
-      "fieldCheckInCloses": "Check-in closes",
+      "fieldCheckInSectionHint": "Optional — if you leave both empty, check-in opens at midnight on the first event day and closes at the event end time. Fill them in only if you want a different scanning window.",
+      "fieldCheckInOpens": "Check-in opens (optional)",
+      "fieldCheckInCloses": "Check-in closes (optional)",
       "fieldCheckInAutoHint": "Auto window if left empty: {{opens}} → {{closes}} (event local time)",
       "fieldCheckInCapHint": "Check-in will close at the event end time ({{closes}}) even if you set a later close.",
       "fieldCoordErrorPair": "Set both latitude and longitude, or leave both empty.",
@@ -1748,12 +1787,27 @@
       "waiverPdf": "PDF document",
       "waiverPdfUploaded": "PDF uploaded",
       "waiverVersion": "Current version v{{version}}",
+      "waiverAudience": "Audience",
+      "waiverAudienceAll": "Everyone",
+      "waiverAudienceAdult": "Adults only (18+)",
+      "waiverAudienceMinor": "Minors only (under 18)",
+      "waiverCategories": "Ticket types",
+      "waiverCategoriesHint": "Leave all unchecked to show this waiver for every ticket type.",
+      "waiverPreviewAthlete": "Preview athlete view",
+      "waiverPreviewTitle": "Athlete waiver preview",
+      "waiverPreviewDesc": "See how athletes read and accept these responsivas during registration. Uses your current draft (save to publish).",
+      "waiverPreviewAs": "Preview as",
+      "waiverPreviewAdult": "Adult (18+)",
+      "waiverPreviewMinor": "Minor (under 18)",
+      "waiverPreviewCategory": "Ticket type",
+      "waiverPreviewCategoryFirst": "First ticket type (default)",
+      "waiverPreviewCount": "{{count}} waiver(s) shown for this athlete",
       "addWaiver": "Add waiver",
       "saveWaivers": "Save waivers",
       "saveWaiver": "Save waiver",
       "sponsorsTitle": "Event sponsors",
       "sponsorName": "Sponsor name",
-      "sponsorLogo": "Logo URL",
+      "sponsorLogo": "Logo image URL",
       "addSponsor": "Add sponsor",
       "saveSponsors": "Save sponsors",
       "fieldOptions": "Dropdown options",
@@ -1791,7 +1845,25 @@
       "deactivateDiscount": "Deactivate",
       "activateDiscount": "Activate",
       "deleteDiscount": "Delete discount code",
-      "extraScopeGoToTicketTypes": "Go to Ticket types"
+      "extraScopeGoToTicketTypes": "Go to Ticket types",
+      "sponsorWebsite": "Website (optional)",
+      "sponsorWebsitePlaceholder": "Website (optional) · brand.com",
+      "sponsorLogoUseUrl": "Use an image URL instead of uploading a file",
+      "sponsorLogoUrlPlaceholder": "https://… logo image URL",
+      "sponsorNoLogo": "No logo",
+      "removeSponsor": "Remove sponsor",
+      "sponsorUploadFailed": "Couldn’t upload the logo for {{name}}. Check your connection and try again; nothing else was saved.",
+      "fieldRules": "Rules & guidelines (optional)",
+      "fieldRulesHint": "Runner rights, requirements and rules. Shown in its own tab on the event page so the description stays readable.",
+      "fieldRulesPlaceholder": "E.g. runner rights, requirements, rules, cancellation policy…",
+      "paymentMethods": {
+        "title": "Payment methods",
+        "hint": "Card is always on. Each method has its own processing fee — preview the impact below.",
+        "cardHint": "Credit and debit cards (MSI available when enabled).",
+        "oxxoHint": "Cash at OXXO. Confirms when paid (up to 3 days).",
+        "speiHint": "Bank transfer. Confirms when the transfer arrives."
+      },
+      "minPaidPriceHint": "Paid tickets must be at least {{amount}} (use $0 for free tickets)."
     },
     "folioSegments": {
       "title": "Custom folio rules",
@@ -1932,6 +2004,8 @@
       "careerStartUnset": "No start set — enter coordinates or place on map",
       "hintStart": "Click the map to set the race start",
       "undo": "Undo",
+      "clearRoute": "Clear route",
+      "confirmClearRoute": "Clear the whole route?",
       "importGpx": "Import GPX",
       "distance": "Distance",
       "elevation": "Elevation",
@@ -2015,7 +2089,14 @@
       "bypassWindow": "Admin: check in outside window",
       "bypassWindowTitle": "Override check-in window?",
       "bypassWindowDescription": "This event is outside its check-in window. Only use this for authorized testing or exceptional circumstances. The action is logged.",
-      "bypassWindowConfirm": "Check in anyway"
+      "bypassWindowConfirm": "Check in anyway",
+      "errors": {
+        "alreadyCheckedIn": "This participant is already checked in",
+        "notConfirmed": "Only confirmed registrations can be checked in"
+      },
+      "checkedInNow": "Checked in! · {{time}}",
+      "alreadyCheckedInWarning": "This pass was already used — checked in {{time}}. Verify identity before handing over the kit.",
+      "next": "Next athlete"
     },
     "results": {
       "title": "Event results",
@@ -2044,7 +2125,15 @@
       "splitElapsedMs": "Elapsed (ms)",
       "splitOrder": "Order",
       "addSplit": "Add split",
-      "saveSplits": "Save splits"
+      "saveSplits": "Save splits",
+      "importSkipped": "{{count}} row(s) were not saved:",
+      "importIssues": {
+        "registration_not_found": "folio not found or registration not confirmed",
+        "invalid_time": "invalid time (use H:MM:SS or MM:SS)",
+        "invalid_status": "invalid status (finished, dnf, dns, dq)",
+        "missing_registration_number": "missing folio",
+        "generic": "could not be saved"
+      }
     },
     "team": {
       "title": "Team",
@@ -2288,7 +2377,12 @@
       "bulkBibSelectEvent": "Filter by a single event above to import bib numbers.",
       "bulkBibImport": "Import bibs",
       "bulkBibSuccess": "Updated {{count}} bib numbers",
-      "bulkBibErrors": "{{count}} errors",
+      "bulkBibErrors": {
+        "missing_fields": "missing folio or bib",
+        "registration_not_found": "folio not found in this event",
+        "bib_duplicate": "that bib is already assigned to someone else",
+        "generic": "could not be imported"
+      },
       "detailTitle": "Registration detail",
       "detailSubtitle": "Payment, waiver, custom fields, and history",
       "source": "Source",
@@ -2327,7 +2421,11 @@
       "modePaid": "Paid manual sale",
       "athleteEmail": "Athlete email",
       "purchaserEmail": "Purchaser email (for managed guests)",
-      "purchaserEmailHint": "Required for minors / managed participants so QRs appear in their pass wallet."
+      "purchaserEmailHint": "Required for minors / managed participants so QRs appear in their pass wallet.",
+      "waiverAcceptedCheckbox": "Accepted via checkbox",
+      "modeLabel": "Registration type",
+      "bulkBibSkipped": "{{count}} row(s) were not imported:",
+      "bulkBibSuccess_one": "Updated 1 bib"
     },
     "finance": {
       "title": "Payments",
@@ -2613,8 +2711,6 @@
     "settings": {
       "title": "Settings",
       "subtitle": "Account preferences and language",
-      "language": "Preferred language",
-      "languageSaved": "Language updated",
       "accountNote": "Contact a super admin to change your role or organization access."
     },
     "profile": {
@@ -2811,6 +2907,119 @@
       "adminUnverified": "Cuenta de Pago unverified",
       "unverifyCta": "Unverify",
       "unverifyReasonPlaceholder": "Unverify reason (optional)"
+    },
+    "status": {
+      "active": "Active",
+      "archived": "Archived",
+      "cancelled": "Cancelled",
+      "complete": "Complete",
+      "completed": "Completed",
+      "confirmed": "Confirmed",
+      "converted": "Converted",
+      "deleted": "Deleted",
+      "dnf": "DNF",
+      "dns": "DNS",
+      "dq": "Disqualified",
+      "draft": "Draft",
+      "expired": "Expired",
+      "failed": "Failed",
+      "finished": "Finished",
+      "ignored": "Ignored",
+      "inactive": "Inactive",
+      "invited": "Invited",
+      "issued": "Issued",
+      "offered": "Offered",
+      "partial": "Partial",
+      "partially_refunded": "Partially refunded",
+      "pending": "Pending",
+      "pending_approval": "In review",
+      "pending_payment": "Payment pending",
+      "processed": "Processed",
+      "processing": "Processing",
+      "published": "Published",
+      "received": "Received",
+      "refunded": "Refunded",
+      "rejected": "Rejected",
+      "scheduled": "Scheduled",
+      "sent": "Sent",
+      "submitted": "Submitted",
+      "succeeded": "Paid",
+      "suspended": "Suspended",
+      "transferred": "Transferred",
+      "verified": "Verified",
+      "waiting": "Waiting",
+      "running": "Running"
+    },
+    "archive": {
+      "errors": {
+        "load": "We couldn't load the impact. Please try again.",
+        "archive": "We couldn't archive the organization.",
+        "blocked": "Can't archive: it has upcoming events with registered athletes.",
+        "mismatch": "The name doesn't match.",
+        "already": "This organization was already archived.",
+        "restore": "We couldn't restore the organization."
+      },
+      "title": "Archive {{name}}?",
+      "subtitle": "The organization stops operating on Triboo Sport. Review what will happen before continuing.",
+      "loadingImpact": "Checking events, registrations and team…",
+      "blockedTitle": "Can't archive yet",
+      "blockedBody": "These upcoming events have athletes with confirmed spots. Archiving would leave them without their event.",
+      "confirmedCount_one": "{{count}} registered",
+      "confirmedCount_other": "{{count}} registered",
+      "blockedHint": "Cancel or refund those events (or wait until they end) and try again. If you only need to pause the organization, use the “Suspended” status.",
+      "whatHappens": "What will happen",
+      "teamSignedOut_one": "{{count}} team member is signed out and can't sign in again.",
+      "teamSignedOut_other": "{{count}} team members are signed out and can't sign in again.",
+      "eventsHidden_one": "{{count}} published event is hidden and stops taking registrations.",
+      "eventsHidden_other": "{{count}} published events are hidden and stop taking registrations.",
+      "draftsFrozen_one": "{{count}} draft is frozen.",
+      "draftsFrozen_other": "{{count}} drafts are frozen.",
+      "historyKept": "History is kept: {{events}} past events and {{registrations}} confirmed registrations stay in reports and in athletes' portals.",
+      "paymentsNote": "Stripe / Mercado Pago payments and balances aren't touched; settle any pending payouts separately.",
+      "reversible": "It's reversible: restore it from the “Archived” filter.",
+      "confirmLabel": "To confirm, type the organization's name:",
+      "confirmRequired": "Type the name to confirm.",
+      "confirmMismatch": "The name doesn't match.",
+      "cancel": "Cancel",
+      "confirmButton": "Archive organization",
+      "dangerZone": "Danger zone",
+      "dangerHint": "Archiving hides the organization and its events and locks its team out. It can be restored.",
+      "openButton": "Archive organization…",
+      "archivedToast": "{{name}} was archived",
+      "restoredToast": "{{name}} was restored",
+      "restoreButton": "Restore",
+      "emptyArchived": "No archived organizations."
+    },
+    "suspend": {
+      "title_suspended": "Suspend {{name}}?",
+      "title_inactive": "Deactivate {{name}}?",
+      "subtitle": "This takes effect as soon as you save.",
+      "teamSignedOut": "The whole team is signed out and can't sign back in.",
+      "eventsHidden": "Their events stop showing on Triboo Sport.",
+      "checkoutPaused": "Registrations and payments for their events are paused. Existing registrations are kept.",
+      "reversible": "To reactivate, set the status back to “Active”.",
+      "confirm_suspended": "Suspend",
+      "confirm_inactive": "Deactivate"
+    },
+    "feePlans": {
+      "title": "Fee plans",
+      "subtitle": "Plans can't be edited once saved: create a new version. Events keep the plan they were created with unless you move them.",
+      "default": "Default for new events",
+      "archived": "Archived",
+      "eventCount_one": "{{count}} event",
+      "eventCount_other": "{{count}} events",
+      "newVersion": "New version",
+      "makeDefault": "Make default",
+      "archive": "Archive",
+      "newVersionTitle": "Create fee plan version",
+      "immutableNote": "A new plan version is created; existing events and past payments are not affected.",
+      "code": "Plan code",
+      "name": "Name",
+      "tribooPercent": "Triboo %",
+      "tribooFixed": "Fixed per participant (MXN)",
+      "iva": "IVA %",
+      "makeDefaultForNew": "Use as default for newly created events",
+      "create": "Create version"
     }
   },
   "mobileNav": {
@@ -2835,7 +3044,7 @@
     },
     "navEvents": "Events",
     "navBlog": "Blog",
-    "navCommunities": "My Tribbo",
+    "navCommunities": "My Triboo",
     "navLeaderboards": "Leaderboards",
     "navChallenges": "Challenges",
     "hero": {
@@ -2898,7 +3107,33 @@
       "worldwide": "worldwide",
       "joinUpcoming": "Featured events",
       "exploreAll": "Explore all events",
-      "signUp": "Sign up"
+      "signUp": "Sign up",
+      "compactTitle": "Your next finish line",
+      "compactTitleHighlight": "starts here.",
+      "nearMe": "Near me",
+      "nearMeUnavailable": "Your browser can't share your location.",
+      "nearMeDenied": "We couldn't get your location. Check your browser permissions.",
+      "registerNow": "Register",
+      "ctaExplore": "Explore events",
+      "today": "Today!",
+      "inDays_one": "In {{count}} day",
+      "inDays_other": "In {{count}} days",
+      "featuredNow": "Featured now",
+      "viewAllEvents": "See all events",
+      "prev": "Previous event",
+      "next": "Next event",
+      "goToSlide": "Go to event {{n}}",
+      "searchSubtitle": "Races, triathlons, trails and more across Mexico. Register in minutes.",
+      "trustSecure": "Secure payment",
+      "trustInstant": "Instant confirmation",
+      "trustOrganizers": "Card and Mercado Pago",
+      "typingHints": [
+        "Marathon in Mexico City",
+        "Trail run in Monterrey",
+        "Triathlon this month",
+        "Races near me",
+        "Cycling in Jalisco"
+      ]
     },
     "disciplines": {
       "running": "Running",
@@ -3019,6 +3254,21 @@
       "newsletter": "Subscribe",
       "newsletterHint": "Get event drops and Triboo news.",
       "emailPlaceholder": "Your email"
+    },
+    "about": {
+      "eyebrow": "Meet Triboo",
+      "storyCta": "Our story"
+    },
+    "rail": {
+      "title": "Upcoming events"
+    },
+    "rows": {
+      "viewAll": "See all",
+      "featured": "Featured",
+      "upcoming": "Upcoming events",
+      "closingSoon": "Closing soon",
+      "closingSoonHint": "Registration ends this week",
+      "bySport": "By sport"
     }
   },
   "faq": {
@@ -3039,7 +3289,13 @@
       "eyebrow": "Help & support",
       "title": "How can we help?",
       "subtitle": "Browse common questions about Triboo Sport. For personal help, our support team is one click away.",
-      "categoryNav": "FAQ categories"
+      "categoryNav": "FAQ categories",
+      "searchPlaceholder": "Search your question: payment, QR, waitlist…",
+      "searchClear": "Clear search",
+      "searchResults_one": "{{count}} result",
+      "searchResults_other": "{{count}} results",
+      "searchEmptyTitle": "We couldn’t find that question",
+      "searchEmptyHint": "Try other words or write to us and we’ll help."
     },
     "categories": {
       "registration": "Registration & events",
@@ -3077,7 +3333,7 @@
       },
       "waitlistHowItWorks": {
         "question": "What happens when a category is sold out?",
-        "answer": "If the organizer enabled a waitlist, you can Join waitlist when a category is full. You'll see your queue position and get an email when a spot opens. From My registrations, use Claim spot to complete checkout before the offer expires."
+        "answer": "If the organizer enabled a <strong>waitlist</strong>, you can join it even when a category is full. You’ll see your queue position and get an email when a spot opens. From My registrations, use “Claim spot” to complete checkout before the offer expires."
       },
       "waiverRequirement": {
         "question": "Do I need to sign a waiver to register?",
@@ -3137,7 +3393,7 @@
       },
       "hostEventOnTriboo": {
         "question": "I want to organize a race—where do I start?",
-        "answer": "Visit Host an event to learn how Triboo handles registrations, secure payments, and QR check-in. Tap Start free to begin self-service organizer signup; events are reviewed before appearing on the public marketplace."
+        "answer": "Visit <organize>Host an event</organize> to learn how Triboo handles registrations, secure payments, and QR check-in. Tap <signup>Start free</signup> to sign up as an organizer; events are reviewed before appearing on the public marketplace."
       },
       "contactAthleteSupport": {
         "question": "How do I contact Triboo for help?",
@@ -3221,7 +3477,8 @@
       "hint": "Club, timing company, or race name — your city must be from our catalog.",
       "name": "Organization name",
       "emailOptional": "Organization email (optional)",
-      "emailPlaceholder": "Defaults to your sign-in email",
+      "emailPlaceholder": "contact@yourorganization.com",
+      "emailHint": "Leave it empty to use your sign-in email.",
       "phoneOptional": "Organization phone (optional)"
     },
     "intake": {
@@ -3246,7 +3503,8 @@
     },
     "errors": {
       "invalidCity": "Please select a city from the list.",
-      "eventNameTooLong": "Event name must be 200 characters or fewer."
+      "eventNameTooLong": "Event name must be 200 characters or fewer.",
+      "roughDatePast": "Pick this month or a future one."
     },
     "onboarding": {
       "metaTitle": "Welcome — Triboo organizer",
@@ -3282,8 +3540,8 @@
     },
     "consent": {
       "athleteRegister": "I have read and accept the",
-      "checkout": "This registration is with the event organizer. Triboo Sport is a technology facilitator only and is not responsible for the event. By paying you confirm you agree to the",
-      "organizerRegister": "I accept the"
+      "checkout": "This registration is with the event organizer. Triboo Sport does not own or organize the event: it only provides technology and payment facilitation. Full event responsibility rests with the organizer. By paying you confirm you agree to the",
+      "organizerRegister": "I confirm I am solely responsible for my events and accept the"
     },
     "errors": {
       "mustAccept": "You must accept the legal terms to continue."
@@ -3431,7 +3689,10 @@
     "msiAvailable": "MSI",
     "fromPrice": "From {{price}}",
     "onMap": "{{count}} on map",
-    "sportCarouselLabel": "Filter by sport"
+    "sportCarouselLabel": "Filter by sport",
+    "filtersSheetHint": "Results update instantly.",
+    "viewSwitchLabel": "Change view",
+    "removeFilter": "Remove filter {{label}}"
   },
   "communities": {
     "meta": {
@@ -3535,7 +3796,8 @@
     "notFound": "Event not found or no longer available.",
     "vanity": {
       "redirecting": "Opening event…",
-      "notFound": "This event link isn’t available yet. Taking you to Triboo…"
+      "notFound": "This event link isn’t available yet. Taking you to Triboo…",
+      "notLive": "This event isn’t published yet. Taking you to Triboo…"
     },
     "backToEvents": "Back to events",
     "attendeesRegistered": "registered",
@@ -3647,7 +3909,18 @@
     "blogSectionSubtitle": "Training tips and news related to this event.",
     "blogSectionSubtitleOrganizer": "From {{organizer}} — training tips and event news.",
     "blogViewAll": "View all articles",
-    "blogLinkedToEvent": "Event article"
+    "blogLinkedToEvent": "Event article",
+    "groupPromptTitle": "Going with more people?",
+    "groupPromptBody": "Register your family or group in a single purchase.",
+    "extrasTitle": "Available add-ons",
+    "extrasHint": "Add them when you register.",
+    "wavesTitle": "Start waves",
+    "tabRules": "Rules & guidelines",
+    "howToGetThere": "How to get there",
+    "expandMap": "Expand",
+    "viewOnMap": "View on map",
+    "directionsGoogle": "Google Maps",
+    "directionsWaze": "Waze"
   },
   "groupRegistration": {
     "title": "Family / group registration",
@@ -3675,10 +3948,6 @@
     "lastName": "Last name",
     "dateOfBirth": "Date of birth",
     "gender": "Gender",
-    "genderMale": "Male",
-    "genderFemale": "Female",
-    "genderOther": "Other",
-    "genderPreferNot": "Prefer not to say",
     "guardianRelationship": "Guardian relationship (minors)",
     "guardianPlaceholder": "e.g. Parent, legal guardian",
     "participantProgress": "Participant {{current}} of {{total}}",
@@ -3686,10 +3955,9 @@
     "nextParticipant": "Next participant",
     "reviewOrder": "Review order",
     "you": "You",
-    "discountCode": "Discount code (whole order)",
+    "discountCode": "Discount code",
     "preparingCheckout": "Preparing checkout…",
     "continueToPayment": "Continue to payment",
-    "orderSummary": "{{count}} registrations",
     "confirmFree": "Confirm registration",
     "resultSuccessTitle": "Group registration confirmed!",
     "resultSuccessHint": "Confirmation emails were sent to each participant. Your receipt was sent to {{email}}.",
@@ -3697,12 +3965,42 @@
     "managedByPurchaser": "Managed by me (no claim email — use for kids or dependents)",
     "managedByPurchaserHint": "They enter with your QR wallet. No Triboo account required.",
     "resultWalletTitle": "Pass wallet",
-    "resultWalletHint": "Keep these QRs for anyone who will not claim their own account."
+    "resultWalletHint": "Keep these QRs for anyone who will not claim their own account.",
+    "stepAccount": "Account",
+    "stepPeople": "People",
+    "stepParticipants": "Participants",
+    "stepReview": "Review",
+    "stepPayment": "Payment",
+    "personN": "Person {{n}}",
+    "fewerPeople": "One fewer person",
+    "morePeople": "One more person",
+    "peopleUnit_one": "person",
+    "peopleUnit_other": "people",
+    "guestShort": "Guest",
+    "hasAccountShort": "Has account",
+    "guestHint": "No Triboo account — they’ll get an email to claim their registration.",
+    "accountHint": "We’ll use their Triboo profile (age and gender) with this email.",
+    "ineligibleAge": "Doesn’t match their age",
+    "ineligibleGender": "Doesn’t match their gender",
+    "selectedIneligibleAge": "This category doesn’t match this person’s age.",
+    "selectedIneligibleGender": "This category doesn’t match this person’s gender.",
+    "ageRange": "Ages {{min}}–{{max}}",
+    "edit": "Edit",
+    "editParticipant": "Edit {{name}}",
+    "applyDiscount": "Apply",
+    "removeDiscount": "Remove code",
+    "subtotal": "Subtotal",
+    "continueToPaymentTotal": "Pay {{total}}",
+    "orderSummary_one": "{{count}} registration",
+    "orderSummary_other": "{{count}} registrations",
+    "editYourself": "Edit your details",
+    "categorySoldOut": "{{category}} doesn't have enough spots left for everyone in your order. Pick another category or remove someone from it."
   },
   "registrationWizard": {
     "title": "Event registration",
     "claimTitle": "Claim your spot",
     "close": "Close",
+    "back": "Back",
     "steps": {
       "auth": "Account",
       "waiver": "Waiver",
@@ -3719,7 +4017,7 @@
       "subtitle": "Verify your identity to secure your spot and receive your confirmation.",
       "perk1": "Your registration linked to your athlete profile",
       "perk2": "Instant confirmation and digital bib",
-      "perk3": "Secure password protects your profile",
+      "perk3": "Email code sign-in — no password to remember",
       "sendCode": "Continue",
       "signIn": "Sign in & continue",
       "verify": "Verify & continue",
@@ -3727,6 +4025,9 @@
       "changeEmail": "Use a different email",
       "registerSubtitle": "Create your athlete profile to continue.",
       "registerSubtitlePassword": "Create your profile with a strong password to continue.",
+      "registerSubtitlePasswordless": "Create your profile — we’ll email a one-time code (no password).",
+      "subtitlePasswordless": "We’ll email a code to secure your spot. Or continue with Google.",
+      "otpSubtitle": "Enter the 6-digit code sent to {{email}}",
       "loginSubtitle": "Sign in with your password to secure your registration.",
       "firstNameLabel": "First name",
       "lastNameLabel": "Last name",
@@ -3736,13 +4037,13 @@
     "extras": {
       "title": "Upgrade your race",
       "subtitle": "Optional add-ons from the organizer. Adjust quantities before you pay.",
-      "feeNote": "service fee applies",
+      "feeNote": "service fee",
       "soldOut": "Sold out",
       "free": "Free",
       "lineTotal": "{{total}} for {{qty}}",
       "addOnsSubtotal": "Add-ons subtotal",
       "skip": "Skip add-ons",
-      "continue": "Continue to checkout",
+      "continue": "Continue",
       "questionsTitle": "Details for this add-on",
       "useProfile": "Use my profile",
       "selectPlaceholder": "Select…",
@@ -3753,14 +4054,16 @@
         "colonia": "Neighborhood",
         "postalCode": "Postal code",
         "references": "Delivery references (optional)"
-      }
+      },
+      "decrease": "Remove one {{name}}",
+      "increase": "Add one {{name}}",
+      "detailsRequired": "Complete this extra’s details to continue."
     },
     "checkout": {
       "prerequisites": "Registration details",
       "prerequisitesHint": "Required information set by the event organizer.",
       "selectOption": "Select an option",
       "continueToPayment": "Continue to payment",
-      "backToDetails": "Back to registration details",
       "summaryExpand": "View details",
       "summaryCollapse": "Hide",
       "paymentSectionHint": "Apply a promo code if you have one, then enter your card details below.",
@@ -3772,7 +4075,6 @@
       "discountPlaceholder": "PROMO2026",
       "discountApply": "Apply",
       "discountApplied": "Discount",
-      "extrasSubtotal": "Add-ons",
       "finalPrice": "Final price (IVA incl.)",
       "invoicePreviewToggle": "Invoice breakdown (informative)",
       "invoiceServiceFee": "Service fee (11%)",
@@ -3799,7 +4101,11 @@
         "eventPassed": "Registration is closed — this event has already taken place.",
         "paymentsUnavailable": "Online payment is temporarily unavailable for this event. Please try again later or contact the organizer.",
         "paymentSetupFailed": "We could not start online payment. Please try again in a few minutes."
-      }
+      },
+      "tribooFee": "Triboo service fee",
+      "processingFee": "Payment processing ({{processor}})",
+      "feesIncludeIva": "Fees include IVA.",
+      "paymentSectionHintAsync": "Apply a promo code if you have one, then choose how to pay below."
     },
     "waiver": {
       "titleMultiple": "{{count}} waivers to sign",
@@ -3809,12 +4115,31 @@
       "mustAcceptAll": "You must accept all waivers to continue",
       "acceptAllLabel": "I have read and accept all waivers listed above",
       "viewPdf": "View PDF document",
+      "openPdfNewTab": "Open PDF in new tab",
+      "tribooDisclaimer": "Triboo is not a party to this waiver and is not responsible for its terms. The event organizer is solely responsible for this agreement.",
       "signatureMin": "Signature must be at least 3 characters",
       "version": "Version {{version}}",
       "acceptLabel": "I have read and accept the terms of this waiver",
       "signatureLabel": "Type your full name as signature",
       "signaturePlaceholder": "Your full legal name",
-      "continue": "Continue to checkout"
+      "continue": "Continue",
+      "previewBanner": "Staff preview — nothing is submitted",
+      "previewEmpty": "No waivers apply for this athlete (check audience and ticket type).",
+      "previewContinue": "Continue (preview)",
+      "previewSignedHint": "This is how acceptance looks before checkout. No registration is created.",
+      "pdfLoading": "Loading document…",
+      "pageCount_one": "{{count}} page",
+      "pageCount_other": "{{count}} pages",
+      "openReader": "Expand",
+      "openPage": "Open page {{page}} enlarged",
+      "tapToZoom": "Tap to zoom",
+      "pageOf": "Page {{current}} of {{total}}",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "closeReader": "Close document",
+      "doneReading": "Done",
+      "pdfError": "We couldn’t show the document here. Tap to open it.",
+      "acceptedBadge": "Accepted"
     },
     "payment": {
       "title": "Payment",
@@ -3838,7 +4163,8 @@
       "completeAuthentication": "Complete verification",
       "authenticationFailed": "Card verification failed or was canceled.",
       "tryAgain": "Please try again or use a different payment method.",
-      "sessionExpired": "Checkout session expired"
+      "sessionExpired": "Checkout session expired",
+      "completeCardDetails": "Complete your card details to pay."
     },
     "msi": {
       "title": "Meses sin intereses",
@@ -3877,6 +4203,27 @@
         "linkCopied": "Invite link copied!",
         "linkCopyFailed": "Could not copy the link. Try again."
       }
+    },
+    "paymentMethod": {
+      "title": "How do you want to pay?",
+      "hint": "Processing fees vary by method; the total updates instantly.",
+      "asyncNote": {
+        "oxxo": "You'll get a voucher to pay in cash at any OXXO within 3 days. Your spot is confirmed when the payment is received.",
+        "spei": "You'll get a CLABE to transfer from your bank. Your spot is confirmed when the transfer arrives."
+      },
+      "pendingTitle": {
+        "oxxo": "Your OXXO voucher is ready",
+        "spei": "Your transfer details are ready"
+      },
+      "pendingBody": {
+        "oxxo": "Pay at any OXXO before the voucher expires. We'll email your confirmation as soon as the payment is received.",
+        "spei": "Send the exact amount to the CLABE shown. We'll email your confirmation as soon as the transfer arrives."
+      },
+      "openInstructions": {
+        "oxxo": "Open voucher",
+        "spei": "Open transfer instructions"
+      },
+      "spotHeldUntil": "Your spot is reserved until {{date}}."
     }
   },
   "notFound": {
@@ -3961,5 +4308,258 @@
     "manageInHub": "Manage simulation",
     "regCount": "{{count}} test registrations",
     "expires": "Expires {{date}}"
+  },
+  "api": {
+    "errors": {
+      "namesRequired": "First and last name required",
+      "dateOfBirthRequired": "Date of birth is required (YYYY-MM-DD)",
+      "dateOfBirthInvalid": "Date of birth must be YYYY-MM-DD",
+      "invalidGender": "Invalid gender",
+      "passwordPolicy": "Password does not meet security requirements",
+      "resetCodeRequired": "Valid 6-digit reset code required",
+      "invalidOrExpiredResetCode": "Invalid or expired reset code",
+      "unauthorized": "Unauthorized",
+      "sessionExpired": "Session expired",
+      "forbidden": "Forbidden",
+      "notFound": "Not found",
+      "databaseNotConfigured": "Database not configured",
+      "eventNotFound": "Event not found",
+      "eventNotLive": "Event not live",
+      "categoryNotFound": "Category not found",
+      "athleteNotFound": "Athlete not found",
+      "registrationNotFound": "Registration not found",
+      "paymentNotFound": "Payment not found",
+      "checkoutNotFound": "Checkout not found",
+      "checkoutOutdated": "This checkout session is outdated. Please start again.",
+      "checkoutExpired": "Checkout session expired — please start again",
+      "sponsorNotFound": "Sponsor not found",
+      "resultNotFound": "Result not found",
+      "orderNotFound": "Order not found",
+      "adminNotFound": "Admin not found",
+      "organizerMemberNotFound": "Organizer member not found",
+      "noAdminAccount": "No admin account found.",
+      "categorySoldOut": "Category is sold out",
+      "categoryNotSoldOut": "Category is not sold out",
+      "alreadyRegistered": "Already registered for this event",
+      "alreadyOnWaitlist": "Already on waitlist for this category",
+      "waitlistNotEnabled": "Waitlist is not enabled for this category",
+      "waiverRequired": "Waiver acceptance required",
+      "paymentUnavailable": "Payment service unavailable",
+      "paymentInitFailed": "Could not initialize payment. Please try again.",
+      "paymentNotInitialized": "Payment not initialized",
+      "paymentPublicUuidRequired": "Payment id required",
+      "categoryIdRequired": "Category is required",
+      "codeRequired": "Code required",
+      "discountCodeRequired": "Discount code required",
+      "invalidDiscountCode": "Invalid or expired discount code",
+      "discountLimitReached": "Discount code has reached its usage limit",
+      "invalidExtraSelection": "Invalid extra selection",
+      "invalidExtraQuantity": "Invalid extra quantity",
+      "ageRequirementNotMet": "You do not meet the age requirements for this category",
+      "genderRequirementNotMet": "You do not meet the gender requirements for this category",
+      "phoneInUse": "Phone number already in use",
+      "registrationNotConfirmed": "Registration is not confirmed",
+      "notYourRegistration": "Not your registration",
+      "cannotTransferToSelf": "Cannot transfer to yourself",
+      "transfersNotAllowed": "Transfers are not allowed for this event",
+      "recipientAlreadyRegistered": "Recipient is already registered for this event",
+      "recipientAthleteNotFound": "Recipient athlete not found",
+      "registrationIdRequired": "Registration id required",
+      "validRecipientEmailRequired": "Valid recipient email required",
+      "stripeNotConfigured": "Stripe is not configured",
+      "mercadoPagoNotAvailable": "Mercado Pago is not available",
+      "mercadoPagoNotConfigured": "Mercado Pago is not configured",
+      "mercadoPagoInitFailed": "Could not initialize Mercado Pago checkout",
+      "mercadoPagoNotCompleted": "Mercado Pago payment is not completed yet",
+      "additionalAuthRequired": "Additional authentication required",
+      "msiStripeOnly": "MSI is only available for Stripe checkout",
+      "msiNotAvailable": "MSI is not available for this checkout",
+      "paymentMethodNotAvailable": "This payment method is not available for this checkout",
+      "msiGroupNotAvailable": "MSI is not available for group checkout yet",
+      "installmentUpdateFailed": "Could not update installment plan. Please try again.",
+      "organizerContextMissing": "Organizer context missing",
+      "invalidEventId": "Invalid event id",
+      "insufficientPermissions": "Insufficient permissions to edit events",
+      "sessionTokenRequired": "Session token required",
+      "idempotencyKeyRequired": "Idempotency key required (max 64 chars)",
+      "firstNameRequired": "First name is required (max 100 characters)",
+      "lastNameRequired": "Last name is required (max 100 characters)",
+      "phoneTooLong": "Phone must be at most 20 characters",
+      "invalidShirtSize": "Invalid shirt size",
+      "countryRequired": "Country is required",
+      "cityTooLong": "City must be at most 100 characters",
+      "emergencyContactNameTooLong": "Emergency contact name must be at most 200 characters",
+      "emergencyContactPhoneTooLong": "Emergency contact phone must be at most 20 characters",
+      "preferredLanguageOrThemeRequired": "Preferred language and/or theme required",
+      "couldNotSendVerificationEmail": "Could not send verification email. Please try again.",
+      "accountNotFoundGeneric": "Account not found",
+      "invalidPaymentMetadata": "Invalid payment metadata",
+      "paymentNotEditable": "Payment is no longer editable",
+      "invalidResultId": "Invalid result id",
+      "invalidRegistrationId": "Invalid registration id",
+      "serverError": "A server error has occurred",
+      "invalidAvatarDataUrl": "Image must be a data URL (jpeg, png, or webp)",
+      "invalidAvatarFormat": "Invalid image format (jpeg, png, webp only)",
+      "avatarTooLarge": "Image too large (max 180KB)",
+      "avatarPayloadTooLarge": "Image payload too large",
+      "socialAccountLinked": "This social account is already linked to another profile.",
+      "socialLinkFailed": "Could not link social account. Try email sign-in or contact support.",
+      "setupNotCompleted": "Setup not completed",
+      "participantNotEligible": "{{participant}} doesn't meet the age or gender requirements for {{category}}",
+      "invalidParticipantEmail": "A participant's email is not valid. Check it and try again.",
+      "preferredLanguageInvalid": "Invalid language. Use es or en.",
+      "preferredThemeInvalid": "Invalid theme. Use light, dark or system.",
+      "organizerSuspended": "This organization is suspended. Contact Triboo Sport support to restore access.",
+      "organizerArchived": "This organization was archived and no longer has access. Contact Triboo Sport support."
+    },
+    "success": {
+      "verificationCodeSent": "Verification code sent.",
+      "forgotPasswordInstructionsSent": "If an account exists for that email, we sent sign-in or password reset instructions."
+    }
+  },
+  "globalSearch": {
+    "title": "Search events",
+    "description": "Search events, cities and organizers, and filter by sport, date or price.",
+    "placeholder": "Search events, cities or organizers",
+    "open": "Open search",
+    "close": "Close search",
+    "cancel": "Cancel",
+    "refine": "Refine your search",
+    "clearFilters": "Clear",
+    "clearAll": "Clear all",
+    "recent": "Recent searches",
+    "clearRecent": "Clear",
+    "popular": "Popular destinations",
+    "cities": "Cities",
+    "organizers": "Organizers",
+    "events": "Events",
+    "upcoming": "Upcoming events",
+    "eventsCount_one": "{{count}} event",
+    "eventsCount_other": "{{count}} events",
+    "noResults": "No events match that search. Try another word or remove a filter.",
+    "free": "Free",
+    "hint": "Enter to see all results · ↑ ↓ to navigate · Esc to close",
+    "viewAll_one": "See {{count}} event",
+    "viewAll_other": "See {{count}} events",
+    "viewAllEvents": "See all events",
+    "when": "When?",
+    "price": "Price",
+    "date": {
+      "weekend": "This weekend",
+      "month": "This month",
+      "next3months": "Next 3 months"
+    },
+    "priceBucket": {
+      "free": "Free",
+      "under500": "Up to $500",
+      "500to1000": "$500 – $1,000",
+      "over1000": "Over $1,000"
+    }
+  },
+  "eventCard": {
+    "closingSoon": "Closing soon",
+    "from": "From",
+    "seeDetails": "See details"
+  },
+  "preferences": {
+    "title": "Language and appearance",
+    "hintDevice": "Saved on this device.",
+    "hintAccount": "Saved to your account and applied on all your devices.",
+    "language": "Language",
+    "theme": "Theme",
+    "saving": "Saving…",
+    "saveFailed": "We couldn't save your preference. Please try again.",
+    "systemHint": "Follows your phone or computer setting and switches automatically.",
+    "themeOption": {
+      "light": "Light",
+      "dark": "Dark",
+      "system": "System"
+    }
+  },
+  "feeCalculator": {
+    "ticketPrice": "Ticket price",
+    "participants": "Participants",
+    "fewerParticipants": "Fewer participants",
+    "moreParticipants": "More participants",
+    "whoPays": "Who pays the fees?",
+    "athletePays": "Athlete pays fees",
+    "organizerAbsorbs": "Fees included in price",
+    "processor": "Payment processor",
+    "processors": {
+      "stripe": "Stripe",
+      "mercadopago": "Mercado Pago"
+    },
+    "method": "Payment method",
+    "methods": {
+      "card": "Card",
+      "oxxo": "OXXO",
+      "spei": "SPEI"
+    },
+    "athleteTotal": "Athlete pays",
+    "youReceive": "You receive",
+    "lines": {
+      "organizer": "You receive",
+      "triboo": "Triboo fee ({{percent}}% + {{fixed}} per participant)",
+      "tribooIva": "IVA on Triboo fee ({{iva}}%)",
+      "processor": "{{processor}} processing ({{procPercent}}% + {{procFixed}})",
+      "processorIva": "IVA on processing ({{iva}}%)"
+    },
+    "passThroughNote": "Fees are added on top of your price, so you receive your full ticket price.",
+    "absorbNote": "Your price is the final price; fees are deducted from what you receive.",
+    "compareTitle": "Compare every payment method",
+    "ratesDisclaimer": "Processor rates are the providers' standard published rates in Mexico and may change. Final amounts are shown at checkout.",
+    "negativeNetWarning": "At this price the fees exceed the ticket price — you'd receive a negative amount. Raise the price or let athletes pay the fees."
+  },
+  "pricingPage": {
+    "metaTitle": "Pricing for organizers | Triboo Sport",
+    "metaDescription": "Simple, transparent pricing: Triboo fee + processor fee, IVA itemized. Calculate exactly what you receive per ticket.",
+    "eyebrow": "Pricing for organizers",
+    "title": "Pay only when you sell",
+    "tribooFeeLabel": "Triboo fee per ticket",
+    "tribooFeeSub": "+ {{iva}}% IVA · no monthly fees",
+    "subtitle": "Card, OXXO and SPEI processing fees are shown separately and at cost. Choose whether your athletes pay the fees or you include them in your price.",
+    "calculatorTitle": "Commission calculator",
+    "calculatorSubtitle": "Move the price, switch methods and see every peso: what the athlete pays, what Triboo and the processor take, and what you receive.",
+    "ratesTitle": "Processor rates (at cost)",
+    "ratesSubtitle": "Charged by Stripe or Mercado Pago, plus {{iva}}% IVA. Triboo doesn't add margin on top.",
+    "processorNote": {
+      "stripe": "Payouts to your bank via Stripe Connect.",
+      "mercadopago": "Paid into your own Mercado Pago account."
+    },
+    "highlights": {
+      "noMonthly": {
+        "title": "No monthly fees",
+        "body": "No setup or subscription. Free registrations are free for you too."
+      },
+      "transparent": {
+        "title": "Every peso itemized",
+        "body": "Athletes and organizers see the Triboo fee, processing fee and IVA as separate lines."
+      },
+      "payouts": {
+        "title": "Secure payouts",
+        "body": "Funds are split automatically at payment time through Stripe Connect or Mercado Pago."
+      }
+    },
+    "faqTitle": "Frequently asked questions",
+    "faq": {
+      "who": {
+        "q": "Who pays the fees?",
+        "a": "You decide per event: athletes pay fees on top of the ticket price (you receive your full price) or you include them in a final price."
+      },
+      "iva": {
+        "q": "How is IVA handled?",
+        "a": "IVA is calculated separately on the Triboo fee and on the processor fee. Your ticket price itself is not affected."
+      },
+      "free": {
+        "q": "What about free events?",
+        "a": "Free registrations have no Triboo or processing fees."
+      },
+      "invoice": {
+        "q": "Do I get an invoice?",
+        "a": "Yes. Triboo issues a CFDI for its fee and the processing charge it pays on your behalf."
+      }
+    },
+    "footerLink": "Pricing",
+    "seePricing": "See pricing & commission calculator"
   }
 }

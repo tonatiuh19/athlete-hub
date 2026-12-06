@@ -20,6 +20,7 @@ import {
   updateAdminAthleteStatus,
 } from "@/store/slices/staffPortalSlice";
 import { getDateFnsLocale, getNumberLocale } from "@/utils/dateLocale";
+import { formatMoneyCents } from "@/utils/eventFormat";
 
 interface StaffAthleteDetailSheetProps {
   athleteId: number | null;
@@ -181,7 +182,7 @@ export default function StaffAthleteDetailSheet({
                         <div className="text-right shrink-0">
                           <StaffStatusBadge status={r.status} />
                           <p className="text-xs text-primary font-semibold mt-1">
-                            ${(r.total_cents / 100).toLocaleString(numLocale)}
+                            ${formatMoneyCents(r.total_cents, numLocale)}
                           </p>
                         </div>
                       </button>

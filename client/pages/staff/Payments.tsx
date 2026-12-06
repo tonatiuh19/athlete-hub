@@ -20,6 +20,7 @@ import {
   canViewStaffPayments,
 } from "@/utils/staffNav";
 import { getNumberLocale } from "@/utils/dateLocale";
+import { formatMoneyCents } from "@/utils/eventFormat";
 
 export default function StaffPayments() {
   const { t, i18n } = useTranslation();
@@ -127,7 +128,7 @@ export default function StaffPayments() {
                     {t("staffPortal.finance.manualSalesTotal")}
                   </p>
                   <p className="text-2xl font-bold text-primary">
-                    ${(sellerSalesSummary.manual_sale_total_cents / 100).toLocaleString(numLocale)}
+                    ${formatMoneyCents(sellerSalesSummary.manual_sale_total_cents, numLocale)}
                   </p>
                 </div>
                 <div className="rounded-xl border border-border/70 p-4">
@@ -165,7 +166,7 @@ export default function StaffPayments() {
                           </td>
                           <td className="p-3">{seller.sale_count}</td>
                           <td className="p-3 font-semibold text-primary">
-                            ${(seller.total_cents / 100).toLocaleString(numLocale)}
+                            ${formatMoneyCents(seller.total_cents, numLocale)}
                           </td>
                         </tr>
                       ))}

@@ -111,8 +111,10 @@ export const discountDraftSchema = Yup.object({
   is_active: Yup.boolean().optional(),
 });
 
+// Saved sponsors without a website come back from the API as null.
 const urlOrEmpty = Yup.string()
   .trim()
+  .nullable()
   .optional()
   .test("url-or-empty", V.invalidUrl, (value) => {
     if (value == null || value === "") return true;
@@ -131,7 +133,7 @@ export const sponsorItemSchema = Yup.object({
   tier: Yup.mixed<"title" | "gold" | "silver" | "bronze" | "partner">()
     .oneOf(["title", "gold", "silver", "bronze", "partner"])
     .optional(),
-  logo_url: Yup.string().optional(),
+  logo_url: Yup.string().nullable().optional(),
   website_url: urlOrEmpty,
   sort_order: Yup.number().optional(),
 });

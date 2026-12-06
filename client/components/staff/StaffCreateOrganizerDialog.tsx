@@ -17,6 +17,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
@@ -213,7 +214,12 @@ export default function StaffCreateOrganizerDialog({ onCreated }: StaffCreateOrg
             </div>
             <div className="space-y-2">
               <Label htmlFor="org-phone">{t("staffPortal.staffManagement.fieldPhone")}</Label>
-              <Input id="org-phone" {...formik.getFieldProps("phone")} />
+              <PhoneInput
+                id="org-phone"
+                value={formik.values.phone}
+                onChange={(v) => void formik.setFieldValue("phone", v)}
+                onBlur={() => void formik.setFieldTouched("phone", true)}
+              />
             </div>
           </div>
 

@@ -92,10 +92,13 @@ export default function GeoCitySelector({
 
   useEffect(() => {
     if (!stateId || !cityId || !cityName.trim()) return;
+    // While the user searches, the cache holds their results — refetching the selected
+    // city here would overwrite them and make every other city unsearchable.
+    if (citySearch.trim()) return;
     const cached = citiesByStateId[stateId] ?? [];
     if (cached.some((c) => c.id === cityId)) return;
     dispatch(fetchGeoCities({ stateId, q: cityName.trim(), country }));
-  }, [dispatch, stateId, cityId, cityName, citiesByStateId, country]);
+  }, [dispatch, stateId, cityId, cityName, citiesByStateId, country, citySearch]);
 
   const cities = stateId ? (citiesByStateId[stateId] ?? []) : [];
   const citiesLoadedForState =
@@ -254,7 +257,13 @@ export default function GeoCitySelector({
 
         <div className="space-y-2 min-w-0">
           <Label>{t("geo.citySelector.city")}</Label>
-          <Popover open={cityOpen} onOpenChange={setCityOpen}>
+          <Popover
+            open={cityOpen}
+            onOpenChange={(open) => {
+              setCityOpen(open);
+              if (!open) setCitySearch("");
+            }}
+          >
             <PopoverTrigger asChild>
               <Button
                 type="button"

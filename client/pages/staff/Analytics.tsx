@@ -18,6 +18,7 @@ import {
   StaffStatsCardsSkeleton,
 } from "@/components/staff/skeletons/StaffSkeletons";
 import { canOrganizerViewAnalytics } from "@/utils/staffNav";
+import { formatMoneyCents } from "@/utils/eventFormat";
 
 export default function StaffAnalytics() {
   const { t, i18n } = useTranslation();
@@ -80,7 +81,7 @@ export default function StaffAnalytics() {
         },
         {
           label: t("staffPortal.dashboard.statRevenue"),
-          value: `$${((adminStats?.total_revenue_cents ?? 0) / 100).toLocaleString(numLocale)}`,
+          value: `$${formatMoneyCents(adminStats?.total_revenue_cents ?? 0, numLocale)}`,
           icon: DollarSign,
         },
       ]
@@ -102,7 +103,7 @@ export default function StaffAnalytics() {
         },
         {
           label: t("staffPortal.dashboard.statRevenue"),
-          value: `$${((orgStats?.total_revenue_cents ?? 0) / 100).toLocaleString(numLocale)}`,
+          value: `$${formatMoneyCents(orgStats?.total_revenue_cents ?? 0, numLocale)}`,
           icon: DollarSign,
         },
       ];
@@ -174,7 +175,7 @@ export default function StaffAnalytics() {
                       {t("staffPortal.analytics.revenue30")}
                     </p>
                     <p className="text-3xl font-bold text-primary">
-                      ${((last30?.revenue_cents ?? 0) / 100).toLocaleString(numLocale)}
+                      ${formatMoneyCents(last30?.revenue_cents ?? 0, numLocale)}
                     </p>
                   </div>
                 </div>
@@ -203,7 +204,7 @@ export default function StaffAnalytics() {
                           </p>
                         </div>
                         <div className="font-bold text-primary shrink-0">
-                          ${(ev.revenue_cents / 100).toLocaleString(numLocale)}
+                          ${formatMoneyCents(ev.revenue_cents, numLocale)}
                         </div>
                       </div>
                     ))}

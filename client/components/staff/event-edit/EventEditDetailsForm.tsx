@@ -1,9 +1,18 @@
-import type { MutableRefObject, Ref } from "react";
+import FeeCalculator from "@/components/pricing/FeeCalculator";
+import {
+  PAYMENT_METHOD_KEYS,
+  normalizeEnabledPaymentMethods,
+  type FeePlan,
+  type ProcessorKey,
+} from "@shared/feePlans";
+import { Suspense, lazy, type MutableRefObject, type Ref } from "react";
 import type { FormikProps } from "formik";
 import { Loader2, Save } from "lucide-react";
 import RichHtmlEditor, {
   type RichHtmlEditorHandle,
 } from "@/components/blog/RichHtmlEditor";
+import { normalizeRichHtmlForCompare } from "@/utils/normalizeRichHtml";
+import { logger } from "@/utils/logger";
 import GeoCitySelector from "@/components/geo/GeoCitySelector";
 import EventAssetUpload from "@/components/staff/EventAssetUpload";
 import StaffFormMissingChips from "@/components/staff/StaffFormMissingChips";
@@ -17,6 +26,7 @@ import type { EventEditDetailSection } from "@/components/staff/event-edit/event
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import DateTimePickerField from "@/components/ui/datetime-picker-field";
+import { parseDatetimeLocalValue } from "@/utils/datetimePickerValue";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -30,6 +40,14 @@ import type { StaffFormMissingItem } from "@/utils/staffFormMissing";
 import type { EventEditFormValues } from "@/utils/buildStaffEventBody";
 import type { FeePresentation, SportType } from "@shared/api";
 import { cn } from "@/lib/utils";
+
+const LocationPinPicker = lazy(() => import("@/components/maps/LocationPinPicker"));
+
+function coordOrNull(v: string | number | null | undefined): number | null {
+  if (v == null || String(v).trim() === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
 
 export type EventEditDetailsTranslate = (
   key: string,
@@ -77,6 +95,10 @@ export interface EventEditDetailsFormProps {
   savingEvent: boolean;
   uploadingAssets: boolean;
   className?: string;
+  /** v2 fee plan for this event (null = legacy percentage pricing). */
+  feePlan?: FeePlan | null;
+  /** Processor the organizer's checkout runs on. */
+  checkoutProcessor?: ProcessorKey;
 }
 
 const SECTION_HINT_KEYS: Record<EventEditDetailSection, string> = {
@@ -127,10 +149,14 @@ export default function EventEditDetailsForm({
   savingEvent,
   uploadingAssets,
   className,
+  feePlan = null,
+  checkoutProcessor = "stripe",
 }: EventEditDetailsFormProps) {
   const showAdminPolicies = !isNew && isAdmin;
   const showMissing =
     section === "details" || section === "location" || section === "description";
+  // End date and check-in pickers open on the event's month, not today's.
+  const eventStartMonth = parseDatetimeLocalValue(formik.values.start_date) ?? undefined;
 
   return (
     <SectionShell
@@ -168,11 +194,24 @@ export default function EventEditDetailsForm({
                   value={
                     formik.values.sport_type_id > 0
                       ? String(formik.values.sport_type_id)
-                      : ""
+                      : undefined
                   }
-                  onValueChange={(v) =>
-                    formik.setFieldValue("sport_type_id", Number(v))
-                  }
+                  onValueChange={(v) => {
+                    const next = Number(v);
+                    if (!Number.isFinite(next) || next <= 0) {
+                      logger.warn("[EventEdit dirty] sport Select ignored invalid", {
+                        v,
+                      });
+                      return;
+                    }
+                    if (next === formik.values.sport_type_id) return;
+                    logger.warn("[EventEdit dirty] sport Select setFieldValue", {
+                      from: formik.values.sport_type_id,
+                      to: next,
+                      formikDirtyBefore: formik.dirty,
+                    });
+                    void formik.setFieldValue("sport_type_id", next);
+                  }}
                 >
                   <SelectTrigger id="sport_type_id" className="h-9">
                     <SelectValue
@@ -228,6 +267,7 @@ export default function EventEditDetailsForm({
                 <DateTimePickerField
                   id="end_date"
                   value={formik.values.end_date}
+                  defaultMonth={eventStartMonth}
                   onChange={(v) => void formik.setFieldValue("end_date", v)}
                   onBlur={() => void formik.setFieldTouched("end_date", true)}
                   invalid={Boolean(
@@ -258,6 +298,7 @@ export default function EventEditDetailsForm({
               <DateTimePickerField
                 id="check_in_opens_at"
                 value={formik.values.check_in_opens_at}
+                defaultMonth={eventStartMonth}
                 onChange={(v) => void formik.setFieldValue("check_in_opens_at", v)}
                 onBlur={() => void formik.setFieldTouched("check_in_opens_at", true)}
                 invalid={Boolean(
@@ -277,6 +318,7 @@ export default function EventEditDetailsForm({
               <DateTimePickerField
                 id="check_in_closes_at"
                 value={formik.values.check_in_closes_at}
+                defaultMonth={eventStartMonth}
                 onChange={(v) => void formik.setFieldValue("check_in_closes_at", v)}
                 onBlur={() => void formik.setFieldTouched("check_in_closes_at", true)}
                 invalid={Boolean(
@@ -383,6 +425,19 @@ export default function EventEditDetailsForm({
               />
             </FieldRow>
           </div>
+          {formik.values.location_city ? (
+            <Suspense fallback={<div className="h-[220px] animate-pulse rounded-xl bg-muted/40" />}>
+              <LocationPinPicker
+                lat={coordOrNull(formik.values.location_lat)}
+                lng={coordOrNull(formik.values.location_lng)}
+                focusKey={geoCityId}
+                onChange={(lat, lng) => {
+                  void formik.setFieldValue("location_lat", lat.toFixed(7));
+                  void formik.setFieldValue("location_lng", lng.toFixed(7));
+                }}
+              />
+            </Suspense>
+          ) : null}
         </FieldGroup>
       ) : null}
 
@@ -453,6 +508,47 @@ export default function EventEditDetailsForm({
                     }
                   />
                 </FieldRow>
+              </div>
+            </FieldGroup>
+          ) : null}
+          {feePlan ? (
+            <FieldGroup title={t("staffPortal.eventEdit.paymentMethods.title")}>
+              <div className="min-w-0 space-y-3">
+                <div>
+                  <p className="text-xs text-muted-foreground">
+                    {t("staffPortal.eventEdit.paymentMethods.hint")}
+                  </p>
+                </div>
+                {PAYMENT_METHOD_KEYS.map((m) => (
+                  <ToggleRow
+                    key={m}
+                    label={t(`feeCalculator.methods.${m}`)}
+                    description={t(`staffPortal.eventEdit.paymentMethods.${m}Hint`)}
+                    control={
+                      <Checkbox
+                        checked={(formik.values.enabled_payment_methods ?? ["card"]).includes(m)}
+                        disabled={m === "card"}
+                        onCheckedChange={(v) => {
+                          const current = new Set(formik.values.enabled_payment_methods ?? ["card"]);
+                          if (v === true) current.add(m);
+                          else current.delete(m);
+                          void formik.setFieldValue(
+                            "enabled_payment_methods",
+                            normalizeEnabledPaymentMethods([...current]),
+                          );
+                        }}
+                      />
+                    }
+                  />
+                ))}
+                <FeeCalculator
+                  plan={feePlan}
+                  processor={checkoutProcessor}
+                  enabledMethods={formik.values.enabled_payment_methods ?? ["card"]}
+                  defaultPresentation={effectiveFeePresentation}
+                  compact
+                  className="bg-background/60"
+                />
               </div>
             </FieldGroup>
           ) : null}
@@ -528,10 +624,42 @@ export default function EventEditDetailsForm({
                 value={formik.values.description}
                 onChange={(html) => {
                   descriptionHtmlRef.current = html;
+                  if (
+                    normalizeRichHtmlForCompare(html) ===
+                    normalizeRichHtmlForCompare(formik.values.description)
+                  ) {
+                    return;
+                  }
+                  logger.warn("[EventEdit dirty] description onChange → setFieldValue", {
+                    prevLen: formik.values.description.length,
+                    nextLen: html.length,
+                    formikDirtyBefore: formik.dirty,
+                    prevPreview: formik.values.description.slice(0, 80),
+                    nextPreview: html.slice(0, 80),
+                  });
                   void formik.setFieldValue("description", html);
                 }}
                 onStageImage={stageDescriptionImage}
                 placeholder={t("staffPortal.eventEdit.fieldDescPlaceholder")}
+              />
+            </FieldRow>
+            <FieldRow
+              id="rules_html"
+              label={t("staffPortal.eventEdit.fieldRules")}
+              hint={t("staffPortal.eventEdit.fieldRulesHint")}
+            >
+              <RichHtmlEditor
+                value={formik.values.rules_html}
+                onChange={(html) => {
+                  if (
+                    normalizeRichHtmlForCompare(html) ===
+                    normalizeRichHtmlForCompare(formik.values.rules_html)
+                  ) {
+                    return;
+                  }
+                  void formik.setFieldValue("rules_html", html);
+                }}
+                placeholder={t("staffPortal.eventEdit.fieldRulesPlaceholder")}
               />
             </FieldRow>
           </div>
@@ -540,11 +668,19 @@ export default function EventEditDetailsForm({
 
       {section === "policies" && showAdminPolicies ? (
         <FieldGroup title={t("staffPortal.eventEdit.fieldStatus")}>
-          <div className="grid sm:grid-cols-2 gap-2">
+          <div className="grid sm:grid-cols-2 gap-2 [&>*]:min-w-0">
             <FieldRow id="status" label={t("staffPortal.eventEdit.fieldStatus")}>
               <Select
                 value={formik.values.status}
-                onValueChange={(v) => formik.setFieldValue("status", v)}
+                onValueChange={(v) => {
+                  if (v === formik.values.status) return;
+                  logger.warn("[EventEdit dirty] status Select setFieldValue", {
+                    from: formik.values.status,
+                    to: v,
+                    formikDirtyBefore: formik.dirty,
+                  });
+                  void formik.setFieldValue("status", v);
+                }}
               >
                 <SelectTrigger id="status" className="h-9">
                   <SelectValue />
@@ -576,7 +712,15 @@ export default function EventEditDetailsForm({
             >
               <Select
                 value={formik.values.visibility}
-                onValueChange={(v) => formik.setFieldValue("visibility", v)}
+                onValueChange={(v) => {
+                  if (v === formik.values.visibility) return;
+                  logger.warn("[EventEdit dirty] visibility Select setFieldValue", {
+                    from: formik.values.visibility,
+                    to: v,
+                    formikDirtyBefore: formik.dirty,
+                  });
+                  void formik.setFieldValue("visibility", v);
+                }}
               >
                 <SelectTrigger id="visibility" className="h-9">
                   <SelectValue />
@@ -626,6 +770,7 @@ export default function EventEditDetailsForm({
                 </p>
               ) : null}
             </FieldRow>
+
 
             <div className="sm:col-span-2 space-y-1.5">
               {eventOrganizerStripeReady ? (

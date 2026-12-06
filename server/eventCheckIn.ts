@@ -2,7 +2,7 @@ import type { Pool, RowDataPacket } from "mysql2/promise";
 import {
   evaluateCheckInWindow,
   eventEndWallTime,
-  normalizeWallDateTimeFromDb,
+  storedUtcToEventWall,
   type CheckInWindowEvaluation,
   type WallDateTime,
 } from "../shared/checkInWindow.js";
@@ -48,18 +48,20 @@ export async function loadEventCheckInContext(
   const row = rows[0];
   if (!row) return null;
 
+  const timezone = String(row.timezone || "America/Mexico_City");
+  // Stored values are UTC; the window is evaluated in the event's local wall clock.
   return {
     eventId: Number(row.event_id),
     title: String(row.title),
     status: String(row.status ?? "draft"),
-    startDate: normalizeWallDateTimeFromDb(row.start_date),
-    endDate: row.end_date ? normalizeWallDateTimeFromDb(row.end_date) : null,
-    timezone: String(row.timezone || "America/Mexico_City"),
+    startDate: storedUtcToEventWall(row.start_date, timezone),
+    endDate: row.end_date ? storedUtcToEventWall(row.end_date, timezone) : null,
+    timezone,
     checkInOpensAt: row.check_in_opens_at
-      ? normalizeWallDateTimeFromDb(row.check_in_opens_at)
+      ? storedUtcToEventWall(row.check_in_opens_at, timezone)
       : null,
     checkInClosesAt: row.check_in_closes_at
-      ? normalizeWallDateTimeFromDb(row.check_in_closes_at)
+      ? storedUtcToEventWall(row.check_in_closes_at, timezone)
       : null,
   };
 }

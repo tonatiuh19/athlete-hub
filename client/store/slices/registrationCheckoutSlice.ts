@@ -1,4 +1,5 @@
 import { createAsyncThunk, createSlice, type PayloadAction } from "@reduxjs/toolkit";
+import { extractApiErrorMessage } from "@/utils/apiError";
 import api, { athleteAuthHeaders } from "@/lib/api";
 import { shouldInvalidateCheckoutForDiscount } from "@/utils/registrationCheckoutDiscount";
 import type {
@@ -41,6 +42,8 @@ interface RegistrationCheckoutState {
   loadingConfirm: boolean;
   loadingResume: boolean;
   loadingDiscount: boolean;
+  /** Rejection message for the last discount-code validation (shown under the field). */
+  discountError: string | null;
   joiningWaitlist: boolean;
   waitlistMode: boolean;
   waitlistClaimMode: boolean;
@@ -74,6 +77,7 @@ const initialState: RegistrationCheckoutState = {
   loadingConfirm: false,
   loadingResume: false,
   loadingDiscount: false,
+  discountError: null,
   joiningWaitlist: false,
   waitlistMode: false,
   waitlistClaimMode: false,
@@ -108,16 +112,21 @@ export const validateDiscountCode = createAsyncThunk<
   DiscountValidateResponse,
   { slug: string; code: string; categoryId: number },
   { rejectValue: string }
->("registrationCheckout/validateDiscount", async (payload, { rejectWithValue }) => {
+>("registrationCheckout/validateDiscount", async (payload, { getState, rejectWithValue }) => {
   try {
+    const simulationToken = (getState() as { registrationCheckout: { simulationToken: string | null } })
+      .registrationCheckout.simulationToken;
     const { data } = await api.post<DiscountValidateResponse>(
       `/events/${payload.slug}/discount/validate`,
-      { code: payload.code, categoryId: payload.categoryId },
+      {
+        code: payload.code,
+        categoryId: payload.categoryId,
+        simulationToken: simulationToken || undefined,
+      },
     );
     return data;
   } catch (e: unknown) {
-    const err = e as { response?: { data?: { error?: string } } };
-    return rejectWithValue(err?.response?.data?.error || "Invalid discount code");
+    return rejectWithValue(extractApiErrorMessage(e, "Invalid discount code"));
   }
 });
 
@@ -125,11 +134,13 @@ export const joinEventWaitlist = createAsyncThunk<
   WaitlistEntry,
   { slug: string; categoryId: number },
   { rejectValue: string }
->("registrationCheckout/joinWaitlist", async (payload, { rejectWithValue }) => {
+>("registrationCheckout/joinWaitlist", async (payload, { getState, rejectWithValue }) => {
   try {
+    const simulationToken = (getState() as { registrationCheckout: { simulationToken: string | null } })
+      .registrationCheckout.simulationToken;
     const { data } = await api.post<{ entry: WaitlistEntry }>(
       `/events/${payload.slug}/waitlist`,
-      { categoryId: payload.categoryId },
+      { categoryId: payload.categoryId, simulationToken: simulationToken || undefined },
       athleteRequest,
     );
     return data.entry;
@@ -159,6 +170,8 @@ export const createRegistrationCheckout = createAsyncThunk<
       values: Record<string, string | boolean | Record<string, unknown>>;
     }>;
     simulationToken?: string | null;
+    /** v2 fee plan: method the fee is priced for (card default). */
+    paymentMethod?: "card" | "oxxo" | "spei";
   },
   { rejectValue: string | { code?: string; message: string } }
 >("registrationCheckout/createCheckout", async (payload, { rejectWithValue }) => {
@@ -177,6 +190,7 @@ export const createRegistrationCheckout = createAsyncThunk<
         selectedExtras: payload.selectedExtras,
         extraFieldAnswers: payload.extraFieldAnswers,
         simulationToken: payload.simulationToken || undefined,
+        paymentMethod: payload.paymentMethod,
       },
       athleteRequest,
     );
@@ -227,6 +241,51 @@ export const applyCheckoutMsiPlan = createAsyncThunk<
     return rejectWithValue(
       err?.response?.data?.error || "Could not update installment plan",
     );
+  }
+});
+
+/** v2 fee plan: reprice a pending checkout for card / OXXO / SPEI (Stripe rail). */
+export const applyCheckoutPaymentMethod = createAsyncThunk<
+  RegistrationCheckoutResponse,
+  {
+    slug: string;
+    paymentPublicUuid: string;
+    paymentMethod: "card" | "oxxo" | "spei";
+  },
+  { rejectValue: string }
+>("registrationCheckout/applyPaymentMethod", async (payload, { rejectWithValue }) => {
+  try {
+    const { data } = await api.post<RegistrationCheckoutResponse>(
+      `/events/${payload.slug}/register/checkout/payment-method`,
+      {
+        paymentPublicUuid: payload.paymentPublicUuid,
+        paymentMethod: payload.paymentMethod,
+      },
+      athleteRequest,
+    );
+    return data;
+  } catch (e: unknown) {
+    const err = e as { response?: { data?: { error?: string } } };
+    return rejectWithValue(err?.response?.data?.error || "Could not change payment method");
+  }
+});
+
+/** OXXO voucher / SPEI CLABE issued — server verifies with Stripe and holds the spot. */
+export const reportAsyncPaymentIssued = createAsyncThunk<
+  { held: boolean },
+  { slug: string; paymentPublicUuid: string },
+  { rejectValue: string }
+>("registrationCheckout/reportAsyncIssued", async (payload, { rejectWithValue }) => {
+  try {
+    const { data } = await api.post<{ ok: boolean; held: boolean }>(
+      `/events/${payload.slug}/register/checkout/async-issued`,
+      { paymentPublicUuid: payload.paymentPublicUuid },
+      athleteRequest,
+    );
+    return { held: data.held };
+  } catch (e: unknown) {
+    const err = e as { response?: { data?: { error?: string } } };
+    return rejectWithValue(err?.response?.data?.error || "Could not reserve your spot");
   }
 });
 
@@ -347,6 +406,7 @@ const slice = createSlice({
       state.checkout = null;
       state.discountPreview = null;
       state.discountCode = "";
+      state.discountError = null;
       state.waitlistJoined = null;
       state.confirmResult = null;
       state.waiverAcceptance = null;
@@ -413,12 +473,19 @@ const slice = createSlice({
       state.checkout = null;
       state.error = null;
     },
+    /** Swap a resume stub for the hydrated category (same id) once event detail loads. */
+    syncWizardCategory(state, action: PayloadAction<EventCategory>) {
+      if (state.category?.id === action.payload.id) {
+        state.category = action.payload;
+      }
+    },
     setCheckoutError(state, action: PayloadAction<string | null>) {
       state.error = action.payload;
     },
     setDiscountCodeInput(state, action: PayloadAction<string>) {
       state.discountCode = action.payload;
       state.discountPreview = null;
+      state.discountError = null;
       // Do not invalidate checkout while the user is typing — wait for Apply.
     },
     clearDiscountPreview(state) {
@@ -457,7 +524,7 @@ const slice = createSlice({
 
     b.addCase(validateDiscountCode.pending, (s) => {
       s.loadingDiscount = true;
-      s.error = null;
+      s.discountError = null;
     });
     b.addCase(validateDiscountCode.fulfilled, (s, a) => {
       s.loadingDiscount = false;
@@ -473,7 +540,7 @@ const slice = createSlice({
     b.addCase(validateDiscountCode.rejected, (s, a) => {
       s.loadingDiscount = false;
       s.discountPreview = null;
-      s.error = a.payload || "Invalid discount code";
+      s.discountError = a.payload || "Invalid discount code";
     });
 
     b.addCase(joinEventWaitlist.pending, (s) => {
@@ -524,6 +591,22 @@ const slice = createSlice({
     b.addCase(applyCheckoutMsiPlan.rejected, (s, a) => {
       s.loadingMsiPlan = false;
       s.error = a.payload || "Could not update installment plan";
+    });
+
+    b.addCase(applyCheckoutPaymentMethod.pending, (s) => {
+      s.loadingMsiPlan = true;
+      s.error = null;
+    });
+    b.addCase(applyCheckoutPaymentMethod.fulfilled, (s, a) => {
+      s.loadingMsiPlan = false;
+      s.checkout = {
+        ...a.payload,
+        fieldValues: s.checkout?.fieldValues ?? a.payload.fieldValues,
+      };
+    });
+    b.addCase(applyCheckoutPaymentMethod.rejected, (s, a) => {
+      s.loadingMsiPlan = false;
+      s.error = a.payload || "Could not change payment method";
     });
 
     b.addCase(confirmRegistration.pending, (s) => {
@@ -608,6 +691,7 @@ export const {
   setCheckoutError,
   setDiscountCodeInput,
   clearDiscountPreview,
+  syncWizardCategory,
   setPaymentFailure,
   resetCheckoutSession,
 } = slice.actions;

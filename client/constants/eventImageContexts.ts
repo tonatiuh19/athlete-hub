@@ -23,6 +23,11 @@ export interface EventImageAspectOption {
   labelKey: string;
   /** width / height; omit for free-form crop */
   aspect?: number;
+  /**
+   * Start zoomed out so the whole image fits the frame; zooming below 100% adds
+   * transparent padding instead of cutting the image (logos).
+   */
+  fit?: boolean;
 }
 
 export interface EventImagePreviewContext {
@@ -57,6 +62,7 @@ export const EVENT_IMAGE_ASPECT_OPTIONS: Record<EventImageRole, EventImageAspect
     { id: "card", labelKey: "staffPortal.eventEdit.imageCrop.aspect.card", aspect: 16 / 10 },
   ],
   sponsor: [
+    { id: "fit", labelKey: "staffPortal.eventEdit.imageCrop.aspect.logoFit", aspect: 3 / 1, fit: true },
     { id: "wide", labelKey: "staffPortal.eventEdit.imageCrop.aspect.logoWide", aspect: 3 / 1 },
     { id: "square", labelKey: "staffPortal.eventEdit.imageCrop.aspect.square", aspect: 1 },
     { id: "free", labelKey: "staffPortal.eventEdit.imageCrop.aspect.free" },
@@ -132,13 +138,14 @@ export const EVENT_IMAGE_PREVIEW_CONTEXTS: Record<EventImageRole, EventImagePrev
       variant: "detail-hero",
     },
   ],
+  // Width-only frames: the aspect box sets the height (a fixed h-* clipped tall logos).
   sponsor: [
     {
       id: "sponsor-inline",
       labelKey: "staffPortal.eventEdit.imageCrop.preview.sponsorInline",
       aspect: "3/1",
       objectFit: "contain",
-      frameClass: "h-8 max-w-[160px]",
+      frameClass: "w-[108px]",
       variant: "sponsor-inline",
     },
     {
@@ -146,7 +153,7 @@ export const EVENT_IMAGE_PREVIEW_CONTEXTS: Record<EventImageRole, EventImagePrev
       labelKey: "staffPortal.eventEdit.imageCrop.preview.sponsorCompact",
       aspect: "3/1",
       objectFit: "contain",
-      frameClass: "h-10 max-w-[200px]",
+      frameClass: "w-[144px]",
       variant: "sponsor-compact",
     },
     {
@@ -154,7 +161,7 @@ export const EVENT_IMAGE_PREVIEW_CONTEXTS: Record<EventImageRole, EventImagePrev
       labelKey: "staffPortal.eventEdit.imageCrop.preview.sponsorTitle",
       aspect: "2/1",
       objectFit: "contain",
-      frameClass: "h-12 max-w-[240px]",
+      frameClass: "w-[128px]",
       variant: "sponsor-compact",
     },
   ],

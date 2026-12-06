@@ -19,21 +19,16 @@ import {
   Users,
   Medal,
 } from "lucide-react";
-import LanguageSwitcher from "@/components/LanguageSwitcher";
 import TribooLogo from "@/components/brand/TribooLogo";
 import EventRegistrationWizard from "@/components/events/registration/EventRegistrationWizard";
 import GroupRegistrationWizard from "@/components/events/registration/GroupRegistrationWizard";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   fetchAthleteMe,
-  updateAthleteLanguage,
 } from "@/store/slices/athleteAuthSlice";
 import { claimGuestRegistration } from "@/store/slices/athletePortalSlice";
 import { useAthleteLogout } from "@/hooks/useAthleteLogout";
 import { dismissRegistrationWizard } from "@/utils/dismissRegistrationWizard";
-import type { AppLocale } from "@shared/i18n";
-import { useThemePersistence } from "@/hooks/use-theme-persistence";
-import ThemeToggle from "@/components/ThemeToggle";
 import { athleteNeedsProfileCompletion } from "@/utils/athleteProfileCompletion";
 
 /** Routes where incomplete-profile redirect is skipped (must stay in sync with App.tsx). */
@@ -60,12 +55,6 @@ export default function AthleteLayout() {
   );
   const [mobileOpen, setMobileOpen] = useState(false);
   const { logout: handleLogout, loggingOut } = useAthleteLogout();
-  const persistTheme = useThemePersistence();
-
-  const persistLanguage = (locale: AppLocale) => {
-    void dispatch(updateAthleteLanguage(locale));
-  };
-
   // Success modal must not follow athletes into the portal.
   useEffect(() => {
     if (
@@ -255,8 +244,6 @@ export default function AthleteLayout() {
             className="h-8 max-w-[150px]"
           />
           <div className="flex items-center gap-2">
-            <LanguageSwitcher variant="compact" onLanguageChange={persistLanguage} />
-            <ThemeToggle variant="compact" onThemeChange={persistTheme} />
             <button type="button" onClick={() => setMobileOpen(!mobileOpen)}>
               {mobileOpen ? (
                 <X className="w-6 h-6" />
@@ -284,10 +271,6 @@ export default function AthleteLayout() {
         )}
 
         <main className="flex-1 p-4 md:p-8 min-w-0 w-full max-w-full overflow-x-clip">
-          <div className="hidden lg:flex justify-end gap-2 mb-4">
-            <ThemeToggle variant="ghost" onThemeChange={persistTheme} />
-            <LanguageSwitcher variant="ghost" onLanguageChange={persistLanguage} />
-          </div>
           <Suspense fallback={<AthletePageFallback />}>
             <Outlet />
           </Suspense>

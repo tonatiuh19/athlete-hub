@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { format } from "date-fns";
 import { Calendar, Clock, Loader2, QrCode, ArrowRightLeft, Sparkles, ShieldAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -23,11 +23,14 @@ import PurchaserQrWallet from "@/components/shared/PurchaserQrWallet";
 import { Badge } from "@/components/ui/badge";
 import { getDateFnsLocale, getNumberLocale } from "@/utils/dateLocale";
 import type { RegistrationItem, WaitlistEntry } from "@shared/api";
+import { formatMoneyCents } from "@/utils/eventFormat";
+import { registrationEventPath } from "@/utils/registrationSessionStorage";
 
 export default function AthleteRegistrations() {
   const { t, i18n } = useTranslation();
   const { toast } = useToast();
   const dispatch = useAppDispatch();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const {
     registrations,
@@ -126,14 +129,23 @@ export default function AthleteRegistrations() {
 
   const handleClaimSpot = async (entry: WaitlistEntry) => {
     if (!entry.event_slug || !entry.event_category_id) return;
+    // Simulations have no public detail: claim on their private page.
+    if (entry.simulation_access_token) {
+      navigate(
+        `${registrationEventPath({ eventSlug: entry.event_slug, simulationToken: entry.simulation_access_token })}?claimWaitlist=${entry.id}&category=${entry.event_category_id}`,
+      );
+      return;
+    }
     setClaimingId(entry.id);
     try {
       const result = await dispatch(fetchEventDetail(entry.event_slug));
-      if (!fetchEventDetail.fulfilled.match(result)) return;
-      const category = result.payload.categories.find(
-        (c) => c.id === entry.event_category_id,
-      );
-      if (!category) return;
+      const category = fetchEventDetail.fulfilled.match(result)
+        ? result.payload.categories.find((c) => c.id === entry.event_category_id)
+        : undefined;
+      if (!category) {
+        toast({ variant: "destructive", title: t("athletePortal.waitlist.claimFailed") });
+        return;
+      }
       dispatch(
         openRegistrationWizard({
           slug: entry.event_slug,
@@ -246,7 +258,12 @@ export default function AthleteRegistrations() {
                     ) : null}
                     {entry.event_slug ? (
                       <Button asChild size="sm" variant="outline">
-                        <Link to={`/events/${entry.event_slug}`}>
+                        <Link
+                          to={registrationEventPath({
+                            eventSlug: entry.event_slug,
+                            simulationToken: entry.simulation_access_token,
+                          })}
+                        >
                           {t("athletePortal.waitlist.viewEvent")}
                         </Link>
                       </Button>
@@ -318,7 +335,7 @@ export default function AthleteRegistrations() {
               </div>
               <div className="flex flex-col items-stretch sm:items-end gap-2 shrink-0 w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-0 border-border/60">
                 <div className="text-lg font-bold text-primary sm:text-right">
-                  ${(r.total_cents / 100).toLocaleString(numLocale)} MXN
+                  ${formatMoneyCents(r.total_cents, numLocale)} MXN
                 </div>
                 <div className="flex flex-wrap gap-2 justify-end">
                   {r.waiver_outdated ? (

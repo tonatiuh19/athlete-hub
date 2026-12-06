@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import PreferenceControls from "@/components/PreferenceControls";
 import { Link } from "react-router-dom";
 import { useFormik } from "formik";
 import * as Yup from "yup";
@@ -10,13 +11,14 @@ import {
   CreditCard,
   ChevronRight,
   Loader2,
-  Phone,
   MapPin,
   HeartPulse,
   Save,
 } from "lucide-react";
 import DatePickerField from "@/components/ui/date-picker-field";
 import { Input } from "@/components/ui/input";
+import { PhoneInput } from "@/components/ui/phone-input";
+import { optionalPhoneSchema } from "@/validation/phoneSchema";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,26 +31,26 @@ import {
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   fetchAthleteMe,
-  updateAthleteLanguage,
   updateAthleteProfile,
   clearAthleteError,
 } from "@/store/slices/athleteAuthSlice";
-import { LOCALE_LABELS, normalizeLocale, type AppLocale } from "@shared/i18n";
 import ProfileAvatarUpload from "@/components/athlete/ProfileAvatarUpload";
 import PortalErrorAlert from "@/components/athlete/PortalErrorAlert";
 import {
-  ATHLETE_GENDERS,
   ATHLETE_SHIRT_SIZES,
-  type AthleteGender,
+  SELECTABLE_ATHLETE_GENDERS,
+  isSelectableAthleteGender,
   type AthleteShirtSize,
+  type SelectableAthleteGender,
 } from "@shared/api";
+import { athleteGenderSchema } from "@/validation/athleteOnboardingSchema";
 
 type ProfileFormValues = {
   firstName: string;
   lastName: string;
   phone: string;
   dateOfBirth: string;
-  gender: AthleteGender | "";
+  gender: SelectableAthleteGender | "";
   shirtSize: AthleteShirtSize | "";
   country: string;
   city: string;
@@ -62,14 +64,12 @@ function emptyToNull(value: string): string | null {
 }
 
 export default function AthleteProfile() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const { user, loading, updatingProfile, error } = useAppSelector(
     (s) => s.athleteAuth,
   );
-  const [languageSaved, setLanguageSaved] = useState(false);
   const [profileSaved, setProfileSaved] = useState(false);
-  const current = normalizeLocale(i18n.language);
 
   useEffect(() => {
     dispatch(fetchAthleteMe());
@@ -86,9 +86,8 @@ export default function AthleteProfile() {
           .trim()
           .required(t("athletePortal.profile.validation.lastNameRequired"))
           .max(100, t("athletePortal.profile.validation.maxLength")),
-        phone: Yup.string()
-          .trim()
-          .max(20, t("athletePortal.profile.validation.phoneMax")),
+        phone: optionalPhoneSchema(t("common.invalidPhone")),
+        gender: athleteGenderSchema(t),
         dateOfBirth: Yup.string().matches(
           /^$|^\d{4}-\d{2}-\d{2}$/,
           t("athletePortal.profile.validation.dateFormat"),
@@ -102,9 +101,7 @@ export default function AthleteProfile() {
         emergencyContactName: Yup.string()
           .trim()
           .max(200, t("athletePortal.profile.validation.maxLength")),
-        emergencyContactPhone: Yup.string()
-          .trim()
-          .max(20, t("athletePortal.profile.validation.phoneMax")),
+        emergencyContactPhone: optionalPhoneSchema(t("common.invalidPhone")),
       }),
     [t],
   );
@@ -116,7 +113,8 @@ export default function AthleteProfile() {
       lastName: user?.lastName ?? "",
       phone: user?.phone ?? "",
       dateOfBirth: user?.dateOfBirth ?? "",
-      gender: user?.gender ?? "",
+      // Legacy other / prefer_not_to_say must be re-chosen as male/female.
+      gender: isSelectableAthleteGender(user?.gender) ? user.gender : "",
       shirtSize: user?.shirtSize ?? "",
       country: user?.country ?? "MX",
       city: user?.city ?? "",
@@ -147,13 +145,6 @@ export default function AthleteProfile() {
       }
     },
   });
-
-  const handleLanguageChange = async (locale: AppLocale) => {
-    await i18n.changeLanguage(locale);
-    await dispatch(updateAthleteLanguage(locale));
-    setLanguageSaved(true);
-    setTimeout(() => setLanguageSaved(false), 2000);
-  };
 
   if (loading && !user) {
     return (
@@ -248,16 +239,13 @@ export default function AthleteProfile() {
           <div className="space-y-2">
             <Label htmlFor="phone">{t("athletePortal.profile.phoneLabel")}</Label>
             <div className="relative">
-              <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-              <Input
+              <PhoneInput
                 id="phone"
                 name="phone"
-                type="tel"
                 value={formik.values.phone}
-                onChange={formik.handleChange}
-                onBlur={formik.handleBlur}
-                className="pl-9"
-                placeholder={t("auth.athlete.phonePlaceholder")}
+                onChange={(v) => void formik.setFieldValue("phone", v)}
+                onBlur={() => void formik.setFieldTouched("phone", true)}
+                invalid={Boolean(formik.touched.phone && formik.errors.phone)}
               />
             </div>
             {formik.touched.phone && formik.errors.phone ? (
@@ -286,25 +274,23 @@ export default function AthleteProfile() {
           <div className="space-y-2">
             <Label>{t("athletePortal.profile.genderLabel")}</Label>
             <Select
-              value={formik.values.gender || "unset"}
-              onValueChange={(v) =>
-                formik.setFieldValue("gender", v === "unset" ? "" : v)
-              }
+              value={formik.values.gender || undefined}
+              onValueChange={(v) => formik.setFieldValue("gender", v)}
             >
               <SelectTrigger>
                 <SelectValue placeholder={t("athletePortal.profile.selectPlaceholder")} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="unset">
-                  {t("athletePortal.profile.notSpecified")}
-                </SelectItem>
-                {ATHLETE_GENDERS.map((g) => (
+                {SELECTABLE_ATHLETE_GENDERS.map((g) => (
                   <SelectItem key={g} value={g}>
                     {t(`athletePortal.profile.gender.${g}`)}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
+            {formik.touched.gender && formik.errors.gender ? (
+              <p className="text-xs text-destructive">{formik.errors.gender}</p>
+            ) : null}
           </div>
           <div className="space-y-2">
             <Label>{t("athletePortal.profile.shirtSizeLabel")}</Label>
@@ -391,14 +377,19 @@ export default function AthleteProfile() {
             <Label htmlFor="emergencyContactPhone">
               {t("athletePortal.profile.emergencyPhoneLabel")}
             </Label>
-            <Input
+            <PhoneInput
               id="emergencyContactPhone"
               name="emergencyContactPhone"
-              type="tel"
               value={formik.values.emergencyContactPhone}
-              onChange={formik.handleChange}
-              onBlur={formik.handleBlur}
+              onChange={(v) => void formik.setFieldValue("emergencyContactPhone", v)}
+              onBlur={() => void formik.setFieldTouched("emergencyContactPhone", true)}
+              invalid={Boolean(
+                formik.touched.emergencyContactPhone && formik.errors.emergencyContactPhone,
+              )}
             />
+            {formik.touched.emergencyContactPhone && formik.errors.emergencyContactPhone ? (
+              <p className="text-xs text-destructive">{formik.errors.emergencyContactPhone}</p>
+            ) : null}
           </div>
         </div>
 
@@ -422,30 +413,7 @@ export default function AthleteProfile() {
         ) : null}
       </form>
 
-      <div className="card-sport p-6">
-        <label className="block text-sm font-medium mb-3">
-          {t("athletePortal.profile.language")}
-        </label>
-        <div className="flex gap-2">
-          {(["es", "en"] as AppLocale[]).map((locale) => (
-            <button
-              key={locale}
-              type="button"
-              onClick={() => handleLanguageChange(locale)}
-              className={`flex-1 py-2.5 rounded-xl text-sm font-medium border transition-all ${
-                current === locale
-                  ? "bg-cyan text-navy-deep border-cyan"
-                  : "border-border text-muted-foreground hover:border-cyan/40"
-              }`}
-            >
-              {LOCALE_LABELS[locale]}
-            </button>
-          ))}
-        </div>
-        {languageSaved && (
-          <p className="text-xs text-primary mt-2">{t("athletePortal.profile.languageSaved")}</p>
-        )}
-      </div>
+      <PreferenceControls />
 
       <Link
         to="/portal/payment-methods"

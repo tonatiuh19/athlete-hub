@@ -13,7 +13,8 @@ interface HomeEventsMapSectionProps {
 }
 
 const MOBILE_MAP_HEIGHT = 200;
-const DESKTOP_MAP_HEIGHT = 520;
+// Shorter than a full screen so the page keeps scrolling past it comfortably.
+const DESKTOP_MAP_HEIGHT = 380;
 
 function MapSkeleton({ height }: { height: number }) {
   return (
@@ -143,6 +144,7 @@ export default function HomeEventsMapSection({ events }: HomeEventsMapSectionPro
                 events={mappableEvents}
                 height={mapHeight}
                 className="w-full border-0 rounded-none"
+                wheelZoomOnClick
               />
             ) : (
               <MapSkeleton height={mapHeight} />

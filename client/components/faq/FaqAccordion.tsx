@@ -1,4 +1,5 @@
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 import {
   Accordion,
   AccordionContent,
@@ -38,7 +39,20 @@ function FaqItems({
             {t(`faq.items.${key}.question`)}
           </AccordionTrigger>
           <AccordionContent className="text-muted-foreground leading-relaxed text-sm md:text-base pb-5">
-            {t(`faq.items.${key}.answer`)}
+            {/* Answers may link to key pages, e.g. <signup>Empezar gratis</signup>. */}
+            <Trans
+              i18nKey={`faq.items.${key}.answer`}
+              components={{
+                strong: <strong className="font-semibold text-foreground" />,
+                organize: <Link to="/organizers/start" className="font-semibold text-primary hover:underline" />,
+                signup: (
+                  <Link
+                    to="/organizers/signup?step=owner"
+                    className="font-semibold text-primary hover:underline"
+                  />
+                ),
+              }}
+            />
           </AccordionContent>
         </AccordionItem>
       ))}

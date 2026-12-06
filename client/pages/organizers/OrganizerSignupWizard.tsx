@@ -31,6 +31,8 @@ import { requestStaffOtp, verifyStaffOtp } from "@/store/slices/staffAuthSlice";
 import { isOrganizerCitySelectionValid } from "@/utils/geoCityValidation";
 import LegalConsentNotice from "@/components/legal/LegalConsentNotice";
 import { legalTermsAcceptanceSchema } from "@/validation/legalConsentSchema";
+import { optionalPhoneSchema } from "@/validation/phoneSchema";
+import { PhoneInput } from "@/components/ui/phone-input";
 import type { OrganizerExpectedSizeBand } from "@shared/api";
 
 const STEP_ORDER: OrganizerSignupStep[] = [
@@ -45,6 +47,12 @@ function stepProgress(step: OrganizerSignupStep): number {
   const idx = STEP_ORDER.indexOf(step);
   if (idx <= 0) return 0;
   return Math.round((idx / (STEP_ORDER.length - 1)) * 100);
+}
+
+/** `YYYY-MM` for the current month — the earliest valid "approximate date". */
+function currentMonthValue(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 }
 
 function stepNumber(step: OrganizerSignupStep): number {
@@ -75,6 +83,11 @@ export default function OrganizerSignupWizard() {
       dispatch(setOrganizerSignupStep("owner"));
     }
   }, [skipWelcome, step, dispatch]);
+
+  // Each step starts at the top (long steps on phones otherwise open mid-page).
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }, [step]);
 
   useEffect(() => {
     if (step === "verify" && !otpRequested) {
@@ -114,7 +127,7 @@ export default function OrganizerSignupWizard() {
       ownerEmail: Yup.string()
         .email(t("common.invalidEmail"))
         .required(t("common.required")),
-      ownerPhone: Yup.string(),
+      ownerPhone: optionalPhoneSchema(t("common.invalidPhone")),
     }),
     onSubmit: (values) => {
       dispatch(patchOrganizerSignupForm(values));
@@ -136,7 +149,7 @@ export default function OrganizerSignupWizard() {
     validationSchema: Yup.object({
       name: Yup.string().trim().required(t("common.required")),
       email: Yup.string().email(t("common.invalidEmail")),
-      phone: Yup.string(),
+      phone: optionalPhoneSchema(t("common.invalidPhone")),
       city: Yup.string().trim().required(t("common.required")),
     }),
     onSubmit: (values) => {
@@ -167,6 +180,11 @@ export default function OrganizerSignupWizard() {
       eventName: Yup.string()
         .trim()
         .max(200, t("organizerSignup.errors.eventNameTooLong")),
+      roughDate: Yup.string().test(
+        "not-past-month",
+        t("organizerSignup.errors.roughDatePast"),
+        (value) => !value || value >= currentMonthValue(),
+      ),
       acceptedTerms: legalTermsAcceptanceSchema(t),
     }),
     onSubmit: async (values) => {
@@ -308,14 +326,17 @@ export default function OrganizerSignupWizard() {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="owner-phone">{t("organizerSignup.owner.phoneOptional")}</Label>
-              <Input
+              <PhoneInput
                 id="owner-phone"
-                type="tel"
                 className="h-12"
-                autoComplete="tel"
-                placeholder="+52 …"
-                {...ownerForm.getFieldProps("ownerPhone")}
+                value={ownerForm.values.ownerPhone}
+                onChange={(v) => void ownerForm.setFieldValue("ownerPhone", v)}
+                onBlur={() => void ownerForm.setFieldTouched("ownerPhone", true)}
+                invalid={Boolean(ownerForm.submitCount > 0 && ownerForm.errors.ownerPhone)}
               />
+              {ownerForm.submitCount > 0 && ownerForm.errors.ownerPhone ? (
+                <p className="text-xs text-destructive">{ownerForm.errors.ownerPhone}</p>
+              ) : null}
             </div>
             <WizardNav
               onBack={() =>
@@ -373,13 +394,27 @@ export default function OrganizerSignupWizard() {
                 id="org-email"
                 type="email"
                 className="h-12"
-                placeholder={form.ownerEmail || t("organizerSignup.organization.emailPlaceholder")}
+                placeholder={t("organizerSignup.organization.emailPlaceholder")}
+                aria-describedby="org-email-hint"
                 {...orgForm.getFieldProps("email")}
               />
+              <p id="org-email-hint" className="text-xs text-muted-foreground">
+                {t("organizerSignup.organization.emailHint")}
+              </p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="org-phone">{t("organizerSignup.organization.phoneOptional")}</Label>
-              <Input id="org-phone" type="tel" className="h-12" {...orgForm.getFieldProps("phone")} />
+              <PhoneInput
+                id="org-phone"
+                className="h-12"
+                value={orgForm.values.phone}
+                onChange={(v) => void orgForm.setFieldValue("phone", v)}
+                onBlur={() => void orgForm.setFieldTouched("phone", true)}
+                invalid={Boolean(orgForm.submitCount > 0 && orgForm.errors.phone)}
+              />
+              {orgForm.submitCount > 0 && orgForm.errors.phone ? (
+                <p className="text-xs text-destructive">{orgForm.errors.phone}</p>
+              ) : null}
             </div>
             <WizardNav
               onBack={() => dispatch(setOrganizerSignupStep("owner"))}
@@ -432,9 +467,13 @@ export default function OrganizerSignupWizard() {
               <Input
                 id="rough-date"
                 type="month"
+                min={currentMonthValue()}
                 className="h-12"
                 {...intakeForm.getFieldProps("roughDate")}
               />
+              {intakeForm.errors.roughDate && (intakeForm.touched.roughDate || intakeForm.submitCount > 0) ? (
+                <p className="text-xs text-destructive">{intakeForm.errors.roughDate}</p>
+              ) : null}
             </div>
             <div className="space-y-2">
               <Label>{t("organizerSignup.intake.sizeOptional")}</Label>

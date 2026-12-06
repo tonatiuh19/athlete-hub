@@ -1,5 +1,5 @@
-import { useState, useMemo } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useState, useMemo, useEffect } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useFormik } from "formik";
 import * as Yup from "yup";
 import { useTranslation } from "react-i18next";
@@ -18,18 +18,37 @@ import AuthPageHeader from "@/components/auth/AuthPageHeader";
 import AuthFormBrandMark from "@/components/auth/AuthFormBrandMark";
 import AuthFormError from "@/components/auth/AuthFormError";
 import { STAFF_LOGIN_VIDEO_URL } from "@/constants/tribooBrand";
-import LanguageSwitcher from "@/components/LanguageSwitcher";
+import PreferenceControls from "@/components/PreferenceControls";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { requestStaffOtp, verifyStaffOtp } from "@/store/slices/staffAuthSlice";
+import { getStaffToken } from "@/lib/api";
 
 export default function StaffLogin() {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
-  const { requestingOtp, verifyingOtp, error, otpSentTo } = useAppSelector(
+  // Email links (e.g. the welcome email) prefill `?email=` so staff never retype it.
+  const [searchParams] = useSearchParams();
+  const prefillEmail = (searchParams.get("email") ?? "").trim().toLowerCase();
+  // Set by the API client when an admin suspended/archived this organization mid-session.
+  const blockedParam = searchParams.get("blocked");
+  const blockedMessage =
+    blockedParam === "organizer_suspended"
+      ? t("api.errors.organizerSuspended")
+      : blockedParam === "organizer_archived"
+        ? t("api.errors.organizerArchived")
+        : null;
+  const { requestingOtp, verifyingOtp, error, otpSentTo, token } = useAppSelector(
     (s) => s.staffAuth,
   );
   const [step, setStep] = useState<"email" | "code">("email");
+
+  // Mirror athlete login: closing tabs keeps localStorage — don't show OTP if already signed in.
+  useEffect(() => {
+    if (token || getStaffToken()) {
+      navigate("/staff", { replace: true });
+    }
+  }, [token, navigate]);
 
   const stats = useMemo(
     () => [
@@ -63,7 +82,7 @@ export default function StaffLogin() {
   );
 
   const emailForm = useFormik({
-    initialValues: { email: "" },
+    initialValues: { email: prefillEmail },
     validateOnBlur: false,
     validateOnChange: false,
     validationSchema: Yup.object({
@@ -164,7 +183,7 @@ export default function StaffLogin() {
                   )}
                 </div>
 
-                <AuthFormError error={error} />
+                <AuthFormError error={error ?? blockedMessage} />
 
                 <button
                   type="submit"
@@ -244,7 +263,7 @@ export default function StaffLogin() {
             </span>
           </div>
           <div className="flex items-center justify-center mb-3">
-            <LanguageSwitcher variant="ghost" />
+            <PreferenceControls variant="footer" />
           </div>
           <p className="text-center text-[11px] text-muted-foreground/50">
             {t("common.copyright", { year: new Date().getFullYear() })}

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { loadStripe, type Stripe } from "@stripe/stripe-js";
+import { loadStripe, type Stripe, type StripeError } from "@stripe/stripe-js";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
-import { useTheme } from "next-themes";
-import { Loader2, Lock, Plus } from "lucide-react";
+import { useTheme } from "@/components/ThemeProvider";
+import { AlertCircle, Loader2, Lock, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import PaymentMethodCard from "@/components/payments/PaymentMethodCard";
@@ -10,6 +10,20 @@ import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { fetchPaymentMethods } from "@/store/slices/paymentMethodsSlice";
 import { stripePaymentElementOptions } from "@/lib/stripePaymentElementOptions";
 import { buildStripeAppearance } from "@/lib/stripeAppearance";
+import { normalizeLocale, stripeElementsLocale } from "@shared/i18n";
+
+/**
+ * Problems the athlete fixes in place (incomplete fields, declines, wrong CVC, failed 3DS):
+ * stay on the form with an inline message. Anything else is a real failure screen.
+ */
+function isRecoverableInline(error: StripeError): boolean {
+  return (
+    error.type === "validation_error" ||
+    error.type === "card_error" ||
+    // Failed / abandoned 3DS is not a card_error, but the fix is the same: retry or change card.
+    error.code === "payment_intent_authentication_failure"
+  );
+}
 
 interface StripePaymentFormProps {
   amountLabel: string;
@@ -20,6 +34,16 @@ interface StripePaymentFormProps {
   /** When saved-card confirm requires 3DS */
   actionClientSecret?: string | null;
   publishableKey?: string;
+  /** OXXO voucher / SPEI instructions issued — payment completes asynchronously. */
+  onAsyncPending?: (info: AsyncPaymentPendingInfo) => void;
+}
+
+export interface AsyncPaymentPendingInfo {
+  kind: "oxxo" | "spei";
+  /** Stripe-hosted voucher (OXXO) or transfer instructions (SPEI). */
+  hostedUrl: string | null;
+  /** Unix seconds (OXXO voucher expiry). */
+  expiresAt: number | null;
 }
 
 function PaymentFormInner({
@@ -30,12 +54,18 @@ function PaymentFormInner({
   onPayWithSavedCard,
   actionClientSecret,
   publishableKey,
+  onAsyncPending,
 }: StripePaymentFormProps) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const stripe = useStripe();
   const elements = useElements();
   const [processing, setProcessing] = useState(false);
+  const [elementReady, setElementReady] = useState(false);
+  const [elementComplete, setElementComplete] = useState(false);
+  const [inlineError, setInlineError] = useState<string | null>(null);
+  /** After a decline Stripe marks the field invalid itself — don't also say "complete your card". */
+  const [cardRejected, setCardRejected] = useState(false);
   const [useNewCard, setUseNewCard] = useState(false);
   const [actionStripe, setActionStripe] = useState<Stripe | null>(null);
   const [inlineActionSecret, setInlineActionSecret] = useState<string | null>(null);
@@ -71,9 +101,16 @@ function PaymentFormInner({
     };
   }, [activeActionSecret, publishableKey]);
 
-  const hasSavedCards = paymentMethods.length > 0;
+  const hasSavedCards = Boolean(onPayWithSavedCard) && (paymentMethods.length > 0);
   const showNewCardForm = !hasSavedCards || useNewCard;
   const needsAction = Boolean(activeActionSecret && actionStripe);
+
+  // Switching saved ↔ new card remounts the Payment Element: start from an empty state.
+  useEffect(() => {
+    setElementReady(false);
+    setElementComplete(false);
+    setInlineError(null);
+  }, [showNewCardForm]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -89,7 +126,13 @@ function PaymentFormInner({
     }
 
     if (!stripe || !elements) return;
+    // Belt and braces: the button is disabled until the Payment Element is complete.
+    if (!elementComplete) {
+      setInlineError(t("registrationWizard.payment.completeCardDetails"));
+      return;
+    }
 
+    setInlineError(null);
     setProcessing(true);
     const { error, paymentIntent } = await stripe.confirmPayment({
       elements,
@@ -101,11 +144,45 @@ function PaymentFormInner({
     setProcessing(false);
 
     if (error) {
+      if (isRecoverableInline(error)) {
+        setCardRejected(error.type !== "validation_error");
+        setInlineError(error.message || t("registrationWizard.payment.failed"));
+        return;
+      }
       onStripeError(error.message || t("registrationWizard.payment.failed"));
       return;
     }
+    // stripe-js types omit async-method next_action payloads; read them via a narrow shape.
+    const nextAction = paymentIntent?.next_action as
+      | {
+          type: string;
+          oxxo_display_details?: { hosted_voucher_url?: string; expires_after?: number };
+          display_bank_transfer_instructions?: { hosted_instructions_url?: string };
+        }
+      | null
+      | undefined;
     if (paymentIntent?.status === "succeeded") {
       onStripeSuccess(paymentIntent.id);
+    } else if (
+      paymentIntent?.status === "requires_action" &&
+      (nextAction?.type === "oxxo_display_details" ||
+        nextAction?.type === "display_bank_transfer_instructions")
+    ) {
+      // Async methods: Stripe.js already showed the voucher / CLABE; finalize via webhook.
+      onAsyncPending?.(
+        nextAction.type === "oxxo_display_details"
+          ? {
+              kind: "oxxo",
+              hostedUrl: nextAction.oxxo_display_details?.hosted_voucher_url ?? null,
+              expiresAt: nextAction.oxxo_display_details?.expires_after ?? null,
+            }
+          : {
+              kind: "spei",
+              hostedUrl:
+                nextAction.display_bank_transfer_instructions?.hosted_instructions_url ?? null,
+              expiresAt: null,
+            },
+      );
     } else if (
       paymentIntent?.status === "requires_action" &&
       paymentIntent.client_secret
@@ -125,6 +202,12 @@ function PaymentFormInner({
     );
     setProcessing(false);
     if (error) {
+      if (isRecoverableInline(error)) {
+        // Failed / cancelled 3DS: back to the card form to retry or use another card.
+        setInlineActionSecret(null);
+        setInlineError(error.message || t("registrationWizard.payment.failed"));
+        return;
+      }
       onStripeError(error.message || t("registrationWizard.payment.failed"));
       return;
     }
@@ -141,7 +224,7 @@ function PaymentFormInner({
   if (needsAction) {
     return (
       <div className="space-y-4">
-        <p className="text-sm text-amber-200 rounded-xl border border-amber-500/30 bg-amber-500/5 px-3 py-2">
+        <p className="text-sm text-primary rounded-xl border border-primary/30 bg-primary/5 px-3 py-2">
           {t("registrationWizard.payment.authenticationRequired")}
         </p>
         <Button
@@ -199,16 +282,34 @@ function PaymentFormInner({
             </button>
           ) : null}
           <div className="rounded-xl border border-border bg-card/60 p-4">
-            <PaymentElement options={stripePaymentElementOptions} />
+            <PaymentElement
+              options={stripePaymentElementOptions}
+              onReady={() => setElementReady(true)}
+              onChange={(event) => {
+                setElementComplete(event.complete);
+                setInlineError(null);
+                if (event.complete) setCardRejected(false);
+              }}
+            />
           </div>
         </>
+      ) : null}
+
+      {inlineError ? (
+        <p
+          role="alert"
+          className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          {inlineError}
+        </p>
       ) : null}
 
       <Button
         type="submit"
         disabled={
           busy ||
-          (showNewCardForm && (!stripe || !elements)) ||
+          (showNewCardForm && (!stripe || !elements || !elementReady || !elementComplete)) ||
           (!showNewCardForm && !selectedPmId)
         }
         className="w-full h-11 bg-gradient-to-r from-cyan to-blue-electric text-navy-deep font-bold"
@@ -222,6 +323,11 @@ function PaymentFormInner({
           </>
         )}
       </Button>
+      {showNewCardForm && elementReady && !elementComplete && !busy && !cardRejected ? (
+        <p className="text-xs text-center text-muted-foreground">
+          {t("registrationWizard.payment.completeCardDetails")}
+        </p>
+      ) : null}
       <p className="text-[10px] text-center text-muted-foreground flex items-center justify-center gap-1">
         <Lock className="w-3 h-3" />
         {t("registrationWizard.payment.secure")}
@@ -239,7 +345,9 @@ export default function StripeCheckout(props: StripeCheckoutProps) {
   const { clientSecret, publishableKey, ...rest } = props;
   const [stripePromise] = useState(() => loadStripe(publishableKey));
   const { resolvedTheme } = useTheme();
+  const { i18n } = useTranslation();
   const isDark = (resolvedTheme ?? "dark") !== "light";
+  const locale = stripeElementsLocale(normalizeLocale(i18n.language));
 
   if (!stripePromise || !clientSecret) return null;
 
@@ -248,6 +356,7 @@ export default function StripeCheckout(props: StripeCheckoutProps) {
       stripe={stripePromise}
       options={{
         clientSecret,
+        locale,
         appearance: buildStripeAppearance(isDark),
       }}
     >

@@ -72,13 +72,54 @@ describe("smoke: waiver validation against active event waivers", () => {
     });
   });
 
-  it("allows missing waiverVersion (backward compat) when waiver id matches", async () => {
-    const pool = waiverValidationPool();
-    const result = await validateWaiverSignaturesForEvent(pool, 42, [
-      { waiverId: 1, signature: WAIVER_ACCEPTANCE_SIGNATURE },
-      { waiverId: 2, signature: WAIVER_ACCEPTANCE_SIGNATURE },
+  it("requires only applicable adult waiver when context is adult", async () => {
+    const { createFixturePool } = await import("../helpers/mockDb");
+    const pool = createFixturePool([
+      {
+        match: /FROM event_waivers[\s\S]*is_active = 1/,
+        rows: [
+          {
+            id: 1,
+            title: "Adult",
+            version: 1,
+            audience: "adult",
+            category_ids: null,
+            sort_order: 0,
+          } as import("mysql2/promise").RowDataPacket,
+          {
+            id: 2,
+            title: "Minor",
+            version: 1,
+            audience: "minor",
+            category_ids: null,
+            sort_order: 1,
+          } as import("mysql2/promise").RowDataPacket,
+        ],
+      },
     ]);
-    expect(result).toEqual({ ok: true });
+    const ok = await validateWaiverSignaturesForEvent(
+      pool,
+      42,
+      [{ waiverId: 1, signature: WAIVER_ACCEPTANCE_SIGNATURE, waiverVersion: 1 }],
+      {
+        categoryId: 10,
+        dateOfBirth: "1990-05-01",
+        eventStartDate: "2026-11-08",
+      },
+    );
+    expect(ok).toEqual({ ok: true });
+
+    const wrong = await validateWaiverSignaturesForEvent(
+      pool,
+      42,
+      [{ waiverId: 2, signature: WAIVER_ACCEPTANCE_SIGNATURE, waiverVersion: 1 }],
+      {
+        categoryId: 10,
+        dateOfBirth: "1990-05-01",
+        eventStartDate: "2026-11-08",
+      },
+    );
+    expect(wrong).toEqual({ error: "All waivers must be accepted" });
   });
 });
 
@@ -117,5 +158,56 @@ describe("smoke: registration waiver status (check-in / portal outdated badge)",
     const status = await getRegistrationWaiverStatus(pool, FIXTURE_REGISTRATION_ID);
     expect(status.signed).toBe(false);
     expect(status.outdated).toBe(true);
+  });
+
+  it("ignores non-applicable minor waiver when registrant is adult", async () => {
+    const { createFixturePool, FIXTURE_EVENT_ID, FIXTURE_REGISTRATION_ID } = await import(
+      "../helpers/mockDb"
+    );
+    const pool = createFixturePool([
+      {
+        match: /FROM registrations r[\s\S]*JOIN events e/,
+        rows: [
+          {
+            event_id: FIXTURE_EVENT_ID,
+            event_category_id: 10,
+            waiver_signed_at: "2026-01-01T00:00:00.000Z",
+            requires_waiver: 1,
+            start_date: "2026-11-08",
+            date_of_birth: "1990-01-15",
+          } as import("mysql2/promise").RowDataPacket,
+        ],
+      },
+      {
+        match: /FROM event_waivers[\s\S]*is_active = 1/,
+        rows: [
+          {
+            id: 1,
+            title: "Adult",
+            version: 1,
+            audience: "adult",
+            category_ids: null,
+            sort_order: 0,
+          } as import("mysql2/promise").RowDataPacket,
+          {
+            id: 2,
+            title: "Minor",
+            version: 1,
+            audience: "minor",
+            category_ids: null,
+            sort_order: 1,
+          } as import("mysql2/promise").RowDataPacket,
+        ],
+      },
+      {
+        match: /FROM registration_waiver_signatures/,
+        rows: [
+          { waiver_id: 1, waiver_version_at_sign: 1 } as import("mysql2/promise").RowDataPacket,
+        ],
+      },
+    ]);
+    const status = await getRegistrationWaiverStatus(pool, FIXTURE_REGISTRATION_ID);
+    expect(status.outdated).toBe(false);
+    expect(status.signed).toBe(true);
   });
 });

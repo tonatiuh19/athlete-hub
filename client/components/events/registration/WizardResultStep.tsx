@@ -9,6 +9,8 @@ import { formatPriceMxn } from "@/utils/eventFormat";
 import { fireRegistrationCelebration } from "@/utils/celebrationConfetti";
 
 interface WizardResultStepProps {
+  /** Off for simulations — their links are private test pages. */
+  showInvite?: boolean;
   success: boolean;
   waitlistJoined?: WaitlistEntry | null;
   failureMessage?: string | null;
@@ -27,6 +29,7 @@ interface WizardResultStepProps {
 }
 
 export default function WizardResultStep({
+  showInvite = true,
   success,
   waitlistJoined,
   failureMessage,
@@ -140,7 +143,7 @@ export default function WizardResultStep({
         <h3 className="text-xl font-bold text-foreground">{t("registrationWizard.result.successTitle")}</h3>
         <p className="text-sm text-muted-foreground mt-2">{t("registrationWizard.result.successHint")}</p>
         {confirmationEmail ? (
-          <p className="text-sm text-accent mt-3 font-medium">
+          <p className="text-sm text-success mt-3 font-medium">
             {t("registrationWizard.result.confirmationEmailSent", { email: confirmationEmail })}
           </p>
         ) : null}
@@ -173,7 +176,7 @@ export default function WizardResultStep({
         </div>
       )}
 
-      {registration?.event_slug ? (
+      {showInvite && registration?.event_slug ? (
         <RegistrationInviteFriendsCard
           eventTitle={registration.event_title}
           eventSlug={registration.event_slug}

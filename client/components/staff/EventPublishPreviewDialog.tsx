@@ -16,6 +16,7 @@ import type { StaffEventCategory, StaffEventDetail } from "@shared/api";
 import type { EventSponsorInput } from "@shared/api";
 import type { FeePresentation } from "@shared/checkoutBreakdown";
 import { athleteFacingCategoryTotalCents } from "@/utils/staffFeePresentation";
+import { formatMoneyCents } from "@/utils/eventFormat";
 
 export interface EventPublishPreviewDialogProps {
   open: boolean;
@@ -66,7 +67,7 @@ export default function EventPublishPreviewDialog({
   const absorbAll = feePresentation === "absorb_all";
 
   const formatPreviewPrice = (priceCents: number) => {
-    const list = (priceCents / 100).toLocaleString(numLocale);
+    const list = formatMoneyCents(priceCents, numLocale);
     if (absorbAll) {
       return t("staffPortal.eventEdit.preview.categoryPriceAbsorb", { price: list });
     }
@@ -77,7 +78,7 @@ export default function EventPublishPreviewDialog({
     );
     return t("staffPortal.eventEdit.preview.categoryPricePassThrough", {
       inscription: list,
-      total: (total / 100).toLocaleString(numLocale),
+      total: formatMoneyCents(total, numLocale),
     });
   };
 

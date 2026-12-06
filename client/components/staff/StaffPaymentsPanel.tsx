@@ -28,6 +28,7 @@ import { useGridListState } from "@/hooks/useGridListState";
 import { getDateFnsLocale, getNumberLocale } from "@/utils/dateLocale";
 import { canRefundStaffPayments, canViewAllStaffPayments, isStaffPaymentRefundable } from "@/utils/staffNav";
 import type { AdminPaymentRow, StaffRole } from "@shared/api";
+import { formatMoneyCents } from "@/utils/eventFormat";
 
 interface StaffPaymentsPanelProps {
   role: StaffRole;
@@ -318,12 +319,12 @@ export default function StaffPaymentsPanel({
         render: (p) => (
           <div>
             <span className="font-semibold text-primary">
-              ${(p.amount_cents / 100).toLocaleString(numLocale)}
+              ${formatMoneyCents(p.amount_cents, numLocale)}
             </span>
             {p.service_fee_cents > 0 ? (
               <p className="text-[11px] text-muted-foreground">
                 {t("staffPortal.finance.serviceFee")}: $
-                {(p.service_fee_cents / 100).toLocaleString(numLocale)}
+                {formatMoneyCents(p.service_fee_cents, numLocale)}
               </p>
             ) : p.provider === "manual" ? (
               <p className="text-[11px] text-muted-foreground">

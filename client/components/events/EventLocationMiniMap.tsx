@@ -1,20 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { MapContainer, Marker, useMap } from "react-leaflet";
-import { MapPin } from "lucide-react";
+import { Maximize2, Navigation } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import "leaflet/dist/leaflet.css";
-import {
-  buildPlaceResolveKey,
-  resolvePlaceCoordinates,
-} from "@/store/slices/geoSlice";
-import { useAppDispatch, useAppSelector } from "@/store/hooks";
-import {
-  getEventPinIcon,
-  isValidLatLngPair,
-  parseCoord,
-} from "@/lib/leafletSetup";
+import { getEventPinIcon } from "@/lib/leafletSetup";
 import BasemapTileLayer from "@/components/maps/BasemapTileLayer";
 import { MapInvalidateSize } from "@/components/maps/LeafletMapHelpers";
+import EventLocationDirections from "@/components/events/EventLocationDirections";
+import { useEventPlace } from "@/hooks/useEventPlace";
 import { cn } from "@/lib/utils";
 
 interface EventLocationMiniMapProps {
@@ -28,6 +21,10 @@ interface EventLocationMiniMapProps {
   sportName?: string;
   className?: string;
   height?: number;
+  /** Opens the full-screen map. Omit (e.g. staff preview) to hide "Ampliar". */
+  onExpand?: () => void;
+  /** Hide Google Maps / Waze buttons (compact previews). */
+  hideDirections?: boolean;
 }
 
 function Recenter({ lat, lng, zoom }: { lat: number; lng: number; zoom: number }) {
@@ -38,6 +35,10 @@ function Recenter({ lat, lng, zoom }: { lat: number; lng: number; zoom: number }
   return null;
 }
 
+/**
+ * "Cómo llegar" card: the map + directions. The address itself is shown once, in the event
+ * header row — this card never repeats it (the geocoder label often differed and confused).
+ */
 export default function EventLocationMiniMap({
   city,
   state,
@@ -49,111 +50,66 @@ export default function EventLocationMiniMap({
   sportName,
   className,
   height = 180,
+  onExpand,
+  hideDirections = false,
 }: EventLocationMiniMapProps) {
   const { t } = useTranslation();
-  const dispatch = useAppDispatch();
   const [mounted, setMounted] = useState(false);
-
-  const resolveInput = useMemo(
-    () => ({
-      city,
-      state,
-      country,
-      name: locationName,
-      lat,
-      lng,
-    }),
-    [city, state, country, locationName, lat, lng],
-  );
-  const placeKey = buildPlaceResolveKey(resolveInput);
-  const place = useAppSelector((s) => s.geo.placeByKey[placeKey]);
-  const loading = useAppSelector((s) => Boolean(s.geo.loadingPlaceKeys[placeKey]));
-
-  const hasDirectCoords = useMemo(() => {
-    const la = parseCoord(lat);
-    const ln = parseCoord(lng);
-    return la != null && ln != null && isValidLatLngPair(la, ln);
-  }, [lat, lng]);
-
-  const canResolve = hasDirectCoords || Boolean(city?.trim() || locationName?.trim());
+  const { place, loading, canResolve } = useEventPlace({
+    city,
+    state,
+    country,
+    locationName,
+    lat,
+    lng,
+  });
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  useEffect(() => {
-    if (!canResolve) return;
-    if (place !== undefined || loading) return;
-    void dispatch(resolvePlaceCoordinates(resolveInput));
-  }, [canResolve, place, loading, dispatch, resolveInput]);
-
-  const label =
-    place?.label ||
-    [city, state].filter(Boolean).join(", ") ||
-    locationName ||
-    null;
-
   if (!canResolve) return null;
 
-  if (!mounted || loading || place === undefined) {
+  const header = (
+    <div className="flex items-center justify-between gap-2 px-4 pt-3.5 pb-2.5">
+      <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+        <Navigation className="h-3.5 w-3.5 text-primary" />
+        {t("eventDetail.howToGetThere")}
+      </p>
+      {onExpand && place ? (
+        <button
+          type="button"
+          onClick={onExpand}
+          className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+        >
+          <Maximize2 className="h-3.5 w-3.5" />
+          {t("eventDetail.expandMap")}
+        </button>
+      ) : null}
+    </div>
+  );
+
+  if (!mounted || loading) {
     return (
-      <div
-        className={cn(
-          "rounded-2xl border border-border overflow-hidden bg-card",
-          className,
-        )}
-      >
-        <div className="px-3 pt-3 pb-2 flex items-center gap-1.5">
-          <MapPin className="h-3.5 w-3.5 text-primary shrink-0" />
-          <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
-            {t("eventDetail.mapLocation")}
-          </p>
-        </div>
-        <div
-          className="mx-3 mb-3 rounded-xl bg-muted/60 animate-pulse"
-          style={{ height }}
-          aria-hidden
-        />
+      <div className={cn("overflow-hidden rounded-2xl border border-border bg-card", className)}>
+        {header}
+        <div className="mx-4 mb-4 animate-pulse rounded-xl bg-muted/60" style={{ height }} aria-hidden />
       </div>
     );
   }
 
   if (!place) return null;
 
-  const pinIcon = getEventPinIcon({
-    selected: true,
-    sportSlug,
-    sportName,
-  });
+  const pinIcon = getEventPinIcon({ selected: true, sportSlug, sportName });
 
   return (
-    <div
-      className={cn(
-        "rounded-2xl border border-border overflow-hidden bg-card shadow-sm",
-        className,
-      )}
-    >
-      <div className="px-3 pt-3 pb-2 flex items-start gap-1.5 min-w-0">
-        <MapPin className="h-3.5 w-3.5 text-primary shrink-0 mt-0.5" />
-        <div className="min-w-0">
-          <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
-            {t("eventDetail.mapLocation")}
-          </p>
-          {label ? (
-            <p className="text-sm font-semibold text-foreground truncate mt-0.5">
-              {label}
-            </p>
-          ) : null}
-        </div>
-      </div>
-      <div className="px-3 pb-3">
-        <div
-          className="overflow-hidden rounded-xl border border-border"
-          style={{ height }}
-        >
+    <div className={cn("overflow-hidden rounded-2xl border border-border bg-card shadow-sm", className)}>
+      {header}
+      <div className="px-4">
+        <div className="group relative overflow-hidden rounded-xl border border-border" style={{ height }}>
           <MapContainer
             center={[place.lat, place.lng]}
-            zoom={12}
+            zoom={14}
             scrollWheelZoom={false}
             dragging
             touchZoom
@@ -166,11 +122,26 @@ export default function EventLocationMiniMap({
           >
             <BasemapTileLayer traceLabel="event-detail-location" />
             <MapInvalidateSize />
-            <Recenter lat={place.lat} lng={place.lng} zoom={12} />
+            <Recenter lat={place.lat} lng={place.lng} zoom={14} />
             <Marker position={[place.lat, place.lng]} icon={pinIcon} />
           </MapContainer>
+          {onExpand ? (
+            <button
+              type="button"
+              onClick={onExpand}
+              aria-label={t("eventDetail.expandMap")}
+              className="absolute right-2 top-2 z-[500] inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-background/90 text-foreground shadow-sm backdrop-blur transition-colors hover:text-primary"
+            >
+              <Maximize2 className="h-4 w-4" />
+            </button>
+          ) : null}
         </div>
       </div>
+      {hideDirections ? (
+        <div className="h-4" />
+      ) : (
+        <EventLocationDirections lat={place.lat} lng={place.lng} className="p-4 pt-3" />
+      )}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from "react";
 import { Helmet } from "react-helmet-async";
-import { useTheme } from "next-themes";
+import { useTheme } from "@/components/ThemeProvider";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router-dom";
 import {

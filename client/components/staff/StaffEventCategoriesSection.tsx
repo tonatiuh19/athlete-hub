@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { V2_MIN_PAID_PRICE_CENTS, v2PaidPriceTooLow, type FeeContext } from "@shared/feePlans";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import StaffEventCategoryFormFields from "@/components/staff/StaffEventCategoryFormFields";
 import StaffFormMissingChips from "@/components/staff/StaffFormMissingChips";
 import { FieldGroup, SectionShell } from "@/components/staff/event-edit/primitives";
 import { Button } from "@/components/ui/button";
+import { useFormikDirtyReport } from "@/hooks/use-formik-dirty-report";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   addEventCategory,
@@ -36,6 +38,7 @@ import type {
   StaffEventCategoryPatch,
   StaffRole,
 } from "@shared/api";
+import { formatMoneyCents } from "@/utils/eventFormat";
 
 const EMPTY_NEW: StaffEventCategoryInput = {
   name: "",
@@ -52,6 +55,8 @@ export interface StaffEventCategoriesSectionProps {
   feePresentation?: FeePresentation;
   serviceFeePercent?: number;
   onDirtyChange?: (dirty: boolean) => void;
+  /** v2 fee plan context (null = legacy %). Enables the MX$50 minimum for paid tickets. */
+  feeContext?: FeeContext | null;
 }
 
 export default function StaffEventCategoriesSection({
@@ -62,6 +67,7 @@ export default function StaffEventCategoriesSection({
   feePresentation = "pass_through",
   serviceFeePercent = 11,
   onDirtyChange,
+  feeContext = null,
 }: StaffEventCategoriesSectionProps) {
   const { t, i18n } = useTranslation();
   const dispatch = useAppDispatch();
@@ -92,13 +98,7 @@ export default function StaffEventCategoriesSection({
       isCategoryEditDirty(categoryDraft, editingCategory)) ||
     isNewCategoryDirty(newCategory, newPriceMxn);
 
-  useEffect(() => {
-    onDirtyChange?.(categoriesDirty);
-  }, [onDirtyChange, categoriesDirty]);
-
-  useEffect(() => {
-    return () => onDirtyChange?.(false);
-  }, [onDirtyChange]);
+  useFormikDirtyReport(categoriesDirty, onDirtyChange);
 
   const startEditCategory = (c: StaffEventCategory) => {
     setEditingCategoryId(c.id);
@@ -208,7 +208,7 @@ export default function StaffEventCategoriesSection({
   const absorbAll = feePresentation === "absorb_all";
 
   const formatCategoryPriceLine = (priceCents: number) => {
-    const listMxn = (priceCents / 100).toLocaleString(numLocale);
+    const listMxn = formatMoneyCents(priceCents, numLocale);
     if (absorbAll) {
       return t("staffPortal.eventEdit.categoryListPriceAbsorb", { price: listMxn });
     }
@@ -216,17 +216,23 @@ export default function StaffEventCategoriesSection({
       priceCents,
       serviceFeePercent,
       feePresentation,
+      feeContext,
     );
     return t("staffPortal.eventEdit.categoryListPricePassThrough", {
       inscription: listMxn,
-      total: (athleteTotal / 100).toLocaleString(numLocale),
+      total: formatMoneyCents(athleteTotal, numLocale),
     });
   };
+  const newPriceBelowMin =
+    Boolean(feeContext) &&
+    newPriceMxn !== "" &&
+    v2PaidPriceTooLow(Math.round(Number(newPriceMxn) * 100));
   const canAdd =
     Boolean(newCategory.name.trim()) &&
     newPriceMxn !== "" &&
     Number.isFinite(Number(newPriceMxn)) &&
-    Number(newPriceMxn) >= 0;
+    Number(newPriceMxn) >= 0 &&
+    !newPriceBelowMin;
 
   const newCategoryMissing = getCategoryFormMissing(newCategory, newPriceMxn, {
     idPrefix: "cat-new",
@@ -395,6 +401,19 @@ export default function StaffEventCategoriesSection({
                 priceDisplay={newPriceMxn ? Number(newPriceMxn) : undefined}
                 onPriceChange={(mxn) => setNewPriceMxn(String(mxn))}
               />
+              {feeContext ? (
+                <p
+                  className={
+                    newPriceBelowMin
+                      ? "text-[11px] text-destructive"
+                      : "text-[11px] text-muted-foreground"
+                  }
+                >
+                  {t("staffPortal.eventEdit.minPaidPriceHint", {
+                    amount: formatMoneyCents(V2_MIN_PAID_PRICE_CENTS, numLocale),
+                  })}
+                </p>
+              ) : null}
               <StaffFormMissingChips
                 items={newCategoryMissing}
                 showCompleteState={canAdd}

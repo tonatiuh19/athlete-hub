@@ -1,6 +1,7 @@
 import { Outlet, useLocation } from "react-router-dom";
 import HomeNavbar from "@/components/home/HomeNavbar";
 import SiteFooter from "@/components/SiteFooter";
+import GlobalSearchOverlay from "@/components/search/GlobalSearchOverlay";
 import {
   shouldHidePublicSiteNavbar,
   shouldShowPublicMobileTabBar,
@@ -32,6 +33,7 @@ export default function PublicSiteLayout() {
         <Outlet />
       </main>
       <SiteFooter />
+      <GlobalSearchOverlay />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -6,11 +6,15 @@ import {
   CircleHelp,
   Mail,
   MessageCircle,
+  Search,
   Users,
+  X,
 } from "lucide-react";
 import MetaHelmet from "@/components/MetaHelmet";
 import FaqAccordion from "@/components/faq/FaqAccordion";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { searchFaqItems } from "@/utils/faqSearch";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { fetchPublicSiteProfile } from "@/store/slices/publicSiteSlice";
 import { FAQ_CATEGORIES, type FaqCategoryId } from "@/constants/faqStructure";
@@ -39,6 +43,24 @@ export default function HelpPage() {
   const supportEmail = legalFieldDisplay(le.supportEmail);
   const whatsapp = legalFieldDisplay(le.whatsapp);
   const responseTime = legalFieldDisplay(cp.responseTime);
+
+  const [query, setQuery] = useState("");
+  const searchIndex = useMemo(
+    () =>
+      FAQ_CATEGORIES.flatMap((cat) =>
+        cat.itemKeys.map((key) => ({
+          key,
+          question: t(`faq.items.${key}.question`),
+          body: `${t(`faq.items.${key}.answer`)} ${t(`faq.categories.${cat.id}`)}`,
+        })),
+      ),
+    [t],
+  );
+  const searching = query.trim().length > 1;
+  const results = useMemo(
+    () => (searching ? searchFaqItems(searchIndex, query) : []),
+    [searching, searchIndex, query],
+  );
 
   const categoryNav = useMemo(
     () =>
@@ -70,9 +92,65 @@ export default function HelpPage() {
           </p>
         </div>
 
+        <div className="relative mx-auto mb-6 max-w-xl">
+          <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            // type="text": type="search" adds a native clear button next to ours.
+            type="text"
+            enterKeyHint="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t("faq.page.searchPlaceholder")}
+            aria-label={t("faq.page.searchPlaceholder")}
+            className="h-12 rounded-full bg-card/70 pl-12 pr-11 text-base shadow-sm"
+          />
+          {query ? (
+            <button
+              type="button"
+              onClick={() => setQuery("")}
+              aria-label={t("faq.page.searchClear")}
+              className="absolute right-3 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          ) : null}
+        </div>
+
+        {searching ? (
+          <section aria-live="polite" className="mb-12 animate-slide-up">
+            <p className="mb-4 text-sm text-muted-foreground">
+              {t("faq.page.searchResults", { count: results.length })}
+            </p>
+            {results.length > 0 ? (
+              <div className="rounded-2xl border border-border bg-card/50 px-4 md:px-6">
+                <FaqAccordion
+                  key={results.join("|")}
+                  itemKeys={results}
+                  type="multiple"
+                  defaultOpenFirst
+                />
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-dashed border-border bg-card/40 p-8 text-center">
+                <p className="font-semibold text-foreground">{t("faq.page.searchEmptyTitle")}</p>
+                <p className="mt-1 text-sm text-muted-foreground">{t("faq.page.searchEmptyHint")}</p>
+                <Button asChild className="mt-5 rounded-lg">
+                  <Link to="/contact">
+                    {t("faq.support.contactCta")}
+                    <ArrowRight className="ml-2 h-4 w-4" />
+                  </Link>
+                </Button>
+              </div>
+            )}
+          </section>
+        ) : null}
+
         <nav
           aria-label={t("faq.page.categoryNav")}
-          className="mb-10 md:mb-14 flex flex-wrap justify-center gap-2"
+          className={cn(
+            "mb-10 md:mb-14 flex flex-wrap justify-center gap-2",
+            searching && "hidden",
+          )}
         >
           {categoryNav.map((cat) => (
             <a
@@ -85,7 +163,7 @@ export default function HelpPage() {
           ))}
         </nav>
 
-        <div className="space-y-12 md:space-y-16">
+        <div className={cn("space-y-12 md:space-y-16", searching && "hidden")}>
           {FAQ_CATEGORIES.map((category) => {
             const Icon = CATEGORY_ICONS[category.id];
             return (

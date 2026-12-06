@@ -1,16 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { useFormik } from "formik";
 import * as Yup from "yup";
-import { Loader2, Mail, ShieldCheck, User, Lock } from "lucide-react";
+import { Loader2, Mail, ShieldCheck, User } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { isClerkEnabled } from "@/lib/api";
 import ClerkOAuthButtons from "@/components/ClerkOAuthButtons";
-import PasswordStrengthField from "@/components/auth/PasswordStrengthField";
 import AthleteOnboardingFields from "@/components/auth/AthleteOnboardingFields";
+import OtpInput from "@/components/OtpInput";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { athletePasswordConfirmSchema } from "@/validation/athletePasswordSchema";
 import {
   athleteDateOfBirthSchema,
   athleteGenderSchema,
@@ -20,35 +19,38 @@ import {
   clearAthleteError,
   checkAthleteEmail,
   fetchAthleteMe,
-  loginAthlete,
   registerAthlete,
-  forgotAthletePassword,
+  requestAthleteOtp,
+  verifyAthleteOtp,
 } from "@/store/slices/athleteAuthSlice";
 import { getAthleteToken } from "@/lib/api";
 import AthleteProfileCompletionForm from "@/components/auth/AthleteProfileCompletionForm";
-import { athleteNeedsProfileCompletion } from "@/utils/athleteProfileCompletion";
+import { athleteNeedsEventProfileCompletion } from "@/utils/athleteProfileCompletion";
+import type { SelectableAthleteGender } from "@shared/api";
 import LegalConsentNotice from "@/components/legal/LegalConsentNotice";
 import { legalTermsAcceptanceSchema } from "@/validation/legalConsentSchema";
 
 interface WizardAuthStepProps {
   onAuthed: () => void;
+  /** Event path for Clerk SSO return (e.g. /events/slug). */
+  returnTo?: string;
 }
 
-type AuthPhase = "identify" | "login" | "register" | "forgot" | "socialLogin";
+type AuthPhase = "identify" | "code" | "register" | "socialLogin";
 
-export default function WizardAuthStep({ onAuthed }: WizardAuthStepProps) {
+export default function WizardAuthStep({ onAuthed, returnTo }: WizardAuthStepProps) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const {
     user,
     token,
     checkingEmail,
-    signingIn,
     registering,
-    resettingPassword,
+    requestingOtp,
+    verifyingOtp,
     syncingClerk,
     error,
-    passwordResetSent,
+    otpSentTo,
   } = useAppSelector((s) => s.athleteAuth);
   const [phase, setPhase] = useState<AuthPhase>("identify");
   const [email, setEmail] = useState("");
@@ -66,7 +68,7 @@ export default function WizardAuthStep({ onAuthed }: WizardAuthStepProps) {
   }, [dispatch]);
 
   useEffect(() => {
-    if (user && token && !athleteNeedsProfileCompletion(user)) {
+    if (user && token && !athleteNeedsEventProfileCompletion(user)) {
       onAuthed();
     }
   }, [user, token, onAuthed]);
@@ -84,20 +86,32 @@ export default function WizardAuthStep({ onAuthed }: WizardAuthStepProps) {
       const { exists, hasPassword, hasSocialLogin } = check.payload!;
       if (exists && hasSocialLogin && !hasPassword) {
         setPhase("socialLogin");
-      } else {
-        setPhase(exists ? "login" : "register");
+        return;
       }
+      if (exists) {
+        const otp = await dispatch(requestAthleteOtp({ email: normalized }));
+        if (requestAthleteOtp.fulfilled.match(otp)) setPhase("code");
+        return;
+      }
+      setPhase("register");
     },
   });
 
-  const loginForm = useFormik({
-    initialValues: { password: "" },
+  const codeForm = useFormik({
+    initialValues: { code: "" },
     validationSchema: Yup.object({
-      password: Yup.string().required(t("common.required")),
+      code: Yup.string()
+        .matches(/^\d{6}$/, t("auth.athlete.otpInvalid"))
+        .required(t("common.required")),
     }),
     onSubmit: async (values) => {
-      const result = await dispatch(loginAthlete({ email, password: values.password }));
-      if (loginAthlete.fulfilled.match(result)) {
+      const result = await dispatch(
+        verifyAthleteOtp({
+          email: otpSentTo || email,
+          code: values.code,
+        }),
+      );
+      if (verifyAthleteOtp.fulfilled.match(result)) {
         dispatch(fetchAthleteMe());
       }
     },
@@ -108,9 +122,7 @@ export default function WizardAuthStep({ onAuthed }: WizardAuthStepProps) {
       firstName: "",
       lastName: "",
       dateOfBirth: "",
-      gender: "" as "" | "male" | "female" | "other" | "prefer_not_to_say",
-      password: "",
-      confirmPassword: "",
+      gender: "" as "" | SelectableAthleteGender,
       acceptedTerms: false,
     },
     validationSchema: Yup.object({
@@ -118,7 +130,6 @@ export default function WizardAuthStep({ onAuthed }: WizardAuthStepProps) {
       lastName: Yup.string().trim().required(t("common.required")),
       dateOfBirth: athleteDateOfBirthSchema(t),
       gender: athleteGenderSchema(t),
-      ...athletePasswordConfirmSchema(t).fields,
       acceptedTerms: legalTermsAcceptanceSchema(t),
     }),
     onSubmit: async (values) => {
@@ -129,23 +140,17 @@ export default function WizardAuthStep({ onAuthed }: WizardAuthStepProps) {
           lastName: values.lastName.trim(),
           dateOfBirth: values.dateOfBirth,
           gender: values.gender || null,
-          password: values.password,
         }),
       );
       if (registerAthlete.fulfilled.match(result)) {
-        onAuthed();
+        if ("requiresOtp" in result.payload && result.payload.requiresOtp) {
+          setPhase("code");
+          return;
+        }
+        if ("token" in result.payload) {
+          onAuthed();
+        }
       }
-    },
-  });
-
-  const forgotForm = useFormik({
-    initialValues: { email },
-    enableReinitialize: true,
-    validationSchema: Yup.object({
-      email: Yup.string().email(t("common.invalidEmail")).required(t("common.required")),
-    }),
-    onSubmit: async (values) => {
-      await dispatch(forgotAthletePassword({ email: values.email.trim().toLowerCase() }));
     },
   });
 
@@ -158,7 +163,7 @@ export default function WizardAuthStep({ onAuthed }: WizardAuthStepProps) {
     [t],
   );
 
-  if (user && token && athleteNeedsProfileCompletion(user)) {
+  if (user && token && athleteNeedsEventProfileCompletion(user)) {
     return (
       <AthleteProfileCompletionForm
         idPrefix="wizard-profile"
@@ -177,27 +182,34 @@ export default function WizardAuthStep({ onAuthed }: WizardAuthStepProps) {
     );
   }
 
-  const busyIdentify = checkingEmail;
+  const busyIdentify = checkingEmail || requestingOtp;
 
   return (
     <div className="space-y-6">
       <div className="rounded-xl border border-cyan/20 bg-cyan/5 p-4 flex gap-3">
         <ShieldCheck className="w-5 h-5 text-primary shrink-0 mt-0.5" />
         <div>
-          <p className="text-sm font-semibold text-foreground">{t("registrationWizard.auth.title")}</p>
+          <p className="text-sm font-semibold text-foreground">
+            {t("registrationWizard.auth.title")}
+          </p>
           <p className="text-sm sm:text-xs text-muted-foreground mt-1">
             {phase === "register"
-              ? t("registrationWizard.auth.registerSubtitlePassword")
-              : phase === "login"
-                ? t("registrationWizard.auth.loginSubtitle")
-                : t("registrationWizard.auth.subtitle")}
+              ? t("registrationWizard.auth.registerSubtitlePasswordless")
+              : phase === "code"
+                ? t("registrationWizard.auth.otpSubtitle", {
+                    email: otpSentTo || email,
+                  })
+                : t("registrationWizard.auth.subtitlePasswordless")}
           </p>
         </div>
       </div>
 
       <ul className="grid gap-2.5">
         {perks.map((perk) => (
-          <li key={perk} className="text-sm sm:text-xs text-muted-foreground flex items-center gap-2">
+          <li
+            key={perk}
+            className="text-sm sm:text-xs text-muted-foreground flex items-center gap-2"
+          >
             <span className="w-1.5 h-1.5 rounded-full bg-cyan shrink-0" />
             {perk}
           </li>
@@ -213,95 +225,129 @@ export default function WizardAuthStep({ onAuthed }: WizardAuthStepProps) {
               <Input
                 id="wizard-email"
                 type="email"
-                placeholder="you@example.com"
-                className="pl-10 bg-card border-border"
+                className="pl-10 h-11 placeholder:text-muted-foreground"
+                autoComplete="email"
+                autoFocus
                 {...identifyForm.getFieldProps("email")}
+                placeholder={t("auth.athlete.emailPlaceholder")}
               />
             </div>
-            {identifyForm.touched.email && identifyForm.errors.email && (
-              <p className="text-xs text-red-400">{identifyForm.errors.email}</p>
-            )}
+            {identifyForm.touched.email && identifyForm.errors.email ? (
+              <p className="text-xs text-destructive">{identifyForm.errors.email}</p>
+            ) : null}
           </div>
-          {error && <p className="text-sm text-red-400">{error}</p>}
-          <Button
-            type="submit"
-            disabled={busyIdentify}
-            className="w-full bg-gradient-to-r from-cyan to-blue-electric text-navy-deep font-bold"
-          >
-            {busyIdentify ? <Loader2 className="w-4 h-4 animate-spin" /> : t("common.continue")}
+          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+          <Button type="submit" className="w-full h-11" disabled={busyIdentify}>
+            {busyIdentify ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              t("common.continue")
+            )}
           </Button>
+          {isClerkEnabled ? (
+            <>
+              <div className="relative py-1">
+                <div className="absolute inset-0 flex items-center">
+                  <div className="w-full border-t border-border" />
+                </div>
+                <div className="relative flex justify-center">
+                  <span className="px-3 bg-background text-xs text-muted-foreground">
+                    {t("registrationWizard.auth.orContinue")}
+                  </span>
+                </div>
+              </div>
+              <ClerkOAuthButtons
+                returnTo={returnTo}
+                disabled={!!syncingClerk}
+              />
+            </>
+          ) : null}
         </form>
       )}
 
-      {phase === "login" && (
-        <form onSubmit={loginForm.handleSubmit} className="space-y-4">
-          <div className="rounded-lg border border-border bg-card/60 px-3 py-2 text-xs text-muted-foreground truncate">
-            {email}
+      {phase === "code" && (
+        <form onSubmit={codeForm.handleSubmit} className="space-y-4">
+          <div className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs text-muted-foreground truncate">
+            {otpSentTo || email}
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="wizard-password">{t("auth.password.label")}</Label>
-            <div className="relative">
-              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-              <Input
-                id="wizard-password"
-                type="password"
-                className="pl-10 bg-card border-border"
-                autoComplete="current-password"
-                {...loginForm.getFieldProps("password")}
-              />
-            </div>
-          </div>
-          {error && <p className="text-sm text-red-400">{error}</p>}
-          <Button
-            type="submit"
-            disabled={signingIn}
-            className="w-full bg-gradient-to-r from-cyan to-blue-electric text-navy-deep font-bold"
-          >
-            {signingIn ? <Loader2 className="w-4 h-4 animate-spin" /> : t("registrationWizard.auth.signIn")}
+          <OtpInput
+            value={codeForm.values.code}
+            onChange={(code) => codeForm.setFieldValue("code", code)}
+            onComplete={(code) => {
+              if (verifyingOtp) return;
+              void codeForm.setFieldValue("code", code).then(() => {
+                void codeForm.submitForm();
+              });
+            }}
+          />
+          {codeForm.touched.code && codeForm.errors.code ? (
+            <p className="text-xs text-destructive">{codeForm.errors.code}</p>
+          ) : null}
+          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+          <Button type="submit" className="w-full h-11" disabled={verifyingOtp}>
+            {verifyingOtp ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              t("auth.athlete.verifyContinue")
+            )}
           </Button>
-          <button
+          <Button
             type="button"
-            className="text-xs text-primary hover:underline w-full text-center"
-            onClick={() => setPhase("forgot")}
+            variant="ghost"
+            className="w-full"
+            disabled={requestingOtp}
+            onClick={() => {
+              void dispatch(requestAthleteOtp({ email: otpSentTo || email }));
+            }}
           >
-            {t("auth.password.forgotLink")}
-          </button>
-          <button
+            {requestingOtp
+              ? t("auth.athlete.resendingCode")
+              : t("auth.athlete.resendCode")}
+          </Button>
+          <Button
             type="button"
-            className="text-xs text-muted-foreground hover:text-primary w-full text-center"
-            onClick={() => setPhase("identify")}
+            variant="ghost"
+            className="w-full"
+            onClick={() => {
+              dispatch(clearAthleteError());
+              setPhase("identify");
+            }}
           >
             {t("registrationWizard.auth.changeEmail")}
-          </button>
+          </Button>
         </form>
       )}
 
       {phase === "register" && (
         <form onSubmit={registerForm.handleSubmit} className="space-y-4">
-          <div className="rounded-lg border border-border bg-card/60 px-3 py-2 text-xs text-muted-foreground truncate">
+          <div className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs text-muted-foreground truncate">
             {email}
           </div>
           <div className="space-y-2">
-            <Label htmlFor="wizard-first-name">{t("registrationWizard.auth.firstNameLabel")}</Label>
+            <Label htmlFor="wizard-first-name">
+              {t("registrationWizard.auth.firstNameLabel")}
+            </Label>
             <div className="relative">
               <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <Input
                 id="wizard-first-name"
-                className="pl-10 bg-card border-border"
+                className="pl-10 h-11"
+                autoComplete="given-name"
+                autoFocus
                 {...registerForm.getFieldProps("firstName")}
               />
             </div>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="wizard-last-name">{t("registrationWizard.auth.lastNameLabel")}</Label>
-            <div className="relative">
-              <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-              <Input
-                id="wizard-last-name"
-                className="pl-10 bg-card border-border"
-                {...registerForm.getFieldProps("lastName")}
-              />
-            </div>
+            <Label htmlFor="wizard-last-name">
+              {t("registrationWizard.auth.lastNameLabel")}
+            </Label>
+            <Input
+              id="wizard-last-name"
+              className="h-11"
+              autoComplete="family-name"
+              {...registerForm.getFieldProps("lastName")}
+            />
           </div>
           <AthleteOnboardingFields
             idPrefix="wizard-register"
@@ -320,29 +366,6 @@ export default function WizardAuthStep({ onAuthed }: WizardAuthStepProps) {
                 : undefined
             }
           />
-          <div className="space-y-2">
-            <Label htmlFor="wizard-register-password">{t("auth.password.createLabel")}</Label>
-            <PasswordStrengthField
-              id="wizard-register-password"
-              value={registerForm.values.password}
-              onChange={(v) => registerForm.setFieldValue("password", v)}
-              error={
-                registerForm.touched.password && registerForm.errors.password
-                  ? String(registerForm.errors.password)
-                  : undefined
-              }
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="wizard-confirm-password">{t("auth.password.confirmLabel")}</Label>
-            <Input
-              id="wizard-confirm-password"
-              type="password"
-              className="bg-card border-border"
-              autoComplete="new-password"
-              {...registerForm.getFieldProps("confirmPassword")}
-            />
-          </div>
           <LegalConsentNotice
             variant="athleteRegister"
             showCheckbox
@@ -350,110 +373,55 @@ export default function WizardAuthStep({ onAuthed }: WizardAuthStepProps) {
             checked={registerForm.values.acceptedTerms}
             onCheckedChange={(v) => registerForm.setFieldValue("acceptedTerms", v)}
             error={
-              registerForm.submitCount > 0 && registerForm.errors.acceptedTerms
+              registerForm.touched.acceptedTerms && registerForm.errors.acceptedTerms
                 ? String(registerForm.errors.acceptedTerms)
                 : null
             }
           />
-          {error && <p className="text-sm text-red-400">{error}</p>}
-          <Button
-            type="submit"
-            disabled={registering}
-            className="w-full bg-gradient-to-r from-cyan to-blue-electric text-navy-deep font-bold"
-          >
-            {registering ? <Loader2 className="w-4 h-4 animate-spin" /> : t("auth.athlete.createAccount")}
+          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+          <Button type="submit" className="w-full h-11" disabled={registering}>
+            {registering ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              t("auth.athlete.sendCodeContinue")
+            )}
           </Button>
-          <button
+          <Button
             type="button"
-            className="text-xs text-muted-foreground hover:text-primary w-full text-center"
-            onClick={() => setPhase("identify")}
+            variant="ghost"
+            className="w-full"
+            onClick={() => {
+              dispatch(clearAthleteError());
+              setPhase("identify");
+            }}
           >
             {t("registrationWizard.auth.changeEmail")}
-          </button>
+          </Button>
         </form>
       )}
 
       {phase === "socialLogin" && (
         <div className="space-y-4">
-          <div className="rounded-lg border border-border bg-card/60 px-3 py-2 text-xs text-muted-foreground truncate">
+          <div className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs text-muted-foreground truncate">
             {email}
           </div>
-          <p className="text-sm text-muted-foreground">{t("auth.athlete.socialOnlySubtitle", { email })}</p>
           <LegalConsentNotice variant="athleteRegister" />
           <ClerkOAuthButtons
-            returnTo={window.location.pathname + window.location.search}
+            returnTo={returnTo}
+            disabled={!!syncingClerk}
           />
-          <button
+          <Button
             type="button"
-            className="text-xs text-primary hover:underline w-full text-center"
-            onClick={() => setPhase("forgot")}
-          >
-            {t("auth.athlete.setPasswordViaEmail")}
-          </button>
-          <button
-            type="button"
-            className="text-xs text-muted-foreground hover:text-primary w-full text-center"
-            onClick={() => setPhase("identify")}
+            variant="ghost"
+            className="w-full"
+            onClick={() => {
+              dispatch(clearAthleteError());
+              setPhase("identify");
+            }}
           >
             {t("registrationWizard.auth.changeEmail")}
-          </button>
+          </Button>
         </div>
-      )}
-
-      {phase === "forgot" && (
-        <form onSubmit={forgotForm.handleSubmit} className="space-y-4">
-          {passwordResetSent ? (
-            <p className="text-sm text-accent">{t("auth.password.resetEmailSent")}</p>
-          ) : (
-            <div className="space-y-2">
-              <Label htmlFor="wizard-forgot-email">{t("common.email")}</Label>
-              <Input
-                id="wizard-forgot-email"
-                type="email"
-                className="bg-card border-border"
-                {...forgotForm.getFieldProps("email")}
-              />
-            </div>
-          )}
-          {error && <p className="text-sm text-red-400">{error}</p>}
-          {!passwordResetSent && (
-            <Button
-              type="submit"
-              disabled={resettingPassword}
-              className="w-full bg-gradient-to-r from-cyan to-blue-electric text-navy-deep font-bold"
-            >
-              {resettingPassword ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                t("auth.password.sendReset")
-              )}
-            </Button>
-          )}
-          <button
-            type="button"
-            className="text-xs text-muted-foreground hover:text-primary w-full text-center"
-            onClick={() => setPhase("login")}
-          >
-            {t("common.back")}
-          </button>
-        </form>
-      )}
-
-      {phase === "identify" && (
-        <>
-          <div className="relative py-2">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-border" />
-            </div>
-            <p className="relative text-center text-[10px] uppercase tracking-widest text-muted-foreground bg-background px-3 mx-auto w-fit">
-              {t("registrationWizard.auth.orContinue")}
-            </p>
-          </div>
-          <ClerkOAuthButtons
-            disabled={syncingClerk}
-            returnTo={window.location.pathname + window.location.search}
-          />
-        </>
       )}
     </div>
   );

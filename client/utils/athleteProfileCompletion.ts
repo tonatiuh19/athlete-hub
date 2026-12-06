@@ -1,7 +1,8 @@
-import type { AthleteUser } from "@shared/api";
+import { isSelectableAthleteGender, type AthleteUser } from "@shared/api";
 import {
   findPendingRegistrationReturnPath,
   hasPendingRegistrationAuth,
+  loadPendingGroupAuthRegistrationSession,
 } from "@/utils/registrationSessionStorage";
 import { normalizeSsoReturnTo } from "@/utils/ssoReturnStorage";
 
@@ -9,6 +10,19 @@ export function athleteNeedsProfileCompletion(
   user: AthleteUser | null | undefined,
 ): boolean {
   return Boolean(user && (!user.dateOfBirth || !user.gender));
+}
+
+/**
+ * Event registration needs date of birth and a male/female gender (awards,
+ * gender categories, shirts). Legacy `other` / `prefer_not_to_say` athletes
+ * are asked to choose before registering.
+ */
+export function athleteNeedsEventProfileCompletion(
+  user: AthleteUser | null | undefined,
+): boolean {
+  return Boolean(
+    user && (!user.dateOfBirth || !isSelectableAthleteGender(user.gender)),
+  );
 }
 
 export function athletePostAuthPath(
@@ -30,5 +44,8 @@ export function shouldResumeRegistrationAfterAuth(returnTo?: string | null): boo
   if (!returnTo?.startsWith("/events/")) return false;
   const slug = returnTo.match(/^\/events\/([^/]+)/)?.[1];
   if (!slug) return false;
-  return hasPendingRegistrationAuth(slug);
+  return (
+    hasPendingRegistrationAuth(slug) ||
+    Boolean(loadPendingGroupAuthRegistrationSession(slug))
+  );
 }

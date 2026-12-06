@@ -346,6 +346,19 @@ export function normalizeWallDateTimeFromDb(value: unknown): WallDateTime {
     .slice(0, 19);
 }
 
+/**
+ * `events` DATETIME columns (start/end, check-in window) store UTC: staff forms send ISO
+ * instants and the pool runs at +00:00. Window math works in the event's wall clock, so
+ * convert at the boundary — reading the digits as local time shifted every window by the
+ * UTC offset (6 h in Mexico City; evening events could open the day after).
+ */
+export function storedUtcToEventWall(stored: unknown, timeZone: string): WallDateTime {
+  const digits = normalizeWallDateTimeFromDb(stored);
+  const instant = new Date(`${digits.replace(" ", "T")}Z`);
+  if (Number.isNaN(instant.getTime()) || !isValidTimeZone(timeZone)) return digits;
+  return formatWallLocal(instant, timeZone);
+}
+
 /** Normalize API / form datetime (ISO or wall) to wall clock for comparisons and DB. */
 export function parseIncomingEventDateTime(value: unknown): WallDateTime | null {
   if (value === null || value === undefined || value === "") return null;

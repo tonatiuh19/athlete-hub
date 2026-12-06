@@ -39,4 +39,18 @@ describe("useSectionDirtyRegistry", () => {
     });
     expect(result.current.anySectionDirty).toBe(false);
   });
+
+  it("clears all section dirty flags", () => {
+    const { result } = renderHook(() => useSectionDirtyRegistry());
+    act(() => {
+      result.current.setSectionDirty("fields", true);
+      result.current.setSectionDirty("waves", true);
+    });
+    expect(result.current.anySectionDirty).toBe(true);
+
+    act(() => {
+      result.current.clearAllSectionDirty();
+    });
+    expect(result.current.anySectionDirty).toBe(false);
+  });
 });

@@ -1,16 +1,26 @@
-import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
+import { createAsyncThunk, createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import api, {
   clearStaffSession,
   getStaffToken,
   setStaffToken,
   staffAuthHeaders,
 } from "@/lib/api";
-import { getStoredLocale, normalizeLocale } from "@shared/i18n";
+import { normalizeLocale } from "@shared/i18n";
+import { explicitRealmLocale } from "@shared/preferences";
 import { normalizeTheme } from "@shared/theme";
 import type { StaffProfileUpdateRequest, StaffRole, StaffUser } from "@shared/api";
-import i18n from "@/i18n";
+import { extractApiErrorMessage } from "@/utils/apiError";
+import {
+  decodeStaffRoleFromToken,
+  isStaffHydrateAuthFailure,
+} from "@/utils/staffSession";
 
 const STAFF_ROLE_KEY = "athlete_hub_staff_role";
+
+function authLocaleBody(): { locale?: string } {
+  const locale = explicitRealmLocale("staff");
+  return locale ? { locale } : {};
+}
 
 function getStoredStaffRole(): StaffRole | null {
   const r = localStorage.getItem(STAFF_ROLE_KEY);
@@ -20,6 +30,15 @@ function getStoredStaffRole(): StaffRole | null {
 function setStoredStaffRole(r: StaffRole | null) {
   if (r) localStorage.setItem(STAFF_ROLE_KEY, r);
   else localStorage.removeItem(STAFF_ROLE_KEY);
+}
+
+/** Prefer stored role; fall back to JWT actor so a missing role key never forces logout. */
+function resolveInitialStaffRole(token: string | null): StaffRole | null {
+  const stored = getStoredStaffRole();
+  if (stored) return stored;
+  const fromToken = decodeStaffRoleFromToken(token);
+  if (fromToken) setStoredStaffRole(fromToken);
+  return fromToken;
 }
 
 function mapStaffUser(role: StaffRole, data: Record<string, unknown>): StaffUser {
@@ -70,11 +89,13 @@ interface StaffAuthState {
   uploadingAvatar: boolean;
   error: string | null;
   profileError: string | null;
+  /** Transient /me failure — token kept so staff are not forced to re-OTP. */
+  hydrateError: string | null;
   otpSentTo: string | null;
 }
 
-const initialStoredRole = getStoredStaffRole();
 const initialStoredToken = getStaffToken();
+const initialStoredRole = resolveInitialStaffRole(initialStoredToken);
 
 const initialState: StaffAuthState = {
   user: null,
@@ -88,6 +109,7 @@ const initialState: StaffAuthState = {
   uploadingAvatar: false,
   error: null,
   profileError: null,
+  hydrateError: null,
   otpSentTo: null,
 };
 
@@ -101,14 +123,12 @@ export const requestStaffOtp = createAsyncThunk<
   try {
     const { data } = await api.post("/auth/staff/request-otp", {
       email,
-      locale: getStoredLocale() || normalizeLocale(undefined),
+      ...authLocaleBody(),
     });
     return { email, role: data.role as StaffRole };
   } catch (e: unknown) {
     const err = e as { response?: { data?: { error?: string } } };
-    return rejectWithValue(
-      err?.response?.data?.error || "Could not send verification code.",
-    );
+    return rejectWithValue(extractApiErrorMessage(e, "Could not send verification code."));
   }
 });
 
@@ -130,6 +150,8 @@ export const verifyStaffOtp = createAsyncThunk<
             firstName: data.admin.firstName,
             lastName: data.admin.lastName,
             role: data.admin.role,
+            preferredLanguage: data.admin.preferredLanguage,
+            preferredTheme: data.admin.preferredTheme,
           }
         : {
             type: "organizer",
@@ -139,6 +161,8 @@ export const verifyStaffOtp = createAsyncThunk<
             lastName: data.member.lastName,
             role: data.member.role,
             organizerId: data.member.organizerId,
+            preferredLanguage: data.member.preferredLanguage,
+            preferredTheme: data.member.preferredTheme,
           };
     return { token: data.token, user, role };
   } catch (e: unknown) {
@@ -150,15 +174,29 @@ export const verifyStaffOtp = createAsyncThunk<
 export const fetchStaffMe = createAsyncThunk<
   { user: StaffUser; role: StaffRole },
   StaffRole,
-  { rejectValue: string }
+  {
+    rejectValue: {
+      message: string;
+      status?: number;
+      authFailure: boolean;
+    };
+  }
 >("staffAuth/me", async (role, { rejectWithValue }) => {
   try {
     const path = role === "admin" ? "/auth/admin/me" : "/auth/organizer/me";
     const { data } = await api.get(path, staffRequest);
     return { user: mapStaffUser(role, data as Record<string, unknown>), role };
   } catch (e: unknown) {
-    const err = e as { response?: { data?: { error?: string } } };
-    return rejectWithValue(err?.response?.data?.error || "Unauthorized");
+    const err = e as {
+      response?: { status?: number; data?: { error?: string } };
+      message?: string;
+    };
+    const status = err?.response?.status;
+    return rejectWithValue({
+      message: err?.response?.data?.error || err?.message || "Unauthorized",
+      status,
+      authFailure: isStaffHydrateAuthFailure(status),
+    });
   }
 });
 
@@ -245,7 +283,7 @@ export const staffLogout = createAsyncThunk("staffAuth/logout", async () => {
   } catch {
     /* ignore */
   }
-  setStaffToken(null);
+  clearStaffSession();
 });
 
 const slice = createSlice({
@@ -255,6 +293,27 @@ const slice = createSlice({
     clearStaffError(state) {
       state.error = null;
       state.profileError = null;
+      state.hydrateError = null;
+    },
+    /** Recover role from JWT when localStorage role key was lost. */
+    restoreStaffRoleFromToken(state) {
+      if (state.role || !state.token) return;
+      const recovered = decodeStaffRoleFromToken(state.token);
+      if (recovered) {
+        state.role = recovered;
+        setStoredStaffRole(recovered);
+      }
+    },
+    setStaffPreferredTheme(state, action: PayloadAction<string>) {
+      if (state.user) {
+        state.user.preferredTheme = normalizeTheme(action.payload);
+      }
+    },
+    /** Optimistic / cross-tab language update (PreferencesSync applies it to i18n). */
+    setStaffPreferredLanguage(state, action: PayloadAction<string>) {
+      if (state.user) {
+        state.user.preferredLanguage = normalizeLocale(action.payload);
+      }
     },
   },
   extraReducers: (b) => {
@@ -265,13 +324,10 @@ const slice = createSlice({
     b.addCase(requestStaffOtp.fulfilled, (s, a) => {
       s.requestingOtp = false;
       s.otpSentTo = a.payload.email;
-      // New login flow — drop any prior JWT so role and token stay in sync.
-      if (s.token) {
-        clearStaffSession();
-        s.token = null;
-        s.user = null;
-      }
+      // Keep any existing token until verify succeeds — requesting OTP must not
+      // force logout if the user landed on login with a still-valid session.
       s.role = a.payload.role;
+      s.hydrateError = null;
       setStoredStaffRole(a.payload.role);
     });
     b.addCase(requestStaffOtp.rejected, (s, a) => {
@@ -289,6 +345,7 @@ const slice = createSlice({
       s.token = a.payload.token;
       s.user = a.payload.user;
       s.role = a.payload.role;
+      s.hydrateError = null;
       setStoredStaffRole(a.payload.role);
     });
     b.addCase(verifyStaffOtp.rejected, (s, a) => {
@@ -299,23 +356,29 @@ const slice = createSlice({
     b.addCase(fetchStaffMe.pending, (s) => {
       // Keep the shell usable if we already hydrated from OTP / prior /me.
       if (!s.user) s.loading = true;
+      s.hydrateError = null;
     });
     b.addCase(fetchStaffMe.fulfilled, (s, a) => {
       s.loading = false;
+      s.hydrateError = null;
       s.user = a.payload.user;
       s.role = a.payload.role;
-      if (a.payload.user.preferredLanguage) {
-        void i18n.changeLanguage(normalizeLocale(a.payload.user.preferredLanguage));
-      }
     });
-    b.addCase(fetchStaffMe.rejected, (s) => {
+    b.addCase(fetchStaffMe.rejected, (s, a) => {
       s.loading = false;
       // Keep an already-authenticated user (e.g. just verified OTP) on transient /me failures.
       if (s.user) return;
-      clearStaffSession();
-      s.token = null;
-      s.user = null;
-      s.role = null;
+      // Auth failure → wipe session. Network/5xx → keep token so tab close ≠ logout.
+      if (a.payload?.authFailure) {
+        clearStaffSession();
+        s.token = null;
+        s.user = null;
+        s.role = null;
+        s.hydrateError = null;
+        return;
+      }
+      s.hydrateError =
+        a.payload?.message || "Could not restore session. Please retry.";
     });
 
     b.addCase(updateStaffProfile.pending, (s) => {
@@ -325,9 +388,6 @@ const slice = createSlice({
     b.addCase(updateStaffProfile.fulfilled, (s, a) => {
       s.updatingProfile = false;
       s.user = a.payload;
-      if (a.payload.preferredLanguage) {
-        void i18n.changeLanguage(normalizeLocale(a.payload.preferredLanguage));
-      }
     });
     b.addCase(updateStaffProfile.rejected, (s, a) => {
       s.updatingProfile = false;
@@ -374,5 +434,11 @@ const slice = createSlice({
   },
 });
 
-export const { clearStaffError } = slice.actions;
+export const {
+  clearStaffError,
+  setStaffPreferredTheme,
+  setStaffPreferredLanguage,
+  restoreStaffRoleFromToken,
+} =
+  slice.actions;
 export default slice.reducer;

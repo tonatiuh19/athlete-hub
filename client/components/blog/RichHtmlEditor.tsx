@@ -43,6 +43,7 @@ import {
   Highlighter,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { normalizeRichHtmlForCompare } from "@/utils/normalizeRichHtml";
 
 export interface RichHtmlEditorHandle {
   getHtml: () => string;
@@ -96,6 +97,12 @@ const RichHtmlEditor = forwardRef<RichHtmlEditorHandle, RichHtmlEditorProps>(
   const { t } = useTranslation();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const syncingRef = useRef(false);
+  /** Ignore TipTap create/setEditable noise until controlled value has been synced. */
+  const readyRef = useRef(false);
+  const valueRef = useRef(value);
+  valueRef.current = value;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
 
   const editor = useEditor({
     extensions: [
@@ -127,28 +134,46 @@ const RichHtmlEditor = forwardRef<RichHtmlEditorHandle, RichHtmlEditorProps>(
           "min-h-[280px] px-4 py-3 focus:outline-none prose prose-invert prose-headings:text-foreground prose-p:text-muted-foreground prose-a:text-primary max-w-none",
       },
     },
-    onUpdate: ({ editor: ed }) => {
-      if (syncingRef.current) return;
-      onChange(ed.getHTML());
+    onUpdate: ({ editor: ed, transaction }) => {
+      if (!readyRef.current || syncingRef.current) return;
+      if (!transaction.docChanged) return;
+      const html = ed.isEmpty ? "" : ed.getHTML();
+      const current = valueRef.current || "";
+      if (html === current) return;
+      if (
+        normalizeRichHtmlForCompare(html) ===
+        normalizeRichHtmlForCompare(current)
+      ) {
+        return;
+      }
+      onChangeRef.current(html);
     },
   });
 
   useImperativeHandle(
     ref,
     () => ({
-      getHtml: () => editor?.getHTML() ?? value,
+      getHtml: () => {
+        if (!editor) return value;
+        return editor.isEmpty ? "" : editor.getHTML();
+      },
     }),
     [editor, value],
   );
 
   useEffect(() => {
     if (!editor) return;
-    const current = editor.getHTML();
-    if (value !== current) {
+    const current = editor.isEmpty ? "" : editor.getHTML();
+    const next = value || "";
+    if (
+      next !== current &&
+      normalizeRichHtmlForCompare(next) !== normalizeRichHtmlForCompare(current)
+    ) {
       syncingRef.current = true;
-      editor.commands.setContent(value || "", { emitUpdate: false });
+      editor.commands.setContent(next, { emitUpdate: false });
       syncingRef.current = false;
     }
+    readyRef.current = true;
   }, [editor, value]);
 
   const setLink = useCallback(() => {

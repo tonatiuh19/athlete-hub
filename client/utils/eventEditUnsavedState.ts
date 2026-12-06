@@ -28,8 +28,11 @@ export function isCoursePayloadDirty(
   draft: StaffEventCoursePayload | null | undefined,
   saved: StaffEventCoursePayload | null | undefined,
 ): boolean {
-  if (!draft && !saved) return false;
-  return stableJson(draft ?? null) !== stableJson(saved ?? null);
+  if (draft == null && saved == null) return false;
+  // Draft not hydrated yet — avoid false "unsaved" while course loads.
+  if (draft == null) return false;
+  if (saved == null) return true;
+  return stableJson(draft) !== stableJson(saved);
 }
 
 export function hasPendingDescriptionImages(
@@ -123,4 +126,60 @@ export function isNewExtraDirty(
     priceMxn.trim() !== "" ||
     Boolean(draft.description?.trim())
   );
+}
+
+import { normalizeRichHtmlForCompare } from "@/utils/normalizeRichHtml";
+
+/** TipTap / empty HTML variants that should compare as blank. */
+export function normalizeWaiverHtmlForCompare(
+  html: string | null | undefined,
+): string {
+  return normalizeRichHtmlForCompare(html);
+}
+
+export type WaiverDraftComparable = {
+  id?: number;
+  title: string;
+  content_html?: string;
+  pdf_url?: string | null;
+  content_type?: string;
+  audience?: string;
+  category_ids?: number[] | null;
+  sort_order?: number;
+};
+
+/** Normalize waiver drafts so load ↔ editor noise does not trip unsaved-changes. */
+export function normalizeWaiverDraftForCompare(
+  draft: WaiverDraftComparable,
+): Record<string, unknown> {
+  const categoryIds = draft.category_ids?.length
+    ? [...draft.category_ids]
+        .map(Number)
+        .filter((n) => Number.isFinite(n) && n > 0)
+        .sort((a, b) => a - b)
+    : null;
+  return {
+    id: draft.id ?? null,
+    title: String(draft.title ?? "").trim(),
+    content_html: normalizeWaiverHtmlForCompare(draft.content_html),
+    pdf_url: draft.pdf_url?.trim() ? draft.pdf_url.trim() : null,
+    content_type: draft.content_type ?? "html",
+    audience: draft.audience ?? "all",
+    category_ids: categoryIds,
+    sort_order: Number(draft.sort_order) || 0,
+  };
+}
+
+export function areWaiverDraftsEqual(
+  a: WaiverDraftComparable[],
+  b: WaiverDraftComparable[],
+): boolean {
+  return (
+    stableJson(a.map(normalizeWaiverDraftForCompare)) ===
+    stableJson(b.map(normalizeWaiverDraftForCompare))
+  );
+}
+
+export function isActiveEventWaiver(row: { is_active?: number | boolean | null }): boolean {
+  return Number(row.is_active) === 1 || row.is_active === true;
 }

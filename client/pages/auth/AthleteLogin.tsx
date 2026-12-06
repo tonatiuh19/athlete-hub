@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useFormik } from "formik";
 import * as Yup from "yup";
@@ -11,7 +11,6 @@ import {
   Star,
   MapPin,
   User,
-  Lock,
   ArrowLeft,
 } from "lucide-react";
 import MetaHelmet from "@/components/MetaHelmet";
@@ -19,14 +18,14 @@ import AuthBrandPanel from "@/components/AuthBrandPanel";
 import AuthFlowLoadingPanel from "@/components/auth/AuthFlowLoadingPanel";
 import AuthPageHeader from "@/components/auth/AuthPageHeader";
 import AuthFormError from "@/components/auth/AuthFormError";
-import PasswordStrengthField from "@/components/auth/PasswordStrengthField";
+import type { SelectableAthleteGender } from "@shared/api";
 import AthleteOnboardingFields from "@/components/auth/AthleteOnboardingFields";
+import OtpInput from "@/components/OtpInput";
 import { ATHLETE_LOGIN_VIDEO_URL } from "@/constants/tribooBrand";
 import ClerkOAuthButtons from "@/components/ClerkOAuthButtons";
 import ClerkLoadedGate from "@/components/auth/ClerkLoadedGate";
 import AthleteLoginClerkResume from "@/components/auth/AthleteLoginClerkResume";
-import LanguageSwitcher from "@/components/LanguageSwitcher";
-import { athletePasswordConfirmSchema } from "@/validation/athletePasswordSchema";
+import PreferenceControls from "@/components/PreferenceControls";
 import {
   athleteDateOfBirthSchema,
   athleteGenderSchema,
@@ -35,10 +34,9 @@ import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   checkAthleteEmail,
   clearAthleteError,
-  clearPasswordResetSent,
-  forgotAthletePassword,
-  loginAthlete,
   registerAthlete,
+  requestAthleteOtp,
+  verifyAthleteOtp,
 } from "@/store/slices/athleteAuthSlice";
 import { getAthleteToken } from "@/lib/api";
 import { CLERK_SSO_CALLBACK_PATH } from "@/config/clerkUrls";
@@ -47,7 +45,7 @@ import LegalConsentNotice from "@/components/legal/LegalConsentNotice";
 import { legalTermsAcceptanceSchema } from "@/validation/legalConsentSchema";
 import { athletePostLoginPath } from "@/utils/athletePostLoginPath";
 
-type AuthStep = "identify" | "login" | "register" | "forgot" | "socialLogin";
+type AuthStep = "identify" | "code" | "register" | "socialLogin";
 
 export default function AthleteLogin() {
   const { t } = useTranslation();
@@ -60,15 +58,28 @@ export default function AthleteLogin() {
   });
   const {
     checkingEmail,
-    signingIn,
     registering,
-    resettingPassword,
+    requestingOtp,
+    verifyingOtp,
     error,
-    passwordResetSent,
+    otpSentTo,
     syncingClerk,
   } = useAppSelector((s) => s.athleteAuth);
   const [step, setStep] = useState<AuthStep>("identify");
   const [email, setEmail] = useState("");
+  /**
+   * Email links (welcome email "Ir a mi portal") carry `?email=` and, for Google/Facebook-only
+   * accounts, `method=social` — so a phone without a session lands on the right sign-in step.
+   */
+  const linkParams = useMemo(() => {
+    const params = new URLSearchParams(location.search);
+    const linkEmail = (params.get("email") ?? "").trim().toLowerCase();
+    return {
+      email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(linkEmail) ? linkEmail : "",
+      method: params.get("method") === "social" ? ("social" as const) : ("email" as const),
+    };
+  }, [location.search]);
+  const linkHandled = useRef(false);
   const athleteToken = useAppSelector((s) => s.athleteAuth.token);
 
   useEffect(() => {
@@ -112,12 +123,11 @@ export default function AthleteLogin() {
 
   const goIdentify = () => {
     dispatch(clearAthleteError());
-    dispatch(clearPasswordResetSent());
     setStep("identify");
   };
 
   const identifyForm = useFormik({
-    initialValues: { email: "" },
+    initialValues: { email: linkParams.email },
     validateOnBlur: false,
     validateOnChange: false,
     validationSchema: Yup.object({
@@ -133,22 +143,48 @@ export default function AthleteLogin() {
       const { exists, hasPassword, hasSocialLogin } = check.payload!;
       if (exists && hasSocialLogin && !hasPassword) {
         setStep("socialLogin");
-      } else {
-        setStep(exists ? "login" : "register");
+        return;
       }
+      if (exists) {
+        const otp = await dispatch(requestAthleteOtp({ email: normalized }));
+        if (requestAthleteOtp.fulfilled.match(otp)) setStep("code");
+        return;
+      }
+      setStep("register");
     },
   });
 
-  const loginForm = useFormik({
-    initialValues: { password: "" },
+  useEffect(() => {
+    if (linkHandled.current || !linkParams.email) return;
+    if (athleteToken || getAthleteToken()) return;
+    linkHandled.current = true;
+    if (linkParams.method === "social") {
+      setEmail(linkParams.email);
+      setStep("socialLogin");
+      return;
+    }
+    // Same path as typing the email + Continuar: existing accounts get their code.
+    void identifyForm.submitForm();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once for the link params
+  }, [linkParams, athleteToken]);
+
+  const codeForm = useFormik({
+    initialValues: { code: "" },
     validateOnBlur: false,
     validateOnChange: false,
     validationSchema: Yup.object({
-      password: Yup.string().required(t("common.required")),
+      code: Yup.string()
+        .matches(/^\d{6}$/, t("auth.athlete.otpInvalid"))
+        .required(t("common.required")),
     }),
     onSubmit: async (values) => {
-      const result = await dispatch(loginAthlete({ email, password: values.password }));
-      if (loginAthlete.fulfilled.match(result)) {
+      const result = await dispatch(
+        verifyAthleteOtp({
+          email: otpSentTo || email,
+          code: values.code,
+        }),
+      );
+      if (verifyAthleteOtp.fulfilled.match(result)) {
         navigate(postLoginPath, { replace: true });
       }
     },
@@ -159,9 +195,7 @@ export default function AthleteLogin() {
       firstName: "",
       lastName: "",
       dateOfBirth: "",
-      gender: "" as "" | "male" | "female" | "other" | "prefer_not_to_say",
-      password: "",
-      confirmPassword: "",
+      gender: "" as "" | SelectableAthleteGender,
       acceptedTerms: false,
     },
     validateOnBlur: false,
@@ -171,7 +205,6 @@ export default function AthleteLogin() {
       lastName: Yup.string().trim().required(t("common.required")),
       dateOfBirth: athleteDateOfBirthSchema(t),
       gender: athleteGenderSchema(t),
-      ...athletePasswordConfirmSchema(t).fields,
       acceptedTerms: legalTermsAcceptanceSchema(t),
     }),
     onSubmit: async (values) => {
@@ -182,27 +215,17 @@ export default function AthleteLogin() {
           lastName: values.lastName.trim(),
           dateOfBirth: values.dateOfBirth,
           gender: values.gender || null,
-          password: values.password,
         }),
       );
       if (registerAthlete.fulfilled.match(result)) {
-        navigate(postLoginPath, { replace: true });
+        if ("requiresOtp" in result.payload && result.payload.requiresOtp) {
+          setStep("code");
+          return;
+        }
+        if ("token" in result.payload) {
+          navigate(postLoginPath, { replace: true });
+        }
       }
-    },
-  });
-
-  const forgotForm = useFormik({
-    initialValues: { email: email || identifyForm.values.email },
-    enableReinitialize: true,
-    validateOnBlur: false,
-    validateOnChange: false,
-    validationSchema: Yup.object({
-      email: Yup.string()
-        .email(t("common.invalidEmail"))
-        .required(t("common.required")),
-    }),
-    onSubmit: async (values) => {
-      await dispatch(forgotAthletePassword({ email: values.email.trim().toLowerCase() }));
     },
   });
 
@@ -222,24 +245,20 @@ export default function AthleteLogin() {
         {t("auth.athlete.titleRegister")}{" "}
         <span className="text-gradient">{t("auth.athlete.titleRegisterHighlight")}</span>
       </>
-    ) : step === "forgot" ? (
-      t("auth.password.forgotTitle")
     ) : step === "socialLogin" ? (
       t("auth.athlete.socialOnlyTitle")
     ) : (
-      t("auth.athlete.titleLogin")
+      t("auth.athlete.titleOtp")
     );
 
   const subtitle =
     step === "identify"
       ? t("auth.athlete.subtitleEmailOnly")
       : step === "register"
-        ? t("auth.athlete.subtitleRegisterPassword")
-        : step === "forgot"
-          ? t("auth.password.forgotSubtitle")
-          : step === "socialLogin"
-            ? t("auth.athlete.socialOnlySubtitle", { email })
-            : t("auth.athlete.subtitleLogin", { email });
+        ? t("auth.athlete.subtitleRegisterPasswordless")
+        : step === "socialLogin"
+          ? t("auth.athlete.socialOnlySubtitle", { email })
+          : t("auth.athlete.subtitleOtp", { email: otpSentTo || email });
 
   if (oauthCallbackRedirect) {
     return <Navigate to={oauthCallbackRedirect} replace />;
@@ -257,7 +276,7 @@ export default function AthleteLogin() {
     );
   }
 
-  const busyIdentify = checkingEmail;
+  const busyIdentify = checkingEmail || requestingOtp;
 
   return (
     <div className="h-[100dvh] overflow-hidden flex w-full max-w-full min-w-0 bg-background">
@@ -334,57 +353,58 @@ export default function AthleteLogin() {
               </div>
             )}
 
-            {step === "login" && (
-              <form onSubmit={loginForm.handleSubmit} className="space-y-4">
+            {step === "code" && (
+              <form onSubmit={codeForm.handleSubmit} className="space-y-4">
                 <div className="rounded-xl border border-border/60 bg-card/40 px-3 py-2 text-xs text-muted-foreground truncate">
-                  {email}
+                  {otpSentTo || email}
                 </div>
-                <div className="space-y-1.5">
-                  <label htmlFor="athlete-password" className="block text-sm font-medium">
-                    {t("auth.password.label")}
-                  </label>
-                  <div className="relative">
-                    <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none z-10" />
-                    <input
-                      id="athlete-password"
-                      type="password"
-                      {...loginForm.getFieldProps("password")}
-                      className="w-full h-12 pl-10 pr-4 rounded-xl border border-input bg-card/80 focus:border-cyan focus:ring-2 focus:ring-cyan/20 outline-none transition-all text-sm"
-                      placeholder={t("auth.password.placeholder")}
-                      autoComplete="current-password"
-                      autoFocus
-                    />
-                  </div>
-                  {loginForm.submitCount > 0 && loginForm.errors.password && (
-                    <p className="text-xs text-destructive">{loginForm.errors.password}</p>
-                  )}
-                </div>
+                <OtpInput
+                  value={codeForm.values.code}
+                  onChange={(code) => codeForm.setFieldValue("code", code)}
+                  onComplete={(code) => {
+                    if (verifyingOtp) return;
+                    void codeForm.setFieldValue("code", code).then(() => {
+                      void codeForm.submitForm();
+                    });
+                  }}
+                />
+                {codeForm.submitCount > 0 && codeForm.errors.code && (
+                  <p className="text-xs text-destructive">{codeForm.errors.code}</p>
+                )}
                 <AuthFormError error={error} />
                 <button
                   type="submit"
-                  disabled={signingIn}
+                  disabled={verifyingOtp}
                   className="w-full h-12 btn-primary rounded-xl flex items-center justify-center gap-2 text-sm font-semibold disabled:opacity-60"
                 >
-                  {signingIn ? (
+                  {verifyingOtp ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      {t("auth.athlete.signingIn")}
+                      {t("auth.athlete.verifying")}
                     </>
                   ) : (
-                    t("auth.athlete.enterPortal")
+                    t("auth.athlete.verifyContinue")
                   )}
                 </button>
                 <button
                   type="button"
+                  disabled={requestingOtp}
                   onClick={() => {
-                    setStep("forgot");
-                    dispatch(clearAthleteError());
+                    void dispatch(
+                      requestAthleteOtp({ email: otpSentTo || email }),
+                    );
                   }}
-                  className="w-full text-sm text-primary hover:underline"
+                  className="w-full text-sm text-primary hover:underline disabled:opacity-60"
                 >
-                  {t("auth.password.forgotLink")}
+                  {requestingOtp
+                    ? t("auth.athlete.resendingCode")
+                    : t("auth.athlete.resendCode")}
                 </button>
-                <button type="button" onClick={goIdentify} className="w-full text-sm text-muted-foreground hover:text-primary py-1 flex items-center justify-center gap-1">
+                <button
+                  type="button"
+                  onClick={goIdentify}
+                  className="w-full text-sm text-muted-foreground hover:text-primary py-1 flex items-center justify-center gap-1"
+                >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   {t("registrationWizard.auth.changeEmail")}
                 </button>
@@ -450,39 +470,6 @@ export default function AthleteLogin() {
                       : undefined
                   }
                 />
-                <div className="space-y-1.5">
-                  <label htmlFor="athlete-register-password" className="block text-sm font-medium">
-                    {t("auth.password.createLabel")}
-                  </label>
-                  <PasswordStrengthField
-                    id="athlete-register-password"
-                    value={registerForm.values.password}
-                    onChange={(v) => registerForm.setFieldValue("password", v)}
-                    onBlur={() => registerForm.setFieldTouched("password", true)}
-                    error={
-                      registerForm.submitCount > 0 && registerForm.errors.password
-                        ? String(registerForm.errors.password)
-                        : undefined
-                    }
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label htmlFor="athlete-confirm-password" className="block text-sm font-medium">
-                    {t("auth.password.confirmLabel")}
-                  </label>
-                  <input
-                    id="athlete-confirm-password"
-                    type="password"
-                    {...registerForm.getFieldProps("confirmPassword")}
-                    className="w-full h-12 px-4 rounded-xl border border-input bg-card/80 focus:border-cyan focus:ring-2 focus:ring-cyan/20 outline-none transition-all text-sm"
-                    autoComplete="new-password"
-                  />
-                  {registerForm.submitCount > 0 && registerForm.errors.confirmPassword && (
-                    <p className="text-xs text-destructive">
-                      {registerForm.errors.confirmPassword}
-                    </p>
-                  )}
-                </div>
                 <LegalConsentNotice
                   variant="athleteRegister"
                   showCheckbox
@@ -504,13 +491,17 @@ export default function AthleteLogin() {
                   {registering ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      {t("auth.athlete.creatingAccount")}
+                      {t("auth.athlete.sendingCode")}
                     </>
                   ) : (
-                    t("auth.athlete.createAccount")
+                    t("auth.athlete.sendCodeContinue")
                   )}
                 </button>
-                <button type="button" onClick={goIdentify} className="w-full text-sm text-muted-foreground hover:text-primary py-1">
+                <button
+                  type="button"
+                  onClick={goIdentify}
+                  className="w-full text-sm text-muted-foreground hover:text-primary py-1"
+                >
                   ← {t("registrationWizard.auth.changeEmail")}
                 </button>
               </form>
@@ -525,16 +516,6 @@ export default function AthleteLogin() {
                 <ClerkOAuthButtons />
                 <button
                   type="button"
-                  onClick={() => {
-                    setStep("forgot");
-                    dispatch(clearAthleteError());
-                  }}
-                  className="w-full text-sm text-primary hover:underline"
-                >
-                  {t("auth.athlete.setPasswordViaEmail")}
-                </button>
-                <button
-                  type="button"
                   onClick={goIdentify}
                   className="w-full text-sm text-muted-foreground hover:text-primary py-1 flex items-center justify-center gap-1"
                 >
@@ -542,52 +523,6 @@ export default function AthleteLogin() {
                   {t("registrationWizard.auth.changeEmail")}
                 </button>
               </div>
-            )}
-
-            {step === "forgot" && (
-              <form onSubmit={forgotForm.handleSubmit} className="space-y-4">
-                {passwordResetSent ? (
-                  <div className="rounded-xl border border-accent/30 bg-accent/5 p-4 text-sm text-foreground/90">
-                    {t("auth.password.resetEmailSent")}
-                  </div>
-                ) : (
-                  <div className="space-y-1.5">
-                    <label htmlFor="forgot-email" className="block text-sm font-medium">
-                      {t("common.email")}
-                    </label>
-                    <input
-                      id="forgot-email"
-                      type="email"
-                      {...forgotForm.getFieldProps("email")}
-                      className="w-full h-12 px-4 rounded-xl border border-input bg-card/80 focus:border-cyan focus:ring-2 focus:ring-cyan/20 outline-none transition-all text-sm"
-                      autoComplete="email"
-                      autoFocus
-                    />
-                  </div>
-                )}
-                <AuthFormError error={error} />
-                {!passwordResetSent && (
-                  <button
-                    type="submit"
-                    disabled={resettingPassword}
-                    className="w-full h-12 btn-primary rounded-xl flex items-center justify-center gap-2 text-sm font-semibold disabled:opacity-60"
-                  >
-                    {resettingPassword ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      t("auth.password.sendReset")
-                    )}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setStep(email ? "login" : "identify")}
-                  className="w-full text-sm text-muted-foreground hover:text-primary py-1 flex items-center justify-center gap-1"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  {t("common.back")}
-                </button>
-              </form>
             )}
           </div>
         </div>
@@ -604,7 +539,7 @@ export default function AthleteLogin() {
             </span>
           </div>
           <div className="flex items-center justify-center gap-3 mb-3">
-            <LanguageSwitcher variant="ghost" />
+            <PreferenceControls variant="footer" />
           </div>
           <p className="text-center text-[11px] text-muted-foreground/50">
             {t("common.copyright", { year: new Date().getFullYear() })}

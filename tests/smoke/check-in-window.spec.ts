@@ -3,6 +3,7 @@ import {
   defaultCheckInWindowBounds,
   evaluateCheckInWindow,
   parseIncomingEventDateTime,
+  storedUtcToEventWall,
   validateCheckInWindowFields,
 } from "@shared/checkInWindow";
 
@@ -134,5 +135,36 @@ describe("check-in window", () => {
       "2026-06-15 18:30:00",
     );
     expect(parseIncomingEventDateTime("")).toBeNull();
+  });
+
+  it("reads stored UTC columns as event-local wall time (San Ramón custom window)", () => {
+    const tz = "America/Mexico_City";
+    // Organizer picked Aug 6 15:00 → Aug 7 20:00 local; the form saved them as UTC.
+    expect(storedUtcToEventWall("2027-08-06 21:00:00", tz)).toBe("2027-08-06 15:00:00");
+    expect(storedUtcToEventWall("2027-08-08 02:00:00", tz)).toBe("2027-08-07 20:00:00");
+
+    const evaluation = evaluateCheckInWindow(
+      {
+        startDate: storedUtcToEventWall("2027-08-08 12:30:00", tz),
+        timezone: tz,
+        checkInOpensAt: storedUtcToEventWall("2027-08-06 21:00:00", tz),
+        checkInClosesAt: storedUtcToEventWall("2027-08-08 02:00:00", tz),
+      },
+      { now: new Date("2027-08-06T21:30:00Z") }, // Aug 6 15:30 local
+    );
+    expect(evaluation.open).toBe(true);
+    expect(evaluation.opensAtLocal).toBe("2027-08-06 15:00:00");
+  });
+
+  it("evening events keep their local calendar day (19:00 local is stored as next-day UTC)", () => {
+    const tz = "America/Mexico_City";
+    const start = storedUtcToEventWall("2026-11-21 01:00:00", tz);
+    expect(start).toBe("2026-11-20 19:00:00");
+    const evaluation = evaluateCheckInWindow(
+      { startDate: start, timezone: tz },
+      { now: new Date("2026-11-21T00:00:00Z") }, // Nov 20 18:00 local, an hour before start
+    );
+    expect(evaluation.open).toBe(true);
+    expect(evaluation.firstEventDay).toBe("2026-11-20");
   });
 });

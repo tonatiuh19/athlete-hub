@@ -2,10 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import { ArrowLeft } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import LanguageSwitcher from "@/components/LanguageSwitcher";
-import ThemeToggle from "@/components/ThemeToggle";
 import { StaffPageHeaderSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
-import { useStaffPortalOptional } from "@/components/staff/StaffPortalContext";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -37,7 +34,7 @@ export interface StaffPageHeaderProps {
   titleClassName?: string;
   /** Dashboard-style larger title */
   titleSize?: "default" | "large";
-  /** Show theme + language on lg+ (mobile uses layout bar). Default true. */
+  /** @deprecated No-op: language + theme now live in Settings/Profile and the footer. */
   showUtilities?: boolean;
 }
 
@@ -56,9 +53,7 @@ export default function StaffPageHeader({
   className,
   titleClassName,
   titleSize = "default",
-  showUtilities = true,
 }: StaffPageHeaderProps) {
-  const portal = useStaffPortalOptional();
   const navigate = useNavigate();
 
   const handleBackClick = (
@@ -71,15 +66,7 @@ export default function StaffPageHeader({
     guardedNavigate(() => navigate(to));
   };
 
-  const utilities =
-    showUtilities && portal ? (
-      <div className="hidden lg:flex items-center gap-1.5 shrink-0">
-        <ThemeToggle variant="ghost" onThemeChange={portal.persistTheme} />
-        <LanguageSwitcher variant="ghost" onLanguageChange={portal.persistLanguage} />
-      </div>
-    ) : null;
-
-  const rightColumn = actions || status || utilities;
+  const rightColumn = actions || status;
 
   return (
     <header className={cn("space-y-0", className)}>
@@ -144,7 +131,6 @@ export default function StaffPageHeader({
             ) : null}
             <div className="flex flex-wrap items-center gap-2 justify-end">
               {actions}
-              {utilities}
             </div>
           </div>
         ) : null}

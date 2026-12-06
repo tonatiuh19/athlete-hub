@@ -12,6 +12,10 @@ import EventOrganizerHost from "@/components/events/EventOrganizerHost";
 import EventRegisterSidebar from "@/components/events/EventRegisterSidebar";
 import EventLocationMiniMap from "@/components/events/EventLocationMiniMap";
 import EventCountdown from "@/components/events/EventCountdown";
+import EventSponsorsCarousel from "@/components/events/EventSponsorsCarousel";
+import EventExtrasShowcase from "@/components/events/EventExtrasShowcase";
+import EventScheduleWavesList from "@/components/events/EventScheduleWavesList";
+import EventRichSections from "@/components/events/EventRichSections";
 import { Button } from "@/components/ui/button";
 import type { EventCreatePreviewData } from "@/components/staff/event-create/types";
 import type { EventCreatePreviewDevice } from "@/components/staff/event-create/types";
@@ -24,7 +28,6 @@ import {
   eventDescriptionHasContent,
   eventDescriptionIsHtml,
 } from "@/utils/eventDescriptionHtml";
-import { sanitizeHtml } from "@/utils/sanitizeHtml";
 import { cn } from "@/lib/utils";
 
 export interface EventPublicPagePreviewProps {
@@ -93,6 +96,8 @@ export default function EventPublicPagePreview({
     Number.isFinite(minPrice) && minPrice !== Infinity && minPrice > 0;
 
   const hasCategories = data.categories.length > 0;
+  const sponsors = data.sponsors ?? [];
+  const waves = data.waves ?? [];
 
   const titleClass = isDesktopLayout
     ? "text-3xl sm:text-4xl md:text-5xl"
@@ -246,6 +251,13 @@ export default function EventPublicPagePreview({
                     height={device === "tablet" ? 200 : 160}
                   />
                 ) : null}
+                {sponsors.length > 0 ? (
+                  <EventSponsorsCarousel
+                    sponsors={sponsors}
+                    variant="inline"
+                    className="border border-border rounded-xl px-3 py-2 bg-card/60"
+                  />
+                ) : null}
               </div>
             ) : null}
 
@@ -300,17 +312,31 @@ export default function EventPublicPagePreview({
               </section>
             ) : null}
 
+            <EventExtrasShowcase
+              extras={data.extras ?? []}
+              serviceFeePercent={data.serviceFeePercent}
+              feePresentation={data.feePresentation}
+              compact={!isDesktopLayout}
+            />
+
+            {waves.length > 0 ? (
+              <section className="space-y-3 sm:space-y-4">
+                <h2 className="text-lg sm:text-xl font-bold text-foreground">
+                  {t("eventDetail.wavesTitle")}
+                </h2>
+                <EventScheduleWavesList waves={waves} timeZone={data.timeZone} />
+              </section>
+            ) : null}
+
             <section className="space-y-3 sm:space-y-4">
               <h2 className="text-lg sm:text-xl font-bold text-foreground">
                 {t("eventDetail.about")}
               </h2>
               {eventDescriptionHasContent(data.description) ? (
                 eventDescriptionIsHtml(data.description) ? (
-                  <div
-                    className="blog-prose text-sm sm:text-base"
-                    dangerouslySetInnerHTML={{
-                      __html: sanitizeHtml(data.description!.trim()),
-                    }}
+                  <EventRichSections
+                    html={data.description!}
+                    className="text-sm sm:text-base"
                   />
                 ) : (
                   <div className="space-y-4 text-muted-foreground leading-relaxed whitespace-pre-wrap break-words text-sm sm:text-base">
@@ -323,6 +349,15 @@ export default function EventPublicPagePreview({
                 </p>
               )}
             </section>
+
+            {eventDescriptionHasContent(data.rulesHtml) ? (
+              <section className="space-y-3 sm:space-y-4">
+                <h2 className="text-lg sm:text-xl font-bold text-foreground">
+                  {t("eventDetail.tabRules")}
+                </h2>
+                <EventRichSections html={data.rulesHtml!} className="text-sm sm:text-base" />
+              </section>
+            ) : null}
           </div>
 
           {isDesktopLayout ? (
@@ -352,6 +387,14 @@ export default function EventPublicPagePreview({
                   sportSlug={data.sportSlug ?? slugifySport(data.sportName)}
                   sportName={data.sportName}
                 />
+              ) : null}
+              {sponsors.length > 0 ? (
+                <div className="rounded-2xl border border-border bg-card/60 p-3">
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold mb-2 px-1">
+                    {t("eventDetail.sponsors")}
+                  </p>
+                  <EventSponsorsCarousel sponsors={sponsors} variant="inline" />
+                </div>
               ) : null}
             </div>
           ) : null}

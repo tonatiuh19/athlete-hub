@@ -1,10 +1,14 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import L from "leaflet";
 import { useMap } from "react-leaflet";
 
 type FitPoint = { lat: number; lng: number };
 
-/** Fit map viewport to a route or point cluster (e.g. after GPX import). */
+/**
+ * Fit map viewport to a route or point cluster (e.g. after GPX import).
+ * Fits on mount and whenever `fitKey` changes — not on every point edit, so
+ * drawing a route click-by-click never yanks the map away from the cursor.
+ */
 export function MapFitBounds({
   points,
   active = true,
@@ -17,8 +21,11 @@ export function MapFitBounds({
   padding?: number;
 }) {
   const map = useMap();
+  const pointsRef = useRef(points);
+  pointsRef.current = points;
 
   useEffect(() => {
+    const points = pointsRef.current;
     if (!active || points.length === 0) return;
 
     if (points.length === 1) {
@@ -30,7 +37,7 @@ export function MapFitBounds({
       points.map((p) => [p.lat, p.lng] as [number, number]),
     );
     map.fitBounds(bounds, { padding: [padding, padding], maxZoom: 16, animate: true });
-  }, [map, active, fitKey, padding, points]);
+  }, [map, active, fitKey, padding]);
 
   return null;
 }
@@ -72,16 +79,14 @@ export function MapInvalidateSize({ active = true }: { active?: boolean }) {
   return null;
 }
 
-export const CARTO_DARK_TILE_URL =
-  "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png";
-
-/** Brighter basemap for staff course editing (streets/labels easier to trace). */
-export const CARTO_VOYAGER_TILE_URL =
-  "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png";
-
-export const CARTO_TILE_ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/">CARTO</a>';
-
-export const OSM_TILE_URL = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
-export const OSM_TILE_ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+export {
+  CARTO_DARK_TILE_URL,
+  CARTO_VOYAGER_TILE_URL,
+  CARTO_TILE_ATTRIBUTION,
+  OSM_TILE_URL,
+  OSM_TILE_ATTRIBUTION,
+  withCartoApiKey,
+  resolveBasemapTileConfig,
+  readCartoApiKeyFromEnv,
+} from "@/utils/basemapTiles";
+export type { BasemapProvider, BasemapTileConfig } from "@/utils/basemapTiles";

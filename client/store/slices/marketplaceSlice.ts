@@ -5,7 +5,6 @@ import type {
   EventListItem,
   EventsSort,
   FilterCity,
-  SearchSuggestResponse,
   SportType,
 } from "@shared/api";
 import {
@@ -18,6 +17,8 @@ export type EventsViewMode = "grid" | "map" | "split" | "calendar";
 export interface MarketplaceFilters {
   q: string;
   sport: string;
+  /** Organizer slug (from the full-screen search organizer group). */
+  organizer?: string;
   city: string;
   geoCityId: string;
   featured: boolean;
@@ -31,6 +32,7 @@ export interface MarketplaceFilters {
 const defaultFilters: MarketplaceFilters = {
   q: "",
   sport: "",
+  organizer: "",
   city: "",
   geoCityId: "",
   featured: false,
@@ -55,8 +57,6 @@ interface MarketplaceState {
   loadingDetail: boolean;
   detailError: string | null;
   error: string | null;
-  searchSuggestions: SearchSuggestResponse | null;
-  searchSuggestionsLoading: boolean;
 }
 
 const initialState: MarketplaceState = {
@@ -73,8 +73,6 @@ const initialState: MarketplaceState = {
   loadingDetail: false,
   detailError: null,
   error: null,
-  searchSuggestions: null,
-  searchSuggestionsLoading: false,
 };
 
 export { buildMarketplaceQueryParams };
@@ -128,25 +126,23 @@ export const fetchEventDetail = createAsyncThunk(
 
 export const resolveEventBySubdomain = createAsyncThunk(
   "marketplace/resolveEventBySubdomain",
-  async (subdomain: string) => {
-    const { data } = await api.get<{
-      subdomain: string;
-      slug: string;
-      title: string;
-      canonical_path: string;
-    }>(`/events/subdomain/${encodeURIComponent(subdomain)}`);
-    return data;
-  },
-);
-
-export const fetchSearchSuggestions = createAsyncThunk(
-  "marketplace/searchSuggest",
-  async (q: string, { signal }) => {
-    const { data } = await api.get<SearchSuggestResponse>("/search/suggest", {
-      params: { q: q.trim() },
-      signal,
-    });
-    return data;
+  async (subdomain: string, { rejectWithValue }) => {
+    try {
+      const { data } = await api.get<{
+        subdomain: string;
+        slug: string;
+        title: string;
+        canonical_path: string;
+      }>(`/events/subdomain/${encodeURIComponent(subdomain)}`);
+      return data;
+    } catch (e: unknown) {
+      const err = e as { response?: { data?: { code?: string; error?: string } } };
+      const code = err?.response?.data?.code;
+      if (code === "not_live" || code === "not_found") {
+        return rejectWithValue({ code });
+      }
+      return rejectWithValue({ code: "not_found" as const });
+    }
   },
 );
 
@@ -178,10 +174,6 @@ const marketplaceSlice = createSlice({
       state.eventDetail = action.payload;
       state.detailError = null;
       state.loadingDetail = false;
-    },
-    clearSearchSuggestions(state) {
-      state.searchSuggestions = null;
-      state.searchSuggestionsLoading = false;
     },
   },
   extraReducers: (b) => {
@@ -230,19 +222,6 @@ const marketplaceSlice = createSlice({
       s.detailError = a.error.message || "Event not found";
       s.eventDetail = null;
     });
-
-    b.addCase(fetchSearchSuggestions.pending, (s) => {
-      s.searchSuggestionsLoading = true;
-    });
-    b.addCase(fetchSearchSuggestions.fulfilled, (s, a) => {
-      s.searchSuggestionsLoading = false;
-      s.searchSuggestions = a.payload;
-    });
-    b.addCase(fetchSearchSuggestions.rejected, (s, a) => {
-      if (a.meta.aborted) return;
-      s.searchSuggestionsLoading = false;
-      s.searchSuggestions = null;
-    });
   },
 });
 
@@ -253,7 +232,6 @@ export const {
   setSelectedEventSlug,
   clearEventDetail,
   hydrateEventDetail,
-  clearSearchSuggestions,
 } = marketplaceSlice.actions;
 
 export default marketplaceSlice.reducer;

@@ -1,44 +1,51 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
-import LanguageDetector from "i18next-browser-languagedetector";
 import {
   DEFAULT_LOCALE,
   LOCALE_HTML_LANG,
+  detectBrowserLocale,
   normalizeLocale,
   SUPPORTED_LOCALES,
-  setStoredLocale,
 } from "@shared/i18n";
+import { bootPrefRealm, migrateLegacyPrefs, resolveEffectivePref } from "@shared/preferences";
 import es from "./locales/es.json";
 import en from "./locales/en.json";
 
-const LOCALE_STORAGE_KEY = "athlete_hub_locale";
-
-void i18n
-  .use(LanguageDetector)
-  .use(initReactI18next)
-  .init({
-    resources: {
-      es: { translation: es },
-      en: { translation: en },
-    },
-    fallbackLng: DEFAULT_LOCALE,
-    supportedLngs: SUPPORTED_LOCALES,
-    interpolation: { escapeValue: false },
-    detection: {
-      order: ["localStorage", "navigator", "htmlTag"],
-      lookupLocalStorage: LOCALE_STORAGE_KEY,
-      caches: ["localStorage"],
-      convertDetectedLanguage: (lng) => normalizeLocale(lng),
-    },
+/**
+ * First-paint language: cached preference for the realm of this URL (athlete/staff/guest),
+ * else the browser's preferred supported language. The signed-in account's value is applied
+ * later by PreferencesSync once the session hydrates. Writes happen only through
+ * usePreferences (never from i18n events), so nothing here can clobber another realm.
+ */
+function initialLocale() {
+  migrateLegacyPrefs();
+  const pathname = typeof window !== "undefined" ? window.location.pathname : "/";
+  return resolveEffectivePref({
+    realm: bootPrefRealm(pathname),
+    kind: "lang",
+    fallback: detectBrowserLocale(),
   });
+}
 
-i18n.on("languageChanged", (lng) => {
-  const locale = normalizeLocale(lng);
-  setStoredLocale(locale);
-  document.documentElement.lang = LOCALE_HTML_LANG[locale];
+void i18n.use(initReactI18next).init({
+  resources: {
+    es: { translation: es },
+    en: { translation: en },
+  },
+  lng: initialLocale(),
+  fallbackLng: DEFAULT_LOCALE,
+  supportedLngs: SUPPORTED_LOCALES,
+  interpolation: { escapeValue: false },
+  initAsync: false,
 });
 
-document.documentElement.lang =
-  LOCALE_HTML_LANG[normalizeLocale(i18n.language)];
+/** No DOM when slices (which localize errors) load in node tests or prerender. */
+function syncHtmlLang(lng: string) {
+  if (typeof document === "undefined") return;
+  document.documentElement.lang = LOCALE_HTML_LANG[normalizeLocale(lng)];
+}
+
+i18n.on("languageChanged", syncHtmlLang);
+syncHtmlLang(i18n.language);
 
 export default i18n;

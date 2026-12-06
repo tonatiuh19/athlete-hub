@@ -5,6 +5,8 @@ import {
   isCategoryEditDirty,
   isCoursePayloadDirty,
   isNewCategoryDirty,
+  areWaiverDraftsEqual,
+  isActiveEventWaiver,
   stableJson,
 } from "@/utils/eventEditUnsavedState";
 import type { StaffEventCategory, StaffEventCoursePayload } from "@shared/api";
@@ -23,6 +25,17 @@ describe("eventEditUnsavedState", () => {
     const draft = { ...saved, distanceKm: 12 };
     expect(isCoursePayloadDirty(draft, saved)).toBe(true);
     expect(isCoursePayloadDirty(saved, saved)).toBe(false);
+  });
+
+  it("does not flag course dirty while draft is still hydrating", () => {
+    const saved: StaffEventCoursePayload = {
+      distanceKm: 10,
+      routeGeojson: { type: "LineString", coordinates: [[-99.1, 19.4], [-99.2, 19.5]] },
+      points: [],
+    };
+    expect(isCoursePayloadDirty(null, saved)).toBe(false);
+    expect(isCoursePayloadDirty(null, null)).toBe(false);
+    expect(isCoursePayloadDirty(saved, null)).toBe(true);
   });
 
   it("detects pending description images", () => {
@@ -48,5 +61,35 @@ describe("eventEditUnsavedState", () => {
   it("detects new category draft", () => {
     expect(isNewCategoryDirty({ name: "", price_cents: 0, gender_restriction: "any", waitlist_enabled: false }, "")).toBe(false);
     expect(isNewCategoryDirty({ name: "10K", price_cents: 0, gender_restriction: "any", waitlist_enabled: false }, "")).toBe(true);
+  });
+
+  it("treats equivalent waiver drafts as clean (audience defaults, empty html, category order)", () => {
+    const a = [
+      {
+        id: 1,
+        title: "Adult",
+        content_html: "",
+        pdf_url: null,
+        content_type: "pdf",
+        audience: undefined,
+        category_ids: [2, 1],
+        sort_order: 0,
+      },
+    ];
+    const b = [
+      {
+        id: 1,
+        title: "Adult",
+        content_html: "<p></p>",
+        pdf_url: null,
+        content_type: "pdf",
+        audience: "all",
+        category_ids: [1, 2],
+        sort_order: "0" as unknown as number,
+      },
+    ];
+    expect(areWaiverDraftsEqual(a, b)).toBe(true);
+    expect(isActiveEventWaiver({ is_active: 1 })).toBe(true);
+    expect(isActiveEventWaiver({ is_active: 0 })).toBe(false);
   });
 });

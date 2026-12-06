@@ -19,6 +19,7 @@ import {
   StaffEventCardsSkeleton,
   StaffStatsCardsSkeleton,
 } from "@/components/staff/skeletons/StaffSkeletons";
+import { formatMoneyCents } from "@/utils/eventFormat";
 
 export default function StaffDashboard() {
   const { t, i18n } = useTranslation();
@@ -125,7 +126,7 @@ export default function StaffDashboard() {
             },
             {
               label: t("staffPortal.dashboard.statRevenue"),
-              value: `$${((dashboardStats.total_revenue_cents ?? 0) / 100).toLocaleString(numLocale)}`,
+              value: `$${formatMoneyCents(dashboardStats.total_revenue_cents ?? 0, numLocale)}`,
               icon: DollarSign,
             },
           ].map(({ label, value, icon: Icon }) => (
@@ -178,7 +179,7 @@ export default function StaffDashboard() {
             },
             {
               label: t("staffPortal.dashboard.statRevenue"),
-              value: `$${((organizerAnalytics.stats.total_revenue_cents ?? 0) / 100).toLocaleString(numLocale)}`,
+              value: `$${formatMoneyCents(organizerAnalytics.stats.total_revenue_cents ?? 0, numLocale)}`,
               icon: DollarSign,
             },
           ].map(({ label, value, icon: Icon }) => (

@@ -14,7 +14,9 @@ export default defineConfig({
           groups: [
             {
               name: "vendor",
-              test: /node_modules/,
+              // pdfjs-dist is excluded: it is only dynamic-imported on the
+              // waiver step, so it must stay a lazy chunk (not in vendor).
+              test: /node_modules[\\/](?!pdfjs-dist[\\/])/,
             },
           ],
         },

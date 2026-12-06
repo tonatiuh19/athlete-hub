@@ -11,6 +11,7 @@ describe("event create wizard steps", () => {
       "organizer",
       "info",
       "tickets",
+      "extras",
       "customize",
       "publish",
     ]);
@@ -22,6 +23,7 @@ describe("event create wizard steps", () => {
     const admin = eventCreateWizardSteps(true);
     expect(parseEventCreateWizardStep(null, admin)).toBe("organizer");
     expect(parseEventCreateWizardStep("tickets", admin)).toBe("tickets");
+    expect(parseEventCreateWizardStep("extras", admin)).toBe("extras");
     expect(parseEventCreateWizardStep("nope", admin)).toBe("organizer");
 
     const org = eventCreateWizardSteps(false);

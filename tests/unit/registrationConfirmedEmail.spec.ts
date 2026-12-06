@@ -82,4 +82,33 @@ describe("buildRegistrationConfirmedEmail", () => {
     expect(mail.html).toContain("L");
     expect(mail.text).toContain("T-shirt size: L");
   });
+
+  it("includes waiver acceptance note and Triboo disclaimer", () => {
+    const mail = buildRegistrationConfirmedEmail({
+      ...base,
+      locale: "es",
+      acceptedWaiverTitles: ["Carta Responsiva Adultos"],
+      waiverAcceptanceAttached: true,
+      organizerName: "Comité San Ramón",
+    });
+    expect(mail.html).toContain("Responsivas aceptadas");
+    expect(mail.html).toContain("Carta Responsiva Adultos");
+    expect(mail.html).toContain("Se adjunta un PDF");
+    expect(mail.html).toContain("Comité San Ramón");
+    expect(mail.html).toMatch(/Triboo Sport/i);
+    expect(mail.text).toMatch(/plataforma tecnológica/i);
+  });
+
+  it("lists waivers without attach note when stamp produced no PDFs", () => {
+    const mail = buildRegistrationConfirmedEmail({
+      ...base,
+      locale: "en",
+      acceptedWaiverTitles: ["General"],
+      waiverAcceptanceAttached: false,
+    });
+    expect(mail.html).toContain("Waivers accepted");
+    expect(mail.html).toContain("General");
+    expect(mail.html).not.toContain("stamped acceptance PDF is attached");
+    expect(mail.text).not.toContain("stamped acceptance PDF is attached");
+  });
 });

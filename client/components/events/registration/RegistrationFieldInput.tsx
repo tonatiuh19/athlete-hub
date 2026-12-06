@@ -11,11 +11,19 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
+
+/** DOM id for a field control so callers can point `<Label htmlFor>` at it. */
+export function registrationFieldInputId(fieldKey: string): string {
+  return `reg-field-${fieldKey}`;
+}
 
 interface RegistrationFieldInputProps {
   field: NormalizedRegistrationField;
   value: string | boolean;
   disabled?: boolean;
+  /** Shows the error state (red border + aria-invalid). */
+  invalid?: boolean;
   onValueChange: (fieldKey: string, value: string | boolean) => void;
   onBlur?: (fieldKey: string) => void;
 }
@@ -24,11 +32,17 @@ export default function RegistrationFieldInput({
   field,
   value,
   disabled,
+  invalid = false,
   onValueChange,
   onBlur,
 }: RegistrationFieldInputProps) {
   const { t } = useTranslation();
   const options = field.options_json ?? [];
+  const id = registrationFieldInputId(field.field_key);
+  const controlClass = cn(
+    "bg-card border-border",
+    invalid && "border-destructive focus-visible:ring-destructive/30",
+  );
 
   if (field.field_type === "file") {
     return (
@@ -42,8 +56,10 @@ export default function RegistrationFieldInput({
     if (options.length === 0) {
       return (
         <Input
+          id={id}
+          aria-invalid={invalid || undefined}
           disabled={disabled}
-          className="bg-card border-border"
+          className={controlClass}
           value={typeof value === "string" ? value : ""}
           onChange={(e) => onValueChange(field.field_key, e.target.value)}
           onBlur={() => onBlur?.(field.field_key)}
@@ -59,10 +75,14 @@ export default function RegistrationFieldInput({
         onValueChange={(v) => onValueChange(field.field_key, v)}
       >
         <SelectTrigger
-          className="bg-card border-border"
+          id={id}
+          aria-invalid={invalid || undefined}
+          className={controlClass}
           onBlur={() => onBlur?.(field.field_key)}
         >
-          <SelectValue placeholder={t("registrationWizard.checkout.selectOption")} />
+          <SelectValue
+            placeholder={t("registrationWizard.checkout.selectOption")}
+          />
         </SelectTrigger>
         <SelectContent>
           {options.map((opt) => (
@@ -79,14 +99,15 @@ export default function RegistrationFieldInput({
     return (
       <div className="flex items-start gap-2">
         <Checkbox
-          id={`reg-field-${field.field_key}`}
+          id={id}
+          aria-invalid={invalid || undefined}
           disabled={disabled}
           checked={Boolean(value)}
           onCheckedChange={(c) => onValueChange(field.field_key, c === true)}
           onBlur={() => onBlur?.(field.field_key)}
         />
         <Label
-          htmlFor={`reg-field-${field.field_key}`}
+          htmlFor={id}
           className="text-sm text-muted-foreground leading-snug cursor-pointer"
         >
           {field.label}
@@ -99,8 +120,10 @@ export default function RegistrationFieldInput({
   if (field.field_type === "textarea") {
     return (
       <Textarea
+        id={id}
+        aria-invalid={invalid || undefined}
         disabled={disabled}
-        className="bg-card border-border min-h-[80px]"
+        className={cn(controlClass, "min-h-[80px]")}
         value={typeof value === "string" ? value : ""}
         onChange={(e) => onValueChange(field.field_key, e.target.value)}
         onBlur={() => onBlur?.(field.field_key)}
@@ -117,9 +140,11 @@ export default function RegistrationFieldInput({
 
   return (
     <Input
+      id={id}
+      aria-invalid={invalid || undefined}
       disabled={disabled}
       type={inputType}
-      className="bg-card border-border"
+      className={controlClass}
       value={typeof value === "string" ? value : ""}
       onChange={(e) => onValueChange(field.field_key, e.target.value)}
       onBlur={() => onBlur?.(field.field_key)}

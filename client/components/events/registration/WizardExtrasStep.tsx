@@ -1,3 +1,5 @@
+import type { FeeContext } from "@shared/feePlans";
+import { marginalFeeContext } from "@/utils/clientFeeContext";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Gift, Minus, Plus, Sparkles } from "lucide-react";
@@ -8,6 +10,8 @@ import type { EventExtra, FeePresentation } from "@shared/api";
 import { athleteFacingTotalCents } from "@shared/checkoutBreakdown";
 import { validateExtraFieldAnswers } from "@shared/extraFields";
 import { Button } from "@/components/ui/button";
+import WizardBackButton from "@/components/events/registration/WizardBackButton";
+import WizardStickyFooter from "@/components/events/registration/WizardStickyFooter";
 import { cn } from "@/lib/utils";
 import { formatPriceMxn } from "@/utils/eventFormat";
 import { useAppDispatch } from "@/store/hooks";
@@ -21,6 +25,8 @@ interface WizardExtrasStepProps {
   extras: EventExtra[];
   serviceFeePercent: number;
   feePresentation: FeePresentation;
+  /** v2 fee plan context; extras only add the percentage parts. */
+  feeContext?: FeeContext | null;
   initialSelection?: Record<number, number>;
   profilePrefill?: {
     shirt_size?: string | null;
@@ -28,6 +34,8 @@ interface WizardExtrasStepProps {
     state?: string | null;
   };
   onContinue?: () => void;
+  /** Return to the previous wizard step (hidden when absent). */
+  onBack?: () => void;
   onComplete?: (payload: {
     selectedExtras: Array<{ extraId: number; quantity: number }>;
     extraFieldAnswers: Array<{
@@ -41,9 +49,11 @@ export default function WizardExtrasStep({
   extras,
   serviceFeePercent,
   feePresentation,
+  feeContext,
   initialSelection = {},
   profilePrefill,
   onContinue,
+  onBack,
   onComplete,
 }: WizardExtrasStepProps) {
   const { t, i18n } = useTranslation();
@@ -51,8 +61,11 @@ export default function WizardExtrasStep({
   const [quantities, setQuantities] = useState<Record<number, number>>(() => ({
     ...initialSelection,
   }));
-  const [fieldAnswers, setFieldAnswers] = useState<Record<number, ExtraFieldValues>>({});
-  const [validationError, setValidationError] = useState<string | null>(null);
+  const [fieldAnswers, setFieldAnswers] = useState<
+    Record<number, ExtraFieldValues>
+  >({});
+  /** Extra whose required details are missing — shown inline, scrolled into view. */
+  const [invalidExtraId, setInvalidExtraId] = useState<number | null>(null);
 
   const selectedLines = useMemo(
     () =>
@@ -70,10 +83,12 @@ export default function WizardExtrasStep({
     0,
   );
 
+  const extrasFeeContext = marginalFeeContext(feeContext ?? null);
   const extrasAthleteTotal = athleteFacingTotalCents(
     extrasSubtotalCents,
     serviceFeePercent,
     feePresentation,
+    extrasFeeContext,
   );
 
   const setQty = (extraId: number, next: number, max: number) => {
@@ -84,12 +99,12 @@ export default function WizardExtrasStep({
       else copy[extraId] = clamped;
       return copy;
     });
-    setValidationError(null);
+    setInvalidExtraId(null);
   };
 
   const handleFieldChange = (extraId: number, values: ExtraFieldValues) => {
     setFieldAnswers((prev) => ({ ...prev, [extraId]: values }));
-    setValidationError(null);
+    setInvalidExtraId(null);
   };
 
   const handleContinue = () => {
@@ -98,7 +113,13 @@ export default function WizardExtrasStep({
       if (!fields.length) continue;
       const err = validateExtraFieldAnswers(fields, fieldAnswers[row.extra.id]);
       if (err) {
-        setValidationError(err);
+        setInvalidExtraId(row.extra.id);
+        // The message lives next to the extra; bring it into view.
+        requestAnimationFrame(() =>
+          document
+            .getElementById(`wizard-extra-${row.extra.id}`)
+            ?.scrollIntoView({ behavior: "smooth", block: "center" }),
+        );
         return;
       }
     }
@@ -119,7 +140,10 @@ export default function WizardExtrasStep({
         selectedExtras: payload,
         extraFieldAnswers: answersPayload.map((row) => ({
           extraId: row.extraId,
-          values: row.values as Record<string, string | boolean | Record<string, unknown>>,
+          values: row.values as Record<
+            string,
+            string | boolean | Record<string, unknown>
+          >,
         })),
       });
     } else {
@@ -128,13 +152,28 @@ export default function WizardExtrasStep({
         setExtraFieldAnswers(
           answersPayload.map((row) => ({
             extraId: row.extraId,
-            values: row.values as Record<string, string | boolean | Record<string, unknown>>,
+            values: row.values as Record<
+              string,
+              string | boolean | Record<string, unknown>
+            >,
           })),
         ),
       );
     }
     if (onContinue) onContinue();
     else if (!onComplete) dispatch(setWizardStep("checkout"));
+  };
+
+  /** Skip add-ons: group wizard owns its own state via onComplete. */
+  const handleSkip = () => {
+    if (onComplete) {
+      onComplete({ selectedExtras: [], extraFieldAnswers: [] });
+      return;
+    }
+    dispatch(setSelectedExtras([]));
+    dispatch(setExtraFieldAnswers([]));
+    if (onContinue) onContinue();
+    else dispatch(setWizardStep("checkout"));
   };
 
   return (
@@ -153,10 +192,6 @@ export default function WizardExtrasStep({
         </div>
       </div>
 
-      {validationError ? (
-        <p className="text-sm text-destructive">{validationError}</p>
-      ) : null}
-
       <ul className="space-y-3">
         {extras.map((extra) => {
           const qty = quantities[extra.id] ?? 0;
@@ -166,23 +201,30 @@ export default function WizardExtrasStep({
           const maxQty = Math.min(
             extra.max_per_athlete,
             extra.capacity != null
-              ? Math.max(0, Number(extra.capacity) - Number(extra.sold_count ?? 0))
+              ? Math.max(
+                  0,
+                  Number(extra.capacity) - Number(extra.sold_count ?? 0),
+                )
               : extra.max_per_athlete,
           );
           const lineTotal = athleteFacingTotalCents(
             extra.price_cents * Math.max(qty, 1),
             serviceFeePercent,
             feePresentation,
+            extrasFeeContext,
           );
 
           return (
             <li
               key={extra.id}
+              id={`wizard-extra-${extra.id}`}
               className={cn(
                 "rounded-xl border p-4 transition-colors",
-                qty > 0
-                  ? "border-primary/40 bg-primary/5"
-                  : "border-border bg-card/60",
+                invalidExtraId === extra.id
+                  ? "border-destructive bg-destructive/5"
+                  : qty > 0
+                    ? "border-primary/40 bg-primary/5"
+                    : "border-border bg-card/60",
                 soldOut && "opacity-60",
               )}
             >
@@ -196,13 +238,19 @@ export default function WizardExtrasStep({
                 ) : null}
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-sm font-semibold text-foreground">{extra.name}</p>
+                    <p className="text-sm font-semibold text-foreground">
+                      {extra.name}
+                    </p>
                     <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
-                      {t(`staffPortal.eventEdit.extraTypes.${extra.extra_type}`)}
+                      {t(
+                        `staffPortal.eventEdit.extraTypes.${extra.extra_type}`,
+                      )}
                     </span>
                   </div>
                   {extra.description ? (
-                    <p className="text-xs text-muted-foreground leading-relaxed">{extra.description}</p>
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      {extra.description}
+                    </p>
                   ) : null}
                   <p className="text-sm font-medium text-primary">
                     {extra.price_cents === 0
@@ -212,12 +260,14 @@ export default function WizardExtrasStep({
                     feePresentation === "pass_through" &&
                     serviceFeePercent > 0 ? (
                       <span className="text-muted-foreground font-normal text-xs ml-1">
-                        (+ {t("registrationWizard.extras.feeNote")})
+                        + {t("registrationWizard.extras.feeNote")}
                       </span>
                     ) : null}
                   </p>
                   {soldOut ? (
-                    <p className="text-xs text-destructive">{t("registrationWizard.extras.soldOut")}</p>
+                    <p className="text-xs text-destructive">
+                      {t("registrationWizard.extras.soldOut")}
+                    </p>
                   ) : null}
                 </div>
 
@@ -229,17 +279,28 @@ export default function WizardExtrasStep({
                       size="icon"
                       className="h-8 w-8 border-border"
                       disabled={qty <= 0}
+                      aria-label={t("registrationWizard.extras.decrease", {
+                        name: extra.name,
+                      })}
                       onClick={() => setQty(extra.id, qty - 1, maxQty)}
                     >
                       <Minus className="h-4 w-4" />
                     </Button>
-                    <span className="w-6 text-center text-sm font-semibold text-foreground">{qty}</span>
+                    <span
+                      className="w-6 text-center text-sm font-semibold text-foreground tabular-nums"
+                      aria-live="polite"
+                    >
+                      {qty}
+                    </span>
                     <Button
                       type="button"
                       variant="outline"
                       size="icon"
                       className="h-8 w-8 border-border"
                       disabled={qty >= maxQty}
+                      aria-label={t("registrationWizard.extras.increase", {
+                        name: extra.name,
+                      })}
                       onClick={() => setQty(extra.id, qty + 1, maxQty)}
                     >
                       <Plus className="h-4 w-4" />
@@ -256,7 +317,13 @@ export default function WizardExtrasStep({
                   onChange={handleFieldChange}
                 />
               ) : null}
-              {qty > 0 ? (
+              {invalidExtraId === extra.id ? (
+                <p role="alert" className="mt-2 text-sm font-medium text-destructive">
+                  {t("registrationWizard.extras.detailsRequired")}
+                </p>
+              ) : null}
+              {/* Free items already say "Gratis"; "$0 MXN por 1" was noise. */}
+              {qty > 0 && lineTotal > 0 ? (
                 <p className="mt-2 text-xs text-muted-foreground">
                   {t("registrationWizard.extras.lineTotal", {
                     total: formatPriceMxn(lineTotal, i18n.language),
@@ -281,23 +348,24 @@ export default function WizardExtrasStep({
         </div>
       ) : null}
 
-      <div className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-between">
+      {/* Only offer "skip" before anything is picked — it would silently drop items. */}
+      {selectedLines.length === 0 ? (
         <Button
           type="button"
           variant="ghost"
-          className="text-muted-foreground"
-          onClick={() => {
-            dispatch(setSelectedExtras([]));
-            dispatch(setExtraFieldAnswers([]));
-            dispatch(setWizardStep("checkout"));
-          }}
+          className="w-full text-muted-foreground"
+          onClick={handleSkip}
         >
           {t("registrationWizard.extras.skip")}
         </Button>
-        <Button type="button" onClick={handleContinue}>
+      ) : null}
+
+      <WizardStickyFooter>
+        {onBack ? <WizardBackButton onClick={onBack} /> : null}
+        <Button type="button" className="flex-1" onClick={handleContinue}>
           {t("registrationWizard.extras.continue")}
         </Button>
-      </div>
+      </WizardStickyFooter>
     </div>
   );
 }

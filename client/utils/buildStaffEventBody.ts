@@ -1,3 +1,5 @@
+import { normalizeEnabledPaymentMethods, type PaymentMethodKey } from "@shared/feePlans";
+import { eventDescriptionPlainText } from "@/utils/eventDescriptionHtml";
 import type { StaffEventDetail, StaffEventUpsertRequest, FeePresentation } from "@shared/api";
 import { fromDatetimeLocal, toDatetimeLocal } from "@/utils/datetimeLocal";
 import { parseFormCoordinate } from "@/utils/formCoordinates";
@@ -8,6 +10,8 @@ export type EventEditFormValues = {
   sport_type_id: number;
   short_description: string;
   description: string;
+  /** "Reglamento y lineamientos" tab (rich HTML). */
+  rules_html: string;
   status: string;
   visibility: string;
   featured: boolean;
@@ -30,6 +34,8 @@ export type EventEditFormValues = {
   max_registrations_per_order: string;
   fee_presentation: "inherit" | FeePresentation;
   msi_enabled: boolean;
+  /** v2 fee plan events only. */
+  enabled_payment_methods?: PaymentMethodKey[];
   bib_mode: "folio" | "separate";
 };
 
@@ -43,6 +49,7 @@ export function buildEventEditFormValues(
     sport_type_id: event?.sport_type_id ?? sportTypes[0]?.id ?? 0,
     short_description: event?.short_description ?? "",
     description: event?.description ?? "",
+    rules_html: event?.rules_html ?? "",
     status: event?.status ?? "draft",
     visibility: event?.visibility ?? "public",
     featured: Boolean(event?.featured),
@@ -75,6 +82,9 @@ export function buildEventEditFormValues(
       event?.max_registrations_per_order?.toString() ?? "10",
     fee_presentation: event?.fee_presentation ?? "inherit",
     msi_enabled: Boolean(event?.msi_enabled),
+    ...(event?.fee_plan
+      ? { enabled_payment_methods: normalizeEnabledPaymentMethods(event.enabled_payment_methods) }
+      : {}),
     bib_mode: event?.bib_mode === "separate" ? "separate" : "folio",
   };
 }
@@ -92,6 +102,8 @@ export function buildStaffEventBody(
     sport_type_id: Number(values.sport_type_id),
     short_description: values.short_description.trim() || null,
     description: values.description.trim() || null,
+    // An empty editor still emits markup like <p></p>; store null so the tab stays hidden.
+    rules_html: eventDescriptionPlainText(values.rules_html) ? values.rules_html.trim() : null,
     status: values.status,
     visibility: values.visibility,
     featured: values.featured,
@@ -119,6 +131,9 @@ export function buildStaffEventBody(
     fee_presentation:
       values.fee_presentation === "inherit" ? null : values.fee_presentation,
     msi_enabled: Boolean(values.msi_enabled),
+    ...(values.enabled_payment_methods
+      ? { enabled_payment_methods: normalizeEnabledPaymentMethods(values.enabled_payment_methods) }
+      : {}),
     bib_mode: values.bib_mode === "separate" ? "separate" : "folio",
     ...overrides,
   };

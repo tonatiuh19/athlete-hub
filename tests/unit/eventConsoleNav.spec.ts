@@ -126,11 +126,11 @@ describe("eventConsoleNav", () => {
     ]);
     expect(tickets.children?.map((c) => c.id)).toEqual([
       "categories",
+      "extras",
       "discounts",
       "folios",
       "fields",
       "waves",
-      "extras",
       "waitlist-setup",
     ]);
     expect(ops.children?.map((c) => c.id)).toEqual([

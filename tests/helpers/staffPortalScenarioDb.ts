@@ -1,3 +1,4 @@
+import { handleFeePlanScenarioSql } from "./feePlanScenarioSql.js";
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import {
   handleExtrasScenarioSql,
@@ -893,6 +894,26 @@ export class StaffPortalScenarioDb {
             visibility: hit.visibility,
           },
         ],
+        [],
+      ];
+    }
+
+    if (
+      q.includes("select status, visibility") &&
+      q.includes("from events") &&
+      q.includes("where subdomain = ?") &&
+      !q.includes("select slug")
+    ) {
+      const subdomain = String(params[0]);
+      const hit = this.events.find(
+        (e) =>
+          e.subdomain === subdomain &&
+          !e.deleted_at &&
+          Number(e.is_simulation ?? 0) === 0,
+      );
+      if (!hit) return [[], []];
+      return [
+        [{ status: hit.status, visibility: hit.visibility }],
         [],
       ];
     }
@@ -1939,6 +1960,9 @@ export class StaffPortalScenarioDb {
     if (q.includes("from sport_types")) {
       return [[{ id: STAFF_SCENARIO.sportTypeId, name: "Running", slug: "running" }], []];
     }
+
+    const feePlanHit = handleFeePlanScenarioSql(q);
+    if (feePlanHit) return feePlanHit as never;
 
     throw new Error(`Unmocked SQL in staff portal test: ${sql.slice(0, 160)}…`);
   };

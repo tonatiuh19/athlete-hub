@@ -576,6 +576,8 @@ CREATE TABLE `event_waivers` (
   `content_html` mediumtext COLLATE utf8mb4_unicode_ci NOT NULL,
   `pdf_url` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'CDN URL for PDF responsiva',
   `content_type` enum('html','pdf','both') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'html',
+  `audience` enum('all','adult','minor') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'all' COMMENT 'all=everyone; adult=age>=18 on event start; minor=age<18',
+  `category_ids` json DEFAULT NULL COMMENT 'NULL or [] = all categories; else array of event_categories.id',
   `version` int unsigned NOT NULL DEFAULT '1',
   `is_active` tinyint(1) NOT NULL DEFAULT '1',
   `sort_order` int NOT NULL DEFAULT '0',
@@ -639,6 +641,45 @@ CREATE TABLE `geo_cities` (
 
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `payment_capacity_holds` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `payment_id` int unsigned NOT NULL,
+  `athlete_id` int unsigned NOT NULL,
+  `event_category_id` int unsigned NOT NULL,
+  `quantity` int unsigned NOT NULL DEFAULT '1',
+  `expires_at` datetime NOT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`) /*T![clustered_index] CLUSTERED */,
+  UNIQUE KEY `uk_capacity_holds_payment_category` (`payment_id`,`event_category_id`),
+  KEY `idx_capacity_holds_category_expires` (`event_category_id`,`expires_at`),
+  CONSTRAINT `fk_capacity_holds_payment` FOREIGN KEY (`payment_id`) REFERENCES `payments` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='OXXO/SPEI spot holds while the voucher / transfer is pending';
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `fee_plans` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `code` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT 'Stable family code, e.g. v2_2026',
+  `version` int unsigned NOT NULL DEFAULT '1',
+  `name` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `triboo_percent` decimal(6,3) NOT NULL COMMENT 'Triboo commission %, before IVA',
+  `triboo_fixed_cents` int unsigned NOT NULL DEFAULT '0' COMMENT 'Fixed Triboo fee per participant, before IVA',
+  `iva_rate` decimal(5,4) NOT NULL DEFAULT '0.1600' COMMENT 'IVA applied on Triboo and processor fees',
+  `processor_rates_json` json NOT NULL COMMENT '{stripe|mercadopago: {card|oxxo|spei: {percent, fixedCents}}} before IVA',
+  `is_default` tinyint(1) NOT NULL DEFAULT '0' COMMENT '1 = assigned to newly created events without an organizer plan',
+  `supersedes_plan_id` int unsigned DEFAULT NULL COMMENT 'Previous version this plan replaces',
+  `archived_at` datetime DEFAULT NULL,
+  `created_by_admin_id` int unsigned DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`) /*T![clustered_index] CLUSTERED */,
+  UNIQUE KEY `uk_fee_plans_code_version` (`code`,`version`),
+  KEY `idx_fee_plans_default` (`is_default`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `events` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
   `public_uuid` char(36) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -650,6 +691,7 @@ CREATE TABLE `events` (
   `title` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
   `short_description` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `description` text COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `rules_html` mediumtext COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'Rules / requirements tab (rich HTML)',
   `search_keywords` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `status` enum('draft','pending_approval','published','cancelled','completed') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'draft',
   `submitted_for_approval_at` datetime DEFAULT NULL,
@@ -675,6 +717,8 @@ CREATE TABLE `events` (
   `service_fee_percent` decimal(5,2) DEFAULT NULL COMMENT 'Override organizer default; null = use organizer default',
   `fee_presentation` enum('pass_through','absorb_all') COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'NULL = inherit organizer.fee_presentation',
   `msi_enabled` tinyint(1) NOT NULL DEFAULT '0' COMMENT 'When 1, Stripe checkout can offer MSI 3/6/9; Triboo fee uplifts only if athlete selects a plan',
+  `fee_plan_id` int unsigned DEFAULT NULL COMMENT 'NULL = legacy percentage model (service_fee_percent)',
+  `enabled_payment_methods` json DEFAULT NULL COMMENT 'Array of card|oxxo|spei; card always on; NULL = card only',
   `allows_transfers` tinyint(1) NOT NULL DEFAULT '0',
   `transfer_fee_cents` int unsigned NOT NULL DEFAULT '0',
   `requires_waiver` tinyint(1) NOT NULL DEFAULT '1',
@@ -1038,6 +1082,7 @@ CREATE TABLE `organizers` (
   `payout_fee_acknowledged_at` datetime DEFAULT NULL,
   `service_fee_percent` decimal(5,2) NOT NULL DEFAULT '11.00' COMMENT 'Platform service fee % (IVA included in display)',
   `fee_presentation` enum('pass_through','absorb_all') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pass_through' COMMENT 'pass_through: athlete pays fee on top; absorb_all: list price is final sticker',
+  `fee_plan_id` int unsigned DEFAULT NULL COMMENT 'Custom plan for this organizer''s new events; NULL = platform default',
   `payout_rail` enum('stripe','mercadopago','manual') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'stripe' COMMENT 'Preferred checkout/payout rail',
   `mp_user_id` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `mp_access_token_enc` text COLLATE utf8mb4_unicode_ci DEFAULT NULL,
@@ -1196,6 +1241,13 @@ CREATE TABLE `payments` (
   `mercadopago_preference_id` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `metadata_json` json DEFAULT NULL,
   `paid_at` datetime DEFAULT NULL,
+  `fee_plan_id` int unsigned DEFAULT NULL COMMENT 'Fee plan snapshot at checkout; NULL = legacy',
+  `payment_method_type` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'card|oxxo|spei used for fee pricing',
+  `triboo_fee_cents` int unsigned DEFAULT NULL COMMENT 'v2: Triboo commission before IVA',
+  `triboo_fee_iva_cents` int unsigned DEFAULT NULL COMMENT 'v2: IVA on Triboo commission',
+  `processor_fee_cents` int unsigned DEFAULT NULL COMMENT 'v2: expected processor fee before IVA',
+  `processor_fee_iva_cents` int unsigned DEFAULT NULL COMMENT 'v2: IVA on processor fee',
+  `processor_fee_actual_cents` int DEFAULT NULL COMMENT 'Actual processor fee reported by provider (reconciliation)',
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   `is_simulation` tinyint(1) NOT NULL DEFAULT '0',
@@ -1342,6 +1394,7 @@ CREATE TABLE `registration_waiver_signatures` (
   `user_agent` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `device_info` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `signature_data` text COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'Base64 signature image or typed name',
+  `acceptance_pdf_url` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'CDN URL of stamped acceptance certificate PDF',
   PRIMARY KEY (`id`) /*T![clustered_index] CLUSTERED */,
   KEY `idx_waiver_sigs_registration` (`registration_id`),
   UNIQUE KEY `uk_waiver_sig_registration_waiver` (`registration_id`,`waiver_id`),

@@ -117,11 +117,20 @@ describe("HTTP smoke: event vanity subdomain", () => {
       "/api/events/subdomain/private-race-vanity",
     );
     expect(priv.status).toBe(404);
+    expect(priv.body.code).toBe("not_live");
 
     const draft = await request(app).get(
       "/api/events/subdomain/draft-race-vanity",
     );
     expect(draft.status).toBe(404);
+    expect(draft.body.code).toBe("not_live");
+    expect(draft.body.status).toBe("draft");
+
+    const missing = await request(app).get(
+      "/api/events/subdomain/no-such-vanity-host",
+    );
+    expect(missing.status).toBe(404);
+    expect(missing.body.code).toBe("not_found");
   });
 
   it("create without subdomain returns 400", async () => {

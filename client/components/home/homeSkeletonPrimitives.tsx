@@ -1,12 +1,20 @@
+import type { CSSProperties } from "react";
 import { cn } from "@/lib/utils";
 
-export function ShimmerBone({ className }: { className?: string }) {
+export function ShimmerBone({
+  className,
+  style,
+}: {
+  className?: string;
+  style?: CSSProperties;
+}) {
   return (
     <div
       className={cn(
         "relative overflow-hidden rounded-md bg-muted/40",
         className,
       )}
+      style={style}
     >
       <div
         className="absolute inset-0 -translate-x-full animate-[featured-skeleton-shimmer_2s_ease-in-out_infinite] bg-gradient-to-r from-transparent via-primary/20 to-transparent"

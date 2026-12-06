@@ -1,22 +1,17 @@
 import type { CheckoutBreakdownSnapshot } from "./checkoutBreakdown.js";
-import type { WaiverSignatureInput } from "./api.js";
+import type { SelectableAthleteGender, WaiverSignatureInput } from "./api.js";
 import type { ResolvedExtraLine } from "./eventExtras.js";
 import { ageOnReferenceDate } from "./categoryEligibility.js";
 
 export type GroupParticipantType = "self" | "account" | "guest";
-
-export type GroupParticipantGender =
-  | "male"
-  | "female"
-  | "other"
-  | "prefer_not_to_say";
 
 export interface GroupGuestParticipant {
   firstName: string;
   lastName: string;
   email: string;
   dateOfBirth: string;
-  gender: GroupParticipantGender;
+  /** "" until the purchaser picks; checkout requires male/female. */
+  gender: SelectableAthleteGender | "";
 }
 
 export interface GroupCheckoutLineItemInput {
@@ -103,6 +98,11 @@ export const DEFAULT_MAX_REGISTRATIONS_PER_ORDER = 10;
 
 export function normalizeParticipantEmail(email: string): string {
   return email.trim().toLowerCase();
+}
+
+/** Pragmatic shape check (same spirit as Yup .email()): one @, a dot in the domain, no spaces. */
+export function isPlausibleEmail(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
 }
 
 export function isMinorOnReferenceDate(

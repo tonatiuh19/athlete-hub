@@ -15,17 +15,18 @@ import {
   ShieldCheck,
   Building2,
 } from "lucide-react";
-import LanguageSwitcher from "@/components/LanguageSwitcher";
-import ThemeToggle from "@/components/ThemeToggle";
-import { StaffPortalProvider } from "@/components/staff/StaffPortalContext";
 import { StaffPageSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
-import { staffLogout, fetchStaffMe, updateStaffLanguage } from "@/store/slices/staffAuthSlice";
+import {
+  staffLogout,
+  fetchStaffMe,
+  restoreStaffRoleFromToken,
+} from "@/store/slices/staffAuthSlice";
 import { getStaffNav } from "@/utils/staffNav";
 import { isStaffEventConsolePath } from "@/utils/eventConsoleNav";
+import { decodeStaffRoleFromToken } from "@/utils/staffSession";
 import { cn } from "@/lib/utils";
-import type { AppLocale } from "@shared/i18n";
-import { useThemePersistence } from "@/hooks/use-theme-persistence";
+import { Button } from "@/components/ui/button";
 
 function StaffPageFallback() {
   return <StaffPageSkeleton variant="default" className="py-4" />;
@@ -35,26 +36,55 @@ export default function StaffLayout() {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
-  const { token, user, role } = useAppSelector((s) => s.staffAuth);
+  const { token, user, role, hydrateError, loading } = useAppSelector((s) => s.staffAuth);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const persistTheme = useThemePersistence();
   const location = useLocation();
   /** Inside an event: org sidebar collapses; event console sidebar is primary. */
   const eventConsoleMode = isStaffEventConsolePath(location.pathname);
 
   useEffect(() => {
-    // Orphaned token without a stored role never hydrates and used to spin forever.
-    if (token && !role) {
+    if (!token) return;
+
+    if (!role) {
+      const recoverable = decodeStaffRoleFromToken(token);
+      if (recoverable) {
+        dispatch(restoreStaffRoleFromToken());
+        return;
+      }
+      // Unusable token (no actor) — clear without leaving a hung spinner.
       void dispatch(staffLogout());
       return;
     }
-    if (token && role && !user) void dispatch(fetchStaffMe(role));
-  }, [token, role, user, dispatch]);
+
+    if (!user && !hydrateError) void dispatch(fetchStaffMe(role));
+  }, [token, role, user, hydrateError, dispatch]);
 
   const organizerRole = user?.type === "organizer" ? user.role : undefined;
 
   if (!token) {
     return <Navigate to="/staff/login" replace />;
+  }
+
+  if (hydrateError && !user) {
+    return (
+      <div className="min-h-[100dvh] flex items-center justify-center px-4">
+        <div className="w-full max-w-sm space-y-4 text-center">
+          <p className="text-sm text-muted-foreground break-words">
+            {t("staffPortal.errors.restoreSession")}
+          </p>
+          <Button
+            type="button"
+            className="h-11 w-full"
+            disabled={loading}
+            onClick={() => {
+              if (role) void dispatch(fetchStaffMe(role));
+            }}
+          >
+            {t("common.retry")}
+          </Button>
+        </div>
+      </div>
+    );
   }
 
   // Do not gate on `loading` once we already have a user (e.g. just verified OTP).
@@ -76,11 +106,6 @@ export default function StaffLayout() {
   const handleLogout = async () => {
     await dispatch(staffLogout());
     navigate("/staff/login", { replace: true });
-  };
-
-  const persistLanguage = (locale: AppLocale) => {
-    if (!role) return;
-    void dispatch(updateStaffLanguage({ locale, role }));
   };
 
   const displayName =
@@ -113,13 +138,7 @@ export default function StaffLayout() {
     </>
   );
 
-  const portalValue = {
-    persistLanguage,
-    persistTheme,
-  };
-
   return (
-    <StaffPortalProvider value={portalValue}>
     <div className="min-h-screen bg-background flex overflow-x-clip w-full max-w-full">
       {!eventConsoleMode ? (
       <aside className="hidden lg:flex w-64 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground fixed inset-y-0">
@@ -198,8 +217,6 @@ export default function StaffLayout() {
         <header className="lg:hidden sticky top-0 z-40 bg-background border-b px-4 h-14 flex items-center justify-between gap-2 min-w-0 shrink-0">
           <span className="font-bold text-sm truncate">{t("staffPortal.nav.console")}</span>
           <div className="flex items-center gap-2 shrink-0">
-            <LanguageSwitcher variant="compact" onLanguageChange={persistLanguage} />
-            <ThemeToggle variant="compact" onThemeChange={persistTheme} />
             <button
               type="button"
               onClick={() => setMobileOpen(!mobileOpen)}
@@ -274,6 +291,5 @@ export default function StaffLayout() {
         </main>
       </div>
     </div>
-    </StaffPortalProvider>
   );
 }

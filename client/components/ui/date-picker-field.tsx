@@ -160,7 +160,7 @@ export default function DatePickerField({
         endMonth={isBirthDate ? today : effectiveMax}
         disabled={disabledMatcher}
         initialFocus={!isMobile}
-        className="mx-auto w-full max-w-[22rem] [--cell-size:2.75rem] [--calendar-nav-size:2.75rem] sm:max-w-none sm:[--cell-size:2.25rem] sm:[--calendar-nav-size:2rem] sm:w-[calc(var(--cell-size)*7+1.5rem)]"
+        className="mx-auto w-full max-w-[22rem] [--cell-size:2.75rem] [--calendar-nav-size:2.75rem] sm:max-w-none sm:[--cell-size:2.25rem] sm:[--calendar-nav-size:2rem] sm:w-auto"
       />
       {clearable && value ? (
         <div className="border-t border-border/50 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-2">
@@ -204,7 +204,7 @@ export default function DatePickerField({
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent
-        className="w-[calc(2.25rem*7+1.5rem)] max-w-[calc(100vw-1.5rem)] overflow-hidden border-border/60 bg-card p-0 shadow-xl"
+        className="w-auto max-w-[calc(100vw-1.5rem)] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto overscroll-contain border-border/60 bg-card p-0 shadow-xl"
         align="start"
         sideOffset={6}
         collisionPadding={12}

@@ -29,6 +29,7 @@ import {
 } from "@/utils/staffNav";
 import { getNumberLocale } from "@/utils/dateLocale";
 import type { StaffRole } from "@shared/api";
+import { formatMoneyCents } from "@/utils/eventFormat";
 
 export default function EventConsoleCobros() {
   const { t, i18n } = useTranslation();
@@ -130,7 +131,7 @@ export default function EventConsoleCobros() {
           <p className="mt-1 text-2xl font-bold text-primary">
             {loadingEventHubSummary && !eventHubSummary
               ? "—"
-              : `$${((eventHubSummary?.revenue_cents ?? 0) / 100).toLocaleString(numLocale)}`}
+              : `$${formatMoneyCents(eventHubSummary?.revenue_cents ?? 0, numLocale)}`}
           </p>
         </div>
         <div className="rounded-2xl border border-border bg-card/50 p-4">

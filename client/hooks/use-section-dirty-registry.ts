@@ -18,10 +18,14 @@ export function useSectionDirtyRegistry() {
     });
   }, []);
 
+  const clearAllSectionDirty = useCallback(() => {
+    setFlags((prev) => (Object.keys(prev).length === 0 ? prev : {}));
+  }, []);
+
   const anySectionDirty = useMemo(
     () => Object.values(flags).some(Boolean),
     [flags],
   );
 
-  return { setSectionDirty, anySectionDirty };
+  return { setSectionDirty, clearAllSectionDirty, anySectionDirty, flags };
 }

@@ -25,7 +25,47 @@ function isHeicFile(file: File): boolean {
   );
 }
 
+export function isSvgFile(file: File): boolean {
+  return file.type === "image/svg+xml" || file.name.toLowerCase().endsWith(".svg");
+}
+
+/** Longest side for rasterized SVG logos — crisp at 2x in every sponsor slot. */
+const SVG_RASTER_MAX_SIDE = 1600;
+
+/**
+ * Rasterizes an SVG to a transparent PNG in the browser. SVGs are never stored (they can
+ * carry scripts); only the PNG is uploaded. SVGs without width/height use their viewBox.
+ */
+export async function rasterizeSvgFile(file: File): Promise<File> {
+  const url = URL.createObjectURL(new Blob([await file.text()], { type: "image/svg+xml" }));
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("svg_decode_failed"));
+      el.src = url;
+    });
+    const w0 = img.naturalWidth || img.width || SVG_RASTER_MAX_SIDE;
+    const h0 = img.naturalHeight || img.height || Math.round(SVG_RASTER_MAX_SIDE / 3);
+    const scale = SVG_RASTER_MAX_SIDE / Math.max(w0, h0);
+    const width = Math.max(1, Math.round(w0 * scale));
+    const height = Math.max(1, Math.round(h0 * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("canvas_unavailable");
+    ctx.drawImage(img, 0, 0, width, height);
+    const blob = await canvasToBlob(canvas, "image/png");
+    const baseName = file.name.replace(/\.svg$/i, "") || "logo";
+    return new File([blob], `${baseName}.png`, { type: "image/png" });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 export async function normalizeImageUploadFile(file: File): Promise<File> {
+  if (isSvgFile(file)) return rasterizeSvgFile(file);
   if (!isHeicFile(file)) return file;
 
   const converted = await heic2any({
@@ -57,7 +97,8 @@ export async function prepareEventImageFile(
     return normalized;
   }
 
-  const preservePng = role === "sponsor" && normalized.type === "image/png";
+  // Logos are always PNG so transparency survives (WebP/GIF/SVG sources, crop padding).
+  const preservePng = role === "sponsor";
   const outputMime = preservePng ? "image/png" : OUTPUT_JPEG;
   const maxWidth = ROLE_MAX_WIDTH[role];
 

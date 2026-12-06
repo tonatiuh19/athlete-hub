@@ -92,6 +92,7 @@ describe.skipIf(!hasRealDb)("staff auth sessions (integration)", () => {
       .get("/api/auth/admin/me")
       .set("Authorization", `Bearer ${token}`);
     expect(res.status).toBe(401);
-    expect(res.body.error).toBe("Session expired");
+    expect(res.body.code).toBe("session_expired");
+    expect(res.body.error).toMatch(/session expired|sesión expirada/i);
   });
 });

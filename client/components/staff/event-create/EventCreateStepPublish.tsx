@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { AlertTriangle, CheckCircle2, Circle, Rocket } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, Circle, Rocket } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,26 +18,35 @@ export interface EventCreateStepPublishProps {
   publishing: boolean;
   publishError?: string | null;
   onPublish: () => void;
-  advancedEditPath: string;
+  /** Wizard only — link out to the full editor. Omit when already in the console. */
+  advancedEditPath?: string;
+  /** Jump to where a pending launch item is fixed (wizard step or payout setup). */
+  onFix?: (item: PublishCheckItem) => void;
 }
 
+export type PublishCheckItem = "details" | "location" | "categories" | "payouts";
+
 function readinessRows(readiness: EventPublishReadiness, t: (k: string) => string) {
-  const rows: { ok: boolean; label: string }[] = [
+  const rows: { id: PublishCheckItem; ok: boolean; label: string }[] = [
     {
+      id: "details",
       ok: readiness.hasTitle && readiness.hasSport && readiness.hasStartDate,
       label: t("staffPortal.eventCreate.publish.checkDetails"),
     },
     {
+      id: "location",
       ok: readiness.hasLocation,
       label: t("staffPortal.eventCreate.publish.checkLocation"),
     },
     {
+      id: "categories",
       ok: readiness.hasCategory,
       label: t("staffPortal.eventCreate.publish.checkCategories"),
     },
   ];
   if (readiness.payoutReady !== undefined && readiness.payoutReady !== null) {
     rows.push({
+      id: "payouts",
       ok: readiness.payoutReady,
       label: t("staffPortal.eventCreate.publish.checkPayouts"),
     });
@@ -55,6 +64,7 @@ export default function EventCreateStepPublish({
   publishError,
   onPublish,
   advancedEditPath,
+  onFix,
 }: EventCreateStepPublishProps) {
   const { t } = useTranslation();
 
@@ -92,15 +102,27 @@ export default function EventCreateStepPublish({
             key={row.label}
             className={cn(
               "flex items-center gap-2 rounded-lg px-3 py-2 text-sm",
-              row.ok ? "bg-accent/10 text-foreground" : "bg-muted/50 text-muted-foreground",
+              row.ok ? "bg-success/10 text-foreground" : "bg-muted/50 text-muted-foreground",
             )}
           >
             {row.ok ? (
-              <CheckCircle2 className="h-4 w-4 text-accent shrink-0" />
+              <CheckCircle2 className="h-4 w-4 text-success shrink-0" />
             ) : (
               <Circle className="h-4 w-4 shrink-0" />
             )}
-            {row.label}
+            <span className="min-w-0 flex-1">{row.label}</span>
+            {!row.ok && onFix ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-8 shrink-0 text-primary"
+                onClick={() => onFix(row.id)}
+              >
+                {t("staffPortal.eventCreate.publish.fixIt")}
+                <ArrowRight className="h-3.5 w-3.5 ml-1" />
+              </Button>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -130,10 +152,17 @@ export default function EventCreateStepPublish({
             ? t("staffPortal.eventEdit.submittingApproval")
             : t("staffPortal.eventEdit.submitForApproval")}
         </Button>
-        <Button type="button" variant="outline" className="h-12" asChild>
-          <Link to={advancedEditPath}>{t("staffPortal.eventSetup.advancedEdit")}</Link>
-        </Button>
+        {advancedEditPath ? (
+          <Button type="button" variant="outline" className="h-12" asChild>
+            <Link to={advancedEditPath}>{t("staffPortal.eventSetup.advancedEdit")}</Link>
+          </Button>
+        ) : null}
       </div>
+      {advancedEditPath ? (
+        <p className="text-xs text-muted-foreground">
+          {t("staffPortal.eventCreate.publish.advancedHint")}
+        </p>
+      ) : null}
     </div>
   );
 }

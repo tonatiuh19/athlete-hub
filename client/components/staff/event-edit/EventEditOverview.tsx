@@ -65,20 +65,20 @@ function OverviewSectionCard({
       className={cn(
         "text-left rounded-2xl border p-4 transition-all h-full w-full flex flex-col",
         "hover:border-primary/40 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        status === "done" ? "border-accent/30 bg-accent/5" : "border-border bg-card",
+        status === "done" ? "border-success/30 bg-success/5" : "border-border bg-card",
       )}
     >
       <div className="flex items-start justify-between gap-2 mb-3">
         <div
           className={cn(
             "rounded-xl p-2",
-            status === "done" ? "bg-accent/15 text-accent" : "bg-primary/10 text-primary",
+            status === "done" ? "bg-success/15 text-success" : "bg-primary/10 text-primary",
           )}
         >
           <Icon className="w-5 h-5" />
         </div>
         {status === "done" ? (
-          <CheckCircle2 className="w-5 h-5 text-accent shrink-0" />
+          <CheckCircle2 className="w-5 h-5 text-success shrink-0" />
         ) : status === "loading" ? (
           <Loader2 className="w-5 h-5 animate-spin text-muted-foreground shrink-0" />
         ) : (
@@ -193,6 +193,11 @@ export default function EventEditOverview({
                 </Button>
               ) : null}
             </div>
+            {canEdit && event.status === "draft" && !requiredDone ? (
+              <p className="text-xs text-muted-foreground">
+                {t("staffPortal.eventCreate.publish.notReady")}
+              </p>
+            ) : null}
           </div>
         </div>
 
@@ -209,7 +214,7 @@ export default function EventEditOverview({
             const content = (
               <>
                 {status === "done" ? (
-                  <CheckCircle2 className="h-4 w-4 text-accent shrink-0" />
+                  <CheckCircle2 className="h-4 w-4 text-success shrink-0" />
                 ) : status === "loading" ? (
                   <Loader2 className="h-4 w-4 animate-spin shrink-0" />
                 ) : (

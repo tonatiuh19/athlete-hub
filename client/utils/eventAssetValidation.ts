@@ -28,6 +28,10 @@ export function validateEventAssetFile(
   file: File,
   kind: EventAssetKind,
   t: TFunction,
+  options?: {
+    /** Sponsor logos: SVG is accepted (rasterized to PNG in the browser before upload). */
+    allowSvg?: boolean;
+  },
 ): string | null {
   const maxMb = kind === "document" ? 12 : 8;
   const maxBytes = maxMb * 1024 * 1024;
@@ -37,6 +41,9 @@ export function validateEventAssetFile(
 
   const name = file.name.toLowerCase();
   if (kind === "image") {
+    const isSvg =
+      file.type === "image/svg+xml" || name.endsWith(".svg");
+    if (isSvg && options?.allowSvg) return null;
     if (!IMAGE_TYPES.includes(file.type) && !isHeicFile(file)) {
       return t("staffPortal.eventEdit.assetValidation.imageType");
     }

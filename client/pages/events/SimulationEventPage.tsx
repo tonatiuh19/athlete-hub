@@ -1,5 +1,5 @@
-import { useEffect, useMemo } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useEffect, useMemo, useRef } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, FlaskConical, Loader2, ShieldAlert } from "lucide-react";
 import MetaHelmet from "@/components/MetaHelmet";
@@ -24,6 +24,9 @@ export default function SimulationEventPage() {
   const dispatch = useAppDispatch();
   const { eventDetail } = useAppSelector((s) => s.marketplace);
   const { detail, loading, error } = useAppSelector((s) => s.simulation);
+  const athleteToken = useAppSelector((s) => s.athleteAuth.token);
+  const soloWizardOpen = useAppSelector((s) => s.registrationCheckout.open);
+  const groupWizardOpen = useAppSelector((s) => s.groupRegistration.open);
 
   useEffect(() => {
     if (!token) return;
@@ -32,6 +35,17 @@ export default function SimulationEventPage() {
       dispatch(clearEventDetail());
     };
   }, [dispatch, token]);
+
+  // Like EventDetail: refresh `myRegistration` / sold counts after signing in or
+  // closing a wizard (no cleanup here — clearing detail mid-wizard would break it).
+  const refreshKey = `${athleteToken ?? ""}|${soloWizardOpen || groupWizardOpen}`;
+  const lastRefreshKey = useRef(refreshKey);
+  useEffect(() => {
+    if (!token || lastRefreshKey.current === refreshKey) return;
+    lastRefreshKey.current = refreshKey;
+    if (soloWizardOpen || groupWizardOpen) return;
+    void dispatch(fetchSimulationEvent(token));
+  }, [dispatch, token, refreshKey, soloWizardOpen, groupWizardOpen]);
 
   useEffect(() => {
     if (!detail) return;
@@ -47,6 +61,7 @@ export default function SimulationEventPage() {
       registrationFields: fields,
       extras: (detail.extras as EventDetailResponse["extras"]) ?? [],
       waivers: (detail.waivers as EventDetailResponse["waivers"]) ?? [],
+      myRegistration: (detail.myRegistration as EventDetailResponse["myRegistration"]) ?? null,
       scheduleWaves: (detail.waves as EventDetailResponse["scheduleWaves"]) ?? [],
       sponsors: [],
       tags: [],
@@ -54,6 +69,10 @@ export default function SimulationEventPage() {
       media: [],
       serviceFeePercent: Number(eventRaw.service_fee_percent ?? 0),
       feePresentation,
+      feePlan: (detail.feePlan as EventDetailResponse["feePlan"]) ?? null,
+      enabledPaymentMethods:
+        (detail.enabledPaymentMethods as EventDetailResponse["enabledPaymentMethods"]) ?? ["card"],
+      checkoutProcessor: "stripe",
       payments_available: Boolean(eventRaw.payments_available),
       has_paid_categories: Boolean(eventRaw.has_paid_categories),
     };
@@ -95,6 +114,37 @@ export default function SimulationEventPage() {
     if (!slug || !token || expired || !hydratedReady) return;
     dispatch(openGroupRegistrationWizard({ slug, simulationToken: token }));
   };
+
+  // Waitlist offers for simulations are claimed here (portal "Reclamar cupo" links in).
+  const [searchParams, setSearchParams] = useSearchParams();
+  const claimEntryId = Number(searchParams.get("claimWaitlist"));
+  const claimCategoryId = Number(searchParams.get("category"));
+  useEffect(() => {
+    if (!claimEntryId || !claimCategoryId || !slug || !token || expired || !hydratedReady) return;
+    const category = categories.find((c) => c.id === claimCategoryId);
+    if (!category) return;
+    dispatch(
+      openRegistrationWizard({
+        slug,
+        category,
+        simulationToken: token,
+        waitlistClaimMode: true,
+        waitlistEntryId: claimEntryId,
+        initialStep: "auth",
+      }),
+    );
+    setSearchParams({}, { replace: true });
+  }, [
+    claimEntryId,
+    claimCategoryId,
+    slug,
+    token,
+    expired,
+    hydratedReady,
+    categories,
+    dispatch,
+    setSearchParams,
+  ]);
 
   if (loading && !detail) {
     return (

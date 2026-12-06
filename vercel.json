@@ -16,8 +16,11 @@
       "dest": "/api/index.ts"
     },
     {
-      "src": "/(.*\\.(js|css|json|png|jpg|jpeg|gif|svg|ico|webp|woff|woff2|ttf|eot|mp4|webm))",
-      "dest": "/$1"
+      "handle": "filesystem"
+    },
+    {
+      "src": "/(.*\\.(js|mjs|css|map|json|png|jpg|jpeg|gif|svg|ico|webp|avif|woff|woff2|ttf|eot|mp4|webm|pdf|txt|xml|webmanifest))",
+      "status": 404
     },
     {
       "src": "/(.*)",

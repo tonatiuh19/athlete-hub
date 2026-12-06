@@ -30,6 +30,13 @@ export function formatEventDateTimeRange(
       minute: "2-digit",
       ...(tz ? { timeZone: tz } : {}),
     });
+    // Multi-day events must show the end date too, not just the end time.
+    const dayKey = (d: Date) =>
+      d.toLocaleDateString("en-CA", tz ? { timeZone: tz } : undefined);
+    if (dayKey(end) !== dayKey(start)) {
+      const endDatePart = end.toLocaleDateString(loc, dateOpts);
+      return `${datePart}, ${startTime} – ${endDatePart}, ${endTime}`;
+    }
     return `${datePart}, ${startTime} – ${endTime}`;
   } catch {
     return startIso;

@@ -4,14 +4,24 @@ import { useTranslation } from "react-i18next";
 import MercadoPagoCheckout from "@/components/events/registration/MercadoPagoCheckout";
 import StripeCheckout from "@/components/events/registration/StripePaymentForm";
 import { Button } from "@/components/ui/button";
+import WizardBackButton from "@/components/events/registration/WizardBackButton";
 import { useToast } from "@/hooks/use-toast";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   confirmGroupRegistration,
+  applyGroupCheckoutPaymentMethod,
+  reportGroupAsyncPaymentIssued,
   setGroupCheckoutError,
   setGroupWizardStep,
+  selectGroupAppliedDiscountCode,
 } from "@/store/slices/groupRegistrationCheckoutSlice";
 import { fetchPaymentConfig } from "@/store/slices/registrationCheckoutSlice";
+import CheckoutPaymentMethodSelector from "@/components/events/registration/CheckoutPaymentMethodSelector";
+import AsyncPaymentPendingCard from "@/components/events/registration/AsyncPaymentPendingCard";
+import type { AsyncPaymentPendingInfo } from "@/components/events/registration/StripePaymentForm";
+import { computeCheckoutBreakdown } from "@shared/checkoutBreakdown";
+import { methodAllowedForAmount, type PaymentMethodKey } from "@shared/feePlans";
+import { buildClientFeeContext } from "@/utils/clientFeeContext";
 import api, { athleteAuthHeaders } from "@/lib/api";
 import { formatPriceMxn } from "@/utils/eventFormat";
 import { registrationCheckoutIsReady } from "@/utils/registrationCheckoutPayment";
@@ -32,18 +42,58 @@ export default function WizardGroupCheckoutStep({
     checkout,
     loadingConfirm,
     pending3dsClientSecret,
-    discountCode,
+    simulationToken,
   } = useAppSelector((s) => s.groupRegistration);
+  const appliedDiscountCode = useAppSelector(selectGroupAppliedDiscountCode);
   const { paymentConfig, loadingConfig } = useAppSelector(
     (s) => s.registrationCheckout,
   );
   const [mpPaying, setMpPaying] = useState(false);
+  const eventDetail = useAppSelector((s) => s.marketplace.eventDetail);
+  const loadingMethod = useAppSelector((s) => s.groupRegistration.loadingCheckout);
+  const [asyncPending, setAsyncPending] = useState<AsyncPaymentPendingInfo | null>(null);
+  const selectedMethod: PaymentMethodKey = checkout?.paymentMethod ?? "card";
+  const enabledMethods: PaymentMethodKey[] = checkout?.enabledPaymentMethods?.length
+    ? checkout.enabledPaymentMethods
+    : ["card"];
+  const showMethodPicker =
+    Boolean(eventDetail?.feePlan) &&
+    checkout?.provider !== "mercadopago" &&
+    (checkout?.amountCents ?? 0) > 0 &&
+    enabledMethods.length > 1;
+
+  /** Per-method totals: Triboo fee is locked (discounts), only processing changes. */
+  const methodTotals = useMemo(() => {
+    const out: Partial<Record<PaymentMethodKey, number>> = {};
+    if (!showMethodPicker || !checkout || !eventDetail?.feePlan) return out;
+    const fb = checkout.feeBreakdown;
+    for (const m of enabledMethods) {
+      const ctx = buildClientFeeContext(eventDetail, {
+        method: m,
+        participants: (checkout.lineItems ?? []).length || 1,
+      });
+      out[m] = computeCheckoutBreakdown({
+        // Discounted list: organizer share (pass-through) or the sticker total (absorb-all).
+        listPriceCents:
+          checkout.feePresentation === "absorb_all"
+            ? Number(checkout.amountCents)
+            : Number(checkout.registrationAmountCents ?? 0),
+        serviceFeePercent: 0,
+        feePresentation: checkout.feePresentation ?? "pass_through",
+        feeContext: ctx,
+        tribooTotalOverrideCents: fb ? fb.tribooFeeCents + fb.tribooFeeIvaCents : undefined,
+      }).athleteTotalCents;
+    }
+    out[selectedMethod] = checkout.amountCents;
+    return out;
+  }, [showMethodPicker, checkout, eventDetail, enabledMethods, selectedMethod]);
 
   useEffect(() => {
     if (checkout?.provider !== "mercadopago") {
-      void dispatch(fetchPaymentConfig());
+      // Simulations pay with the test key; without the token this overwrote it with the live config.
+      void dispatch(fetchPaymentConfig({ simulationToken }));
     }
-  }, [checkout?.provider, dispatch]);
+  }, [checkout?.provider, dispatch, simulationToken]);
 
   const amountLabel = useMemo(
     () => formatPriceMxn(checkout?.amountCents ?? 0, i18n.language),
@@ -56,7 +106,7 @@ export default function WizardGroupCheckoutStep({
       checkout.provider === "mercadopago" &&
       checkout.mpPreferenceId &&
       checkout.mpPublicKey &&
-      registrationCheckoutIsReady(checkout, checkout.amountCents, discountCode),
+      registrationCheckoutIsReady(checkout, checkout.amountCents, appliedDiscountCode),
   );
 
   const showStripe = Boolean(
@@ -65,7 +115,7 @@ export default function WizardGroupCheckoutStep({
       checkout.provider !== "mercadopago" &&
       checkout.clientSecret &&
       paymentConfig?.publishableKey &&
-      registrationCheckoutIsReady(checkout, checkout.amountCents, discountCode),
+      registrationCheckoutIsReady(checkout, checkout.amountCents, appliedDiscountCode),
   );
 
   const handleStripeSuccess = async (paymentIntentId: string) => {
@@ -165,6 +215,11 @@ export default function WizardGroupCheckoutStep({
 
   return (
     <div className="space-y-4">
+      <WizardBackButton
+        onClick={() => dispatch(setGroupWizardStep("review"))}
+        disabled={loadingConfirm}
+        className="h-9"
+      />
       <div className="rounded-xl border border-border bg-card/40 p-4">
         <div className="flex items-start gap-3">
           <Receipt className="w-5 h-5 text-primary shrink-0 mt-0.5" />
@@ -211,6 +266,27 @@ export default function WizardGroupCheckoutStep({
         </div>
       </div>
 
+      {showMethodPicker && !asyncPending && checkout ? (
+        <CheckoutPaymentMethodSelector
+          methods={enabledMethods.filter(
+            (m) => m === selectedMethod || methodAllowedForAmount(m, methodTotals[m] ?? 0),
+          )}
+          selected={selectedMethod}
+          totalsCents={methodTotals}
+          loading={loadingMethod}
+          disabled={loadingConfirm}
+          onSelect={(m) =>
+            void dispatch(
+              applyGroupCheckoutPaymentMethod({
+                slug,
+                paymentPublicUuid: checkout.paymentPublicUuid,
+                paymentMethod: m,
+              }),
+            )
+          }
+        />
+      ) : null}
+
       {loadingConfig && !paymentConfig && !showMp ? (
         <div className="flex justify-center py-6">
           <Loader2 className="w-6 h-6 animate-spin text-primary" />
@@ -229,14 +305,23 @@ export default function WizardGroupCheckoutStep({
           }
           onError={(message) => dispatch(setGroupCheckoutError(message))}
         />
+      ) : asyncPending ? (
+        <AsyncPaymentPendingCard info={asyncPending} />
       ) : showStripe ? (
         <StripeCheckout
+          key={`${checkout.clientSecret}-${selectedMethod}`}
           amountLabel={amountLabel}
-          loading={loadingConfirm}
+          loading={loadingConfirm || loadingMethod}
           clientSecret={checkout.clientSecret!}
           onStripeSuccess={handleStripeSuccess}
           onStripeError={handleStripeError}
-          onPayWithSavedCard={handlePayWithSavedCard}
+          onPayWithSavedCard={selectedMethod === "card" ? handlePayWithSavedCard : undefined}
+          onAsyncPending={(info) => {
+            setAsyncPending(info);
+            void dispatch(
+              reportGroupAsyncPaymentIssued({ slug, paymentPublicUuid: checkout.paymentPublicUuid }),
+            );
+          }}
           actionClientSecret={pending3dsClientSecret}
           publishableKey={paymentConfig?.publishableKey}
         />
@@ -257,15 +342,6 @@ export default function WizardGroupCheckoutStep({
           {t("registrationWizard.payment.unavailable")}
         </p>
       )}
-
-      <Button
-        type="button"
-        variant="ghost"
-        className="w-full"
-        onClick={() => dispatch(setGroupWizardStep("review"))}
-      >
-        {t("common.back")}
-      </Button>
     </div>
   );
 }

@@ -43,6 +43,27 @@ interface EventsMapProps {
   /** Explicit pixel height — Leaflet requires a defined size at mount time */
   height?: number;
   interactive?: boolean;
+  /**
+   * Page-embedded maps: the mouse wheel scrolls the page until the map is clicked, then
+   * zooms (and stops again when the pointer leaves). Avoids hijacking page scroll.
+   */
+  wheelZoomOnClick?: boolean;
+}
+
+function WheelZoomOnClick() {
+  const map = useMap();
+  useEffect(() => {
+    map.scrollWheelZoom.disable();
+    const enable = () => map.scrollWheelZoom.enable();
+    const disable = () => map.scrollWheelZoom.disable();
+    map.on("click", enable);
+    map.on("mouseout", disable);
+    return () => {
+      map.off("click", enable);
+      map.off("mouseout", disable);
+    };
+  }, [map]);
+  return null;
 }
 
 function FitBounds({
@@ -142,6 +163,7 @@ export default function EventsMap({
   className,
   height = 480,
   interactive = true,
+  wheelZoomOnClick = false,
 }: EventsMapProps) {
   const [mounted, setMounted] = useState(false);
 
@@ -199,6 +221,7 @@ export default function EventsMap({
         style={{ height, width: "100%" }}
       >
         <BasemapTileLayer traceLabel="events" />
+        {interactive && wheelZoomOnClick ? <WheelZoomOnClick /> : null}
         <MapInvalidateSize />
         <FitBounds
           events={mappableEvents}

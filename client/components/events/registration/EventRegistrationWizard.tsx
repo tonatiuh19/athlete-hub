@@ -1,3 +1,4 @@
+import { buildClientFeeContext } from "@/utils/clientFeeContext";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -7,6 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import WizardAuthStep from "@/components/events/registration/WizardAuthStep";
+import { WizardFooterSlotContext } from "@/components/events/registration/WizardStickyFooter";
 import WizardCheckoutStep from "@/components/events/registration/WizardCheckoutStep";
 import WizardExtrasStep from "@/components/events/registration/WizardExtrasStep";
 import WizardResultStep from "@/components/events/registration/WizardResultStep";
@@ -23,19 +25,32 @@ import {
   resumeRegistrationCheckout,
   setWaiverAcceptance,
   setWizardStep,
+  syncWizardCategory,
 } from "@/store/slices/registrationCheckoutSlice";
 import { dismissRegistrationWizard } from "@/utils/dismissRegistrationWizard";
-import { clearRegistrationSession, loadRegistrationSession } from "@/utils/registrationSessionStorage";
+import { athleteNeedsEventProfileCompletion } from "@/utils/athleteProfileCompletion";
+import { useEnsureAthleteProfile } from "@/hooks/useEnsureAthleteProfile";
+import {
+  clearRegistrationSession,
+  loadRegistrationSession,
+  registrationEventPath,
+} from "@/utils/registrationSessionStorage";
 import { fetchEventDetail } from "@/store/slices/marketplaceSlice";
 import {
   fetchAthleteRegistrations,
   fetchAthleteWaitlist,
 } from "@/store/slices/athletePortalSlice";
 import WizardProgress from "@/components/events/registration/WizardProgress";
-import { REGISTRATION_WIZARD_DIALOG_CONTENT_CLASS, REGISTRATION_WIZARD_HEADER_CLASS, REGISTRATION_WIZARD_TITLE_CLASS } from "@/utils/registrationWizardDialog";
+import {
+  REGISTRATION_WIZARD_BODY_CLASS,
+  REGISTRATION_WIZARD_FOOTER_SLOT_CLASS,
+  REGISTRATION_WIZARD_DIALOG_CONTENT_CLASS,
+  REGISTRATION_WIZARD_HEADER_CLASS,
+  REGISTRATION_WIZARD_TITLE_CLASS,
+} from "@/utils/registrationWizardDialog";
 import {
   eventRequiresWaiver,
-  getRegistrationWaivers,
+  getApplicableRegistrationWaivers,
   isWaiverMisconfigured,
 } from "@/utils/eventRegistrationWaivers";
 import {
@@ -67,6 +82,7 @@ export default function EventRegistrationWizard() {
     selectedExtras,
   } = useAppSelector((s) => s.registrationCheckout);
   const { token, user: athleteUser } = useAppSelector((s) => s.athleteAuth);
+  const athleteProfileReady = useEnsureAthleteProfile(open);
 
   const [idempotencyKey, setIdempotencyKey] = useState<string>(() => crypto.randomUUID());
   const [restoredFieldValues, setRestoredFieldValues] = useState<
@@ -77,10 +93,16 @@ export default function EventRegistrationWizard() {
   const lastFieldValuesRef = useRef<Record<string, string | boolean> | null>(null);
   const [resumeHint, setResumeHint] = useState<RegistrationPrerequisiteGap | null>(null);
   const wizardBodyRef = useRef<HTMLDivElement>(null);
+  const [footerSlot, setFooterSlot] = useState<HTMLDivElement | null>(null);
 
   const registrationWaivers = useMemo(
-    () => getRegistrationWaivers(eventDetail),
-    [eventDetail],
+    () =>
+      getApplicableRegistrationWaivers(eventDetail, {
+        categoryId: category?.id ?? 0,
+        dateOfBirth: athleteUser?.dateOfBirth,
+        eventStartDate: eventDetail?.event.start_date,
+      }),
+    [eventDetail, category?.id, athleteUser?.dateOfBirth],
   );
 
   const registrationExtras = useMemo(() => {
@@ -104,10 +126,20 @@ export default function EventRegistrationWizard() {
   }, [eventDetail?.registrationFields, category?.id]);
 
   const needsWaiver = eventRequiresWaiver(eventDetail) && registrationWaivers.length > 0;
-  const waiverMisconfigured = isWaiverMisconfigured(eventDetail);
+  const waiverMisconfigured =
+    isWaiverMisconfigured(eventDetail) ||
+    (eventRequiresWaiver(eventDetail) &&
+      Boolean(athleteUser?.dateOfBirth) &&
+      Boolean(category?.id) &&
+      registrationWaivers.length === 0);
   const hasExtras = registrationExtras.length > 0;
   const stepAfterWaiver: "extras" | "checkout" = hasExtras ? "extras" : "checkout";
   const stepAfterAuth = needsWaiver ? "waiver" : stepAfterWaiver;
+  // Back targets; auth is never a target because it auto-advances once signed in.
+  const stepBeforeExtras: "waiver" | null = needsWaiver ? "waiver" : null;
+  const stepBeforeCheckout: "extras" | "waiver" | null = hasExtras
+    ? "extras"
+    : stepBeforeExtras;
 
   const resumeAttempted = useRef(false);
 
@@ -249,6 +281,18 @@ export default function EventRegistrationWizard() {
     }
   }, [open, eventSlug, simulationToken, eventDetail, dispatch]);
 
+  // A resume before the event hydrated opens with a stub category (no name/price).
+  useEffect(() => {
+    if (!open || !category || eventDetail?.event.slug !== eventSlug) return;
+    const hydrated = eventDetail.categories.find((c) => c.id === category.id);
+    if (
+      hydrated &&
+      (hydrated.name !== category.name || hydrated.price_cents !== category.price_cents)
+    ) {
+      dispatch(syncWizardCategory(hydrated));
+    }
+  }, [open, category, eventDetail, eventSlug, dispatch]);
+
   useEffect(() => {
     if (open) dispatch(fetchPaymentConfig({ simulationToken }));
   }, [open, dispatch, simulationToken]);
@@ -257,6 +301,10 @@ export default function EventRegistrationWizard() {
     if (!open || !token || step !== "auth") return;
     if (waitlistMode) return;
     if (!eventDetail || eventDetail.event.slug !== eventSlug) return;
+    // Waivers and eligibility depend on the profile; never advance before it loads.
+    if (!athleteProfileReady) return;
+    // Auth step shows the profile completion form (DOB + male/female) first.
+    if (athleteNeedsEventProfileCompletion(athleteUser)) return;
     dispatch(setWizardStep(stepAfterAuth));
   }, [
     open,
@@ -267,6 +315,8 @@ export default function EventRegistrationWizard() {
     eventDetail,
     eventSlug,
     stepAfterAuth,
+    athleteUser,
+    athleteProfileReady,
   ]);
 
   useEffect(() => {
@@ -299,7 +349,8 @@ export default function EventRegistrationWizard() {
     const el = wizardBodyRef.current;
     if (!el) return;
     el.scrollTo({ top: 0, behavior: step === "result" ? "smooth" : "auto" });
-  }, [open, step, confirmResult?.success, paymentFailed]);
+    // checkoutPaymentReady: "Tus datos" → "Pago" stays on step "checkout".
+  }, [open, step, checkoutPaymentReady, confirmResult?.success, paymentFailed]);
 
   if (!open || !category || !eventSlug) return null;
 
@@ -328,7 +379,9 @@ export default function EventRegistrationWizard() {
     }
   };
 
-  const resumeToFirstIncomplete = (preferredGap?: RegistrationPrerequisiteGap) => {
+  const resumeToFirstIncomplete = (
+    preferredGap?: RegistrationPrerequisiteGap,
+  ): RegistrationPrerequisiteGap => {
     restoreSessionArtifacts();
     const fieldValues =
       lastFieldValuesRef.current ??
@@ -364,10 +417,12 @@ export default function EventRegistrationWizard() {
 
     dispatch(setWizardStep(prerequisiteGapToWizardStep(gap)));
     setResumeHint(gap === "checkout" ? null : gap);
+    return gap;
   };
 
   const handleRetry = () => {
-    resumeToFirstIncomplete();
+    // After a declined card everything else is complete: go straight back to Pago.
+    if (resumeToFirstIncomplete() === "checkout") setCheckoutPaymentReady(true);
   };
 
   const handlePrerequisiteMissing = (gap: RegistrationPrerequisiteGap) => {
@@ -378,13 +433,15 @@ export default function EventRegistrationWizard() {
     <Dialog open={open} onOpenChange={(v) => !v && handleClose()}>
       <DialogContent className={REGISTRATION_WIZARD_DIALOG_CONTENT_CLASS}>
         <DialogHeader className={REGISTRATION_WIZARD_HEADER_CLASS}>
-          <div className={REGISTRATION_WIZARD_TITLE_CLASS}>
-            <DialogTitle className="text-lg sm:text-base font-bold text-foreground truncate">
-              {waitlistClaimMode
-                ? t("registrationWizard.claimTitle")
-                : t("registrationWizard.title")}
-            </DialogTitle>
-            <p className="text-sm sm:text-xs text-muted-foreground truncate">{category.name}</p>
+          <div className={`${REGISTRATION_WIZARD_TITLE_CLASS} flex items-start justify-between gap-2`}>
+            <div className="min-w-0 flex-1">
+              <DialogTitle className="text-base font-bold text-foreground truncate">
+                {waitlistClaimMode
+                  ? t("registrationWizard.claimTitle")
+                  : t("registrationWizard.title")}
+              </DialogTitle>
+              <p className="text-xs text-muted-foreground truncate">{category.name}</p>
+            </div>
           </div>
 
           {step !== "result" && !waiverMisconfigured ? (
@@ -393,13 +450,15 @@ export default function EventRegistrationWizard() {
               currentIndex={displayStepIndex}
               stepOfLabel={stepOfLabel}
               nextStepHint={nextStepHint}
+              variant="compact"
             />
           ) : null}
         </DialogHeader>
 
+        <WizardFooterSlotContext.Provider value={footerSlot}>
         <div
           ref={wizardBodyRef}
-          className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 pt-4"
+          className={REGISTRATION_WIZARD_BODY_CLASS}
         >
           {waiverMisconfigured && step !== "result" ? (
             <div className="py-6 text-center space-y-3">
@@ -410,6 +469,9 @@ export default function EventRegistrationWizard() {
 
           {!waiverMisconfigured && step === "auth" && (
             <WizardAuthStep
+              returnTo={
+                eventSlug ? registrationEventPath({ eventSlug, simulationToken }) : undefined
+              }
               onAuthed={() => {
                 if (waitlistMode) return;
                 dispatch(setWizardStep(stepAfterAuth));
@@ -425,7 +487,7 @@ export default function EventRegistrationWizard() {
 
           {!waiverMisconfigured && !waitlistMode && step === "waiver" && registrationWaivers.length > 0 ? (
             <div className="space-y-3">
-              {resumeHint === "waiver" || !waiverAcceptance?.length ? (
+              {resumeHint === "waiver" ? (
                 <div className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-muted-foreground">
                   <p className="font-medium text-foreground">
                     {t("registrationWizard.checkout.resumeIncompleteTitle")}
@@ -437,6 +499,7 @@ export default function EventRegistrationWizard() {
               ) : null}
               <WizardWaiverStep
                 waivers={registrationWaivers}
+                acceptedSignatures={waiverAcceptance}
                 onAccepted={(signatures) => {
                   dispatch(setWaiverAcceptance(signatures));
                   setResumeHint(null);
@@ -449,8 +512,14 @@ export default function EventRegistrationWizard() {
           {!waiverMisconfigured && !waitlistMode && step === "extras" && hasExtras ? (
             <WizardExtrasStep
               extras={registrationExtras}
+              onBack={
+                stepBeforeExtras
+                  ? () => dispatch(setWizardStep(stepBeforeExtras))
+                  : undefined
+              }
               serviceFeePercent={eventDetail.serviceFeePercent}
               feePresentation={eventDetail.feePresentation ?? "pass_through"}
+              feeContext={buildClientFeeContext(eventDetail)}
               initialSelection={Object.fromEntries(
                 selectedExtras.map((row) => [row.extraId, row.quantity]),
               )}
@@ -484,6 +553,7 @@ export default function EventRegistrationWizard() {
               fields={registrationFields}
               serviceFeePercent={eventDetail.serviceFeePercent}
               feePresentation={eventDetail.feePresentation ?? "pass_through"}
+              feeSource={eventDetail}
               idempotencyKey={idempotencyKey}
               restoredFieldValues={
                 restoredFieldValues ??
@@ -501,6 +571,11 @@ export default function EventRegistrationWizard() {
               hasWaiverAcceptance={Boolean(waiverAcceptance?.length)}
               onPrerequisiteMissing={handlePrerequisiteMissing}
               eventExtras={registrationExtras}
+              onBack={
+                stepBeforeCheckout
+                  ? () => dispatch(setWizardStep(stepBeforeCheckout))
+                  : undefined
+              }
             />
             </div>
           )}
@@ -508,6 +583,7 @@ export default function EventRegistrationWizard() {
           {step === "result" && (
             <WizardResultStep
               success={!paymentFailed && Boolean(confirmResult?.success)}
+              showInvite={!simulationToken}
               waitlistJoined={waitlistJoined}
               failureMessage={failureMessage}
               confirmationEmail={confirmResult?.confirmationEmail ?? athleteUser?.email ?? null}
@@ -518,6 +594,8 @@ export default function EventRegistrationWizard() {
             />
           )}
         </div>
+          <div ref={setFooterSlot} className={REGISTRATION_WIZARD_FOOTER_SLOT_CLASS} />
+        </WizardFooterSlotContext.Provider>
       </DialogContent>
     </Dialog>
   );

@@ -52,6 +52,12 @@ export default function AthleteResetPassword() {
           <TribooLogo surface="auto" className="h-10 mx-auto" />
           <h1 className="text-xl font-bold">{t("auth.password.resetTitle")}</h1>
           <p className="text-sm text-muted-foreground">{t("auth.password.resetSubtitleCode")}</p>
+          <p className="text-xs text-muted-foreground">
+            {t("auth.password.preferOtpHint")}{" "}
+            <Link to="/login" className="text-primary hover:underline">
+              {t("auth.sso.backToLogin")}
+            </Link>
+          </p>
         </div>
         <form onSubmit={form.handleSubmit} className="space-y-4">
           <div className="space-y-1.5">

@@ -36,8 +36,22 @@ export const FIXTURE_EVENT_ID = 42;
 export const FIXTURE_REGISTRATION_ID = 9001;
 
 export const activeWaiversFixture: RowDataPacket[] = [
-  { id: 1, title: "General waiver", version: 2, sort_order: 0 } as RowDataPacket,
-  { id: 2, title: "Medical waiver", version: 1, sort_order: 1 } as RowDataPacket,
+  {
+    id: 1,
+    title: "General waiver",
+    version: 2,
+    sort_order: 0,
+    audience: "all",
+    category_ids: null,
+  } as RowDataPacket,
+  {
+    id: 2,
+    title: "Medical waiver",
+    version: 1,
+    sort_order: 1,
+    audience: "all",
+    category_ids: null,
+  } as RowDataPacket,
 ];
 
 export function waiverValidationPool(): Pool {
@@ -69,8 +83,11 @@ export function registrationWaiverStatusPool(opts: {
       rows: [
         {
           event_id: FIXTURE_EVENT_ID,
+          event_category_id: 10,
           waiver_signed_at: waiverSignedAt,
           requires_waiver: requiresWaiver ? 1 : 0,
+          start_date: "2026-11-08",
+          date_of_birth: "1990-01-15",
         } as RowDataPacket,
       ],
     },

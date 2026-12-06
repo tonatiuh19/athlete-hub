@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Navigate,
   useNavigate,
@@ -20,6 +20,8 @@ import EventCreateStepCustomize, {
   type CustomizeBlockId,
 } from "@/components/staff/event-create/EventCreateStepCustomize";
 import EventCreateStepOrganizer from "@/components/staff/event-create/EventCreateStepOrganizer";
+import StaffEventExtrasSection from "@/components/staff/StaffEventExtrasSection";
+import { previewEventExtrasData } from "@/utils/buildEventEditPreviewData";
 import EventCreateStepPublish from "@/components/staff/event-create/EventCreateStepPublish";
 import EventCreateStepTickets from "@/components/staff/event-create/EventCreateStepTickets";
 import EventCreateWizardLayout from "@/components/staff/event-create/EventCreateWizardLayout";
@@ -32,6 +34,7 @@ import {
 import { StaffPageSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
 import { Button } from "@/components/ui/button";
 import DateTimePickerField from "@/components/ui/datetime-picker-field";
+import { parseDatetimeLocalValue } from "@/utils/datetimePickerValue";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -70,12 +73,20 @@ import { fromDatetimeLocal, toDatetimeLocal } from "@/utils/datetimeLocal";
 import { isCatalogCitySelectionValid } from "@/utils/geoCityValidation";
 import { eventAdvancedEditPath } from "@/utils/eventSetupSections";
 import { prepareEventImageFile } from "@/utils/eventImageUpload";
-import { canOrganizerCreateEvents } from "@/utils/staffNav";
+import { canOrganizerCreateEvents, staffPayoutSetupPath } from "@/utils/staffNav";
 import {
   isStaleTitleYearAutoSubdomain,
   primaryEventSubdomainFromTitle,
 } from "@shared/eventSubdomain";
 import type { AdminOrganizerRow, StaffEventUpsertRequest, StaffRole } from "@shared/api";
+
+// Leaflet is heavy — load the pin map only when the location step renders.
+const LocationPinPicker = lazy(() => import("@/components/maps/LocationPinPicker"));
+
+function coordOrNull(v: string): number | null {
+  const n = v.trim() === "" ? NaN : Number(v);
+  return Number.isFinite(n) ? n : null;
+}
 
 function roughDateToStartLocal(rough: string | null | undefined): string {
   if (!rough?.trim()) return "";
@@ -414,8 +425,14 @@ export default function EventCreateWizard() {
         distance_km: c.distance_km ?? undefined,
         description: c.description ?? undefined,
       })),
+      ...previewEventExtrasData({
+        extras: eventDetail?.extras,
+        event,
+        feePresentation: event?.fee_presentation ?? event?.organizer_fee_presentation,
+      }),
     }),
     [
+      eventDetail?.extras,
       form.values,
       sportName,
       sportSlug,
@@ -708,7 +725,9 @@ export default function EventCreateWizard() {
           onClick={() => goToStep(prevStep)}
         >
           <ArrowLeft className="mr-2 h-4 w-4" />
-          {t(`staffPortal.eventCreate.wizardSteps.${prevStep}.backLabel`)}
+          {t("staffPortal.eventCreate.backTo", {
+            step: t(`staffPortal.eventCreate.wizardSteps.${prevStep}.label`),
+          })}
         </Button>
       ) : (
         <Button
@@ -732,7 +751,8 @@ export default function EventCreateWizard() {
           onClick={() => {
             if (step === "organizer") goToStep("info");
             else if (step === "info") void handleInfoContinue();
-            else if (step === "tickets") goToStep("customize");
+            else if (step === "tickets") goToStep("extras");
+            else if (step === "extras") goToStep("customize");
             else if (step === "customize") void handleCustomizeContinue();
           }}
         >
@@ -745,7 +765,9 @@ export default function EventCreateWizard() {
             <>
               {step === "tickets" && categories.length === 0
                 ? t("staffPortal.eventCreate.skipTickets")
-                : step === "organizer"
+                : step === "extras" && (eventDetail?.extras ?? []).length === 0
+                  ? t("staffPortal.eventCreate.skipExtras")
+                  : step === "organizer"
                   ? t("staffPortal.eventCreate.continueWithOrganizer")
                   : t("staffPortal.eventCreate.saveAndContinue")}
               <ArrowRight className="ml-2 h-4 w-4" />
@@ -912,6 +934,7 @@ export default function EventCreateWizard() {
                 <DateTimePickerField
                   id="create-end"
                   value={form.values.end_date}
+                  defaultMonth={parseDatetimeLocalValue(form.values.start_date) ?? undefined}
                   onChange={(v) => void form.setFieldValue("end_date", v)}
                   onBlur={() => void form.setFieldTouched("end_date", true)}
                   triggerClassName="h-12 rounded-xl pl-10"
@@ -964,6 +987,19 @@ export default function EventCreateWizard() {
                   {...form.getFieldProps("location_name")}
                 />
               </div>
+              {form.values.location_city ? (
+                <Suspense fallback={<div className="h-[220px] animate-pulse rounded-xl bg-muted/40" />}>
+                  <LocationPinPicker
+                    lat={coordOrNull(form.values.location_lat)}
+                    lng={coordOrNull(form.values.location_lng)}
+                    focusKey={geoCityId}
+                    onChange={(lat, lng) => {
+                      void form.setFieldValue("location_lat", lat.toFixed(7));
+                      void form.setFieldValue("location_lng", lng.toFixed(7));
+                    }}
+                  />
+                </Suspense>
+              ) : null}
             </div>
 
             {saveEventError ? (
@@ -980,6 +1016,16 @@ export default function EventCreateWizard() {
             staffRole={staffRole}
             categories={categories}
             onCategoriesChange={() => setAutoSaved(true)}
+          />
+        ) : null}
+
+        {step === "extras" && activeEventId ? (
+          <StaffEventExtrasSection
+            eventId={activeEventId}
+            extras={eventDetail?.extras ?? []}
+            categories={categories}
+            canManage
+            staffRole={staffRole}
           />
         ) : null}
 
@@ -1006,6 +1052,13 @@ export default function EventCreateWizard() {
             publishError={publishError}
             onPublish={() => void handlePublish()}
             advancedEditPath={eventAdvancedEditPath(activeEventId)}
+            onFix={(item) => {
+              if (item === "payouts") {
+                navigate(staffPayoutSetupPath(isAdmin, event.organizer_id));
+                return;
+              }
+              goToStep(item === "categories" ? "tickets" : "info");
+            }}
           />
         ) : null}
 

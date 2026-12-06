@@ -49,9 +49,12 @@ export default function EventAssetUpload({
   const [recropLoading, setRecropLoading] = useState(false);
   const [stagingFile, setStagingFile] = useState(false);
 
+  const isSponsorLogo = kind === "image" && imageRole === "sponsor";
   const accept =
     kind === "image"
-      ? "image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif,.heic,.heif"
+      ? `image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif,.heic,.heif${
+          isSponsorLogo ? ",image/svg+xml,.svg" : ""
+        }`
       : kind === "document"
         ? "application/pdf,.pdf"
         : ".gpx,application/gpx+xml,application/xml,text/xml";
@@ -65,7 +68,9 @@ export default function EventAssetUpload({
   };
 
   const stageFile = async (file: File) => {
-    const validationError = validateEventAssetFile(file, kind, t);
+    const validationError = validateEventAssetFile(file, kind, t, {
+      allowSvg: isSponsorLogo,
+    });
     if (validationError) {
       setError(validationError);
       return;

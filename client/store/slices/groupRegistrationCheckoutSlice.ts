@@ -1,7 +1,10 @@
 import { createAsyncThunk, createSlice, type PayloadAction } from "@reduxjs/toolkit";
+import i18n from "@/i18n";
+import { extractApiErrorMessage } from "@/utils/apiError";
 import api, { athleteAuthHeaders } from "@/lib/api";
 import type {
   ConfirmRegistrationReject,
+  DiscountValidateResponse,
   EventCategory,
   GroupCheckoutLineItemInput,
   PaymentConfigResponse,
@@ -36,6 +39,10 @@ interface GroupRegistrationCheckoutState {
   checkout: RegistrationCheckoutResponse | null;
   confirmResult: RegistrationConfirmResponse | null;
   discountCode: string;
+  /** Validated code (type/value/scope) — review previews the group discount from it. */
+  discountPreview: DiscountValidateResponse | null;
+  loadingDiscount: boolean;
+  discountError: string | null;
   paymentConfig: PaymentConfigResponse | null;
   paymentFailed: boolean;
   failureMessage: string | null;
@@ -57,6 +64,9 @@ const initialState: GroupRegistrationCheckoutState = {
   checkout: null,
   confirmResult: null,
   discountCode: "",
+  discountPreview: null,
+  loadingDiscount: false,
+  discountError: null,
   paymentConfig: null,
   paymentFailed: false,
   failureMessage: null,
@@ -67,6 +77,29 @@ const initialState: GroupRegistrationCheckoutState = {
 };
 
 const athleteRequest = { headers: athleteAuthHeaders };
+
+/** Validates a code against one participant's category (server is the source of truth at checkout). */
+export const validateGroupDiscountCode = createAsyncThunk<
+  DiscountValidateResponse,
+  { slug: string; code: string; categoryId: number },
+  { rejectValue: string }
+>("groupRegistration/validateDiscount", async (payload, { getState, rejectWithValue }) => {
+  try {
+    const simulationToken = (getState() as { groupRegistration: { simulationToken: string | null } })
+      .groupRegistration.simulationToken;
+    const { data } = await api.post<DiscountValidateResponse>(
+      `/events/${payload.slug}/discount/validate`,
+      {
+        code: payload.code,
+        categoryId: payload.categoryId,
+        simulationToken: simulationToken || undefined,
+      },
+    );
+    return data;
+  } catch (e: unknown) {
+    return rejectWithValue(extractApiErrorMessage(e, "Invalid discount code"));
+  }
+});
 
 export const createGroupRegistrationCheckout = createAsyncThunk<
   RegistrationCheckoutResponse,
@@ -94,11 +127,54 @@ export const createGroupRegistrationCheckout = createAsyncThunk<
     return data;
   } catch (e: unknown) {
     const err = e as {
-      response?: { status?: number; data?: { error?: string; code?: string } };
+      response?: { status?: number; data?: { error?: string; code?: string; category?: string } };
     };
     const code = err?.response?.data?.code;
-    const message = err?.response?.data?.error || "Checkout failed";
+    const category = err?.response?.data?.category;
+    // Name the category: a group can mix several, so "this category" is ambiguous.
+    const message =
+      category && (code === "waitlist_available" || code === "category_sold_out")
+        ? i18n.t("groupRegistration.categorySoldOut", { category })
+        : extractApiErrorMessage(e, i18n.t("registrationWizard.checkout.genericError"));
     return rejectWithValue({ code, message });
+  }
+});
+
+/** v2: reprice the pending group order for card / OXXO / SPEI (Stripe rail). */
+export const applyGroupCheckoutPaymentMethod = createAsyncThunk<
+  RegistrationCheckoutResponse,
+  { slug: string; paymentPublicUuid: string; paymentMethod: "card" | "oxxo" | "spei" },
+  { rejectValue: string }
+>("groupRegistration/applyPaymentMethod", async (payload, { rejectWithValue }) => {
+  try {
+    const { data } = await api.post<RegistrationCheckoutResponse>(
+      `/events/${payload.slug}/register/checkout/payment-method`,
+      { paymentPublicUuid: payload.paymentPublicUuid, paymentMethod: payload.paymentMethod },
+      athleteRequest,
+    );
+    return data;
+  } catch (e: unknown) {
+    return rejectWithValue(
+      extractApiErrorMessage(e, i18n.t("registrationWizard.checkout.genericError")),
+    );
+  }
+});
+
+/** OXXO voucher / SPEI CLABE issued for the group order — holds every spot in it. */
+export const reportGroupAsyncPaymentIssued = createAsyncThunk<
+  { held: boolean },
+  { slug: string; paymentPublicUuid: string },
+  { rejectValue: string }
+>("groupRegistration/reportAsyncIssued", async (payload, { rejectWithValue }) => {
+  try {
+    const { data } = await api.post<{ held: boolean }>(
+      `/events/${payload.slug}/register/checkout/async-issued`,
+      { paymentPublicUuid: payload.paymentPublicUuid },
+      athleteRequest,
+    );
+    return data;
+  } catch (e: unknown) {
+    return rejectWithValue(extractApiErrorMessage(e, "Could not reserve spots"));
   }
 });
 
@@ -163,6 +239,12 @@ const slice = createSlice({
       const drafts: GroupParticipantDraft[] = [];
       for (let i = 0; i < count; i++) {
         const isSelf = state.includeSelf && i === 0;
+        // Keep what was already entered when coming back to change the count.
+        const existing = state.participants[i];
+        if (existing && (existing.participantType === "self") === isSelf) {
+          drafts.push(existing);
+          continue;
+        }
         drafts.push({
           lineId: crypto.randomUUID(),
           participantType: isSelf ? "self" : "guest",
@@ -190,6 +272,8 @@ const slice = createSlice({
     setGroupDiscountCode(state, action: PayloadAction<string>) {
       state.discountCode = action.payload;
       state.checkout = null;
+      state.discountPreview = null;
+      state.discountError = null;
     },
     setGroupWaiverForCurrent(
       state,
@@ -208,6 +292,31 @@ const slice = createSlice({
     },
   },
   extraReducers: (b) => {
+    b.addCase(validateGroupDiscountCode.pending, (s) => {
+      s.loadingDiscount = true;
+      s.discountError = null;
+    });
+    b.addCase(validateGroupDiscountCode.fulfilled, (s, a) => {
+      s.loadingDiscount = false;
+      s.discountPreview = a.payload;
+    });
+    b.addCase(validateGroupDiscountCode.rejected, (s, a) => {
+      s.loadingDiscount = false;
+      s.discountPreview = null;
+      s.discountError = a.payload ?? "Invalid discount code";
+    });
+    b.addCase(applyGroupCheckoutPaymentMethod.pending, (s) => {
+      s.loadingCheckout = true;
+      s.error = null;
+    });
+    b.addCase(applyGroupCheckoutPaymentMethod.fulfilled, (s, a) => {
+      s.loadingCheckout = false;
+      s.checkout = { ...s.checkout, ...a.payload };
+    });
+    b.addCase(applyGroupCheckoutPaymentMethod.rejected, (s, a) => {
+      s.loadingCheckout = false;
+      s.error = a.payload ?? "Could not change payment method";
+    });
     b.addCase(createGroupRegistrationCheckout.pending, (s) => {
       s.loadingCheckout = true;
       s.error = null;
@@ -264,3 +373,11 @@ export const {
 } = slice.actions;
 
 export default slice.reducer;
+
+/**
+ * Code sent to checkout: only one the buyer applied (validated). Text left in the field
+ * without pressing Apply — or that failed validation — is ignored, same as the single wizard.
+ */
+export const selectGroupAppliedDiscountCode = (s: {
+  groupRegistration: GroupRegistrationCheckoutState;
+}): string | undefined => s.groupRegistration.discountPreview?.code || undefined;

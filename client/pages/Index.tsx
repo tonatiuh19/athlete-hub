@@ -4,114 +4,27 @@ import { motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import MetaHelmet, { DEFAULT_OG_IMAGE } from "@/components/MetaHelmet";
 import HomeHero from "@/components/home/HomeHero";
-import HomeSportTypesSection from "@/components/home/HomeSportTypesSection";
 import HomeEventsMapSection from "@/components/home/HomeEventsMapSection";
+import HomeAboutBand from "@/components/home/HomeAboutBand";
 import HomeInviteCrew from "@/components/home/HomeInviteCrew";
 import HomeBlogSection from "@/components/home/HomeBlogSection";
 import HomeFaqSection from "@/components/home/HomeFaqSection";
-import HomeFeaturedEventsMobile from "@/components/home/HomeFeaturedEventsMobile";
-import FeaturedEventsSkeleton from "@/components/home/FeaturedEventsSkeleton";
-import EventCardImage from "@/components/events/EventCardImage";
-import SportKindIcon from "@/components/events/SportKindIcon";
+import HomeEventRow from "@/components/home/HomeEventRow";
+import HomeSportRow from "@/components/home/HomeSportRow";
+import { isClosingSoon } from "@/components/events/EventTileCard";
 import SectionHeader from "@/components/home/SectionHeader";
 import CommunityCard from "@/components/communities/CommunityCard";
 import PortalErrorAlert from "@/components/athlete/PortalErrorAlert";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { fetchPublicHome } from "@/store/slices/publicHomeSlice";
-import { mapEventToFeaturedCard } from "@/utils/mapEventForHome";
 import {
-  MapPin,
   Users,
   Trophy,
   Flame,
   ArrowRight,
-  Calendar,
   Sparkles,
   TrendingUp,
 } from "lucide-react";
-
-const EventCard = ({
-  title,
-  location,
-  date,
-  distance,
-  category,
-  sportSlug,
-  imageUrl,
-  joinLabel,
-  slug,
-}: {
-  title: string;
-  location: string;
-  date: string;
-  distance: string;
-  category: string;
-  sportSlug: string;
-  imageUrl: string;
-  joinLabel: string;
-  slug?: string;
-}) => (
-  <motion.div
-    className="card-sport group overflow-hidden relative h-full flex flex-col"
-    whileHover={{ y: -8 }}
-    transition={{ duration: 0.3 }}
-  >
-    <Link
-      to={slug ? `/events/${slug}` : "/events"}
-      className="absolute inset-0 z-20"
-      aria-label={title}
-    />
-    <div className="relative h-52 md:h-56 bg-muted overflow-hidden shrink-0">
-      <EventCardImage
-        src={imageUrl}
-        sportSlug={sportSlug}
-        sportName={category}
-        displaySize="featured"
-        className="h-full w-full"
-        imgClassName="group-hover:scale-105 transition-transform duration-500"
-      />
-      <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent pointer-events-none" />
-      <span className="absolute top-4 right-4 px-3 py-1.5 bg-triboo-gradient text-primary-foreground text-xs font-bold rounded-full backdrop-blur shadow-glow-triboo">
-        {category}
-      </span>
-    </div>
-
-    <div className="p-5 md:p-6 relative z-10 flex flex-col flex-1">
-      <h3 className="text-lg font-bold text-foreground mb-3 group-hover:text-primary transition-colors line-clamp-2">
-        {title}
-      </h3>
-
-      <div className="space-y-2.5 mb-5 text-muted-foreground text-sm">
-        <div className="flex items-center gap-2.5">
-          <Calendar className="w-4 h-4 text-primary shrink-0" />
-          <span>{date}</span>
-        </div>
-        <div className="flex items-center gap-2.5">
-          <MapPin className="w-4 h-4 text-primary shrink-0" />
-          <span className="line-clamp-1">{location}</span>
-        </div>
-        <div className="flex items-center gap-2.5">
-          <SportKindIcon
-            sportSlug={sportSlug}
-            sportName={category}
-            className="w-4 h-4 text-primary"
-          />
-          <span>{distance}</span>
-        </div>
-      </div>
-
-      <div className="flex items-center justify-end pt-4 border-t border-border mt-auto">
-        <Link
-          to={slug ? `/events/${slug}` : "/events"}
-          className="relative z-30 text-primary hover:text-primary transition-colors flex items-center gap-1 font-semibold text-sm group/link"
-        >
-          {joinLabel}
-          <ArrowRight className="w-4 h-4 group-hover/link:translate-x-1 transition-transform" />
-        </Link>
-      </div>
-    </div>
-  </motion.div>
-);
 
 export default function Index() {
   const { t, i18n } = useTranslation();
@@ -127,15 +40,38 @@ export default function Index() {
     [data],
   );
 
-  const homeEvents = useMemo(
-    () => homeEventsRaw.map((ev) => mapEventToFeaturedCard(ev, i18n.language)),
-    [homeEventsRaw, i18n.language],
-  );
-
   const spotlightEvent = useMemo(() => {
     const pool = data?.events ?? data?.upcoming_events ?? [];
     return pool[0] ?? null;
   }, [data]);
+
+  /** All upcoming events, soonest first — the "Próximos eventos" rail. */
+  const upcomingEvents = useMemo(() => {
+    const now = Date.now();
+    return [...homeEventsRaw]
+      .filter((ev) => new Date(ev.start_date).getTime() >= now)
+      .sort((a, b) => new Date(a.start_date).getTime() - new Date(b.start_date).getTime());
+  }, [homeEventsRaw]);
+
+  /** "Destacados": organizer-featured events; falls back to the soonest when none are featured. */
+  const featuredEvents = useMemo(() => {
+    const featured = upcomingEvents.filter((ev) => ev.featured);
+    return (featured.length > 0 ? featured : upcomingEvents).slice(0, 12);
+  }, [upcomingEvents]);
+  const hasFeatured = upcomingEvents.some((ev) => ev.featured);
+
+  /** "Cierran pronto": registration closes within a week, soonest first. */
+  const closingSoonEvents = useMemo(
+    () =>
+      upcomingEvents
+        .filter((ev) => isClosingSoon(ev))
+        .sort(
+          (a, b) =>
+            new Date(a.registration_closes_at ?? 0).getTime() -
+            new Date(b.registration_closes_at ?? 0).getTime(),
+        ),
+    [upcomingEvents],
+  );
 
   const topAthletes = data?.top_athletes ?? [];
   const topTeams = data?.top_teams ?? [];
@@ -180,7 +116,6 @@ export default function Index() {
       />
       <HomeHero />
 
-      <HomeSportTypesSection />
 
       {error ? (
         <div className="max-w-7xl mx-auto w-full min-w-0 px-4 md:px-6 mt-4">
@@ -191,50 +126,23 @@ export default function Index() {
         </div>
       ) : null}
 
-      {/* Events — directly after hero */}
-      {loading ? (
-        <FeaturedEventsSkeleton />
-      ) : homeEvents.length > 0 ? (
-        <>
-          <HomeFeaturedEventsMobile events={homeEvents} />
-          <section className="hidden md:block pt-3 pb-14 md:pt-0 md:pb-20 px-4 md:px-6 scroll-mt-[4.5rem]">
-            <div className="max-w-7xl mx-auto w-full min-w-0">
-              <SectionHeader
-                title={t("home.events.title")}
-                subtitle={t("home.events.subtitle")}
-              />
+      {/* Airbnb-style card rows (each hides itself when empty). */}
+      <div className="pt-2 md:pt-4">
+        <HomeEventRow
+          title={hasFeatured ? t("home.rows.featured") : t("home.rows.upcoming")}
+          events={featuredEvents}
+          loading={loading}
+        />
+        <HomeEventRow
+          title={t("home.rows.closingSoon")}
+          subtitle={t("home.rows.closingSoonHint")}
+          events={closingSoonEvents}
+        />
+        {!loading ? <HomeSportRow events={upcomingEvents} loading={false} /> : null}
+      </div>
 
-              <motion.div
-                variants={containerVariants}
-                initial="hidden"
-                whileInView="visible"
-                viewport={{ once: true }}
-                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6"
-              >
-                {homeEvents.map((event) => (
-                  <motion.div
-                    key={event.slug}
-                    variants={itemVariants}
-                    className="h-full"
-                  >
-                    <EventCard
-                      title={event.title}
-                      location={event.location}
-                      date={event.date}
-                      distance={event.distance}
-                      category={event.category}
-                      sportSlug={event.sportSlug}
-                      imageUrl={event.imageUrl}
-                      slug={event.slug}
-                      joinLabel={t("home.events.join")}
-                    />
-                  </motion.div>
-                ))}
-              </motion.div>
-            </div>
-          </section>
-        </>
-      ) : null}
+      {/* Who Triboo is for — high on the page so athletes discover organizing (and vice versa). */}
+      <HomeAboutBand />
 
       {!loading && homeEventsRaw.length > 0 ? (
         <HomeEventsMapSection events={homeEventsRaw} />

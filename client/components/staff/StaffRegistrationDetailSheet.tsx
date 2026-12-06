@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { format } from "date-fns";
 import {
+  AlertTriangle,
   CheckCircle2,
   Copy,
   CreditCard,
@@ -37,6 +38,7 @@ import {
 import { getDateFnsLocale, getNumberLocale } from "@/utils/dateLocale";
 import { isStaffPaymentRefundable } from "@/utils/staffNav";
 import type { StaffRole } from "@shared/api";
+import { formatMoneyCents } from "@/utils/eventFormat";
 
 interface StaffRegistrationDetailSheetProps {
   eventId: number;
@@ -77,9 +79,12 @@ export default function StaffRegistrationDetailSheet({
   const dateLocale = getDateFnsLocale(i18n.language);
   const numLocale = getNumberLocale(i18n.language);
   const [bibDraft, setBibDraft] = useState("");
+  /** Last failed day-of action (check-in window, cancel, bib) — shown inside the ops card. */
+  const [opsError, setOpsError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
+    setOpsError(null);
     if (open && registrationId) {
       dispatch(fetchStaffRegistrationDetail({ eventId, registrationId, role }));
     }
@@ -120,7 +125,12 @@ export default function StaffRegistrationDetailSheet({
         role,
       }),
     );
-    if (assignRegistrationBib.fulfilled.match(result)) reload();
+    if (assignRegistrationBib.fulfilled.match(result)) {
+      setOpsError(null);
+      reload();
+    } else {
+      setOpsError(result.payload ?? t("staffPortal.errors.generic"));
+    }
   };
 
   const handleCheckIn = async () => {
@@ -132,7 +142,25 @@ export default function StaffRegistrationDetailSheet({
         role,
       }),
     );
-    if (checkInRegistration.fulfilled.match(result)) reload();
+    if (checkInRegistration.fulfilled.match(result)) {
+      setOpsError(null);
+      reload();
+      return;
+    }
+    const failure = result.payload;
+    const win = failure?.window;
+    if (win && (failure?.code === "check_in_not_yet" || failure?.code === "check_in_window_closed")) {
+      const when = format(new Date(win.status === "not_yet" ? win.opensAt : win.closesAt), "d MMM yyyy HH:mm", {
+        locale: dateLocale,
+      });
+      setOpsError(
+        win.status === "not_yet"
+          ? `${t("staffPortal.checkIn.windowNotYet")} · ${t("staffPortal.checkIn.windowOpensAt", { opens: when })}`
+          : `${t("staffPortal.checkIn.windowClosed")} · ${t("staffPortal.checkIn.windowClosedHint", { closes: when })}`,
+      );
+      return;
+    }
+    setOpsError(failure?.message ?? t("staffPortal.errors.checkInFailed"));
   };
 
   const handleCancel = async () => {
@@ -148,6 +176,8 @@ export default function StaffRegistrationDetailSheet({
     if (cancelRegistration.fulfilled.match(result)) {
       reload();
       handleOpen(false);
+    } else {
+      setOpsError(result.payload ?? t("staffPortal.errors.generic"));
     }
   };
 
@@ -238,7 +268,7 @@ export default function StaffRegistrationDetailSheet({
                       {t("staffPortal.registrations.checkIn")}
                     </Button>
                   ) : (
-                    <p className="text-xs text-accent self-center">
+                    <p className="text-xs font-medium text-success self-center">
                       {t("staffPortal.registrations.checkedInAt", {
                         date: format(new Date(reg.checked_in_at), "d MMM yyyy HH:mm", {
                           locale: dateLocale,
@@ -266,6 +296,15 @@ export default function StaffRegistrationDetailSheet({
                     {copied ? t("common.copied") : t("staffPortal.registrations.copyQr")}
                   </Button>
                 </div>
+                {opsError ? (
+                  <p
+                    role="alert"
+                    className="flex items-start gap-1.5 rounded-lg border border-destructive/30 bg-destructive/5 px-2.5 py-2 text-xs text-destructive"
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    {opsError}
+                  </p>
+                ) : null}
 
                 <div className="space-y-2">
                   <Label htmlFor="ops-bib">{t("staffPortal.registrations.bib")}</Label>
@@ -312,7 +351,7 @@ export default function StaffRegistrationDetailSheet({
               <div>
                 <p className="text-muted-foreground">{t("staffPortal.people.colTotal")}</p>
                 <p className="font-semibold text-primary">
-                  ${(reg.total_cents / 100).toLocaleString(numLocale)}
+                  ${formatMoneyCents(reg.total_cents, numLocale)}
                 </p>
               </div>
               <div>
@@ -344,18 +383,18 @@ export default function StaffRegistrationDetailSheet({
             <div className="grid grid-cols-3 gap-2 text-xs rounded-xl border border-border p-3">
               <div>
                 <p className="text-muted-foreground">{t("staffPortal.registrations.price")}</p>
-                <p className="font-medium">${(reg.price_cents / 100).toLocaleString(numLocale)}</p>
+                <p className="font-medium">${formatMoneyCents(reg.price_cents, numLocale)}</p>
               </div>
               <div>
                 <p className="text-muted-foreground">{t("staffPortal.registrations.fee")}</p>
                 <p className="font-medium">
-                  ${(reg.service_fee_cents / 100).toLocaleString(numLocale)}
+                  ${formatMoneyCents(reg.service_fee_cents, numLocale)}
                 </p>
               </div>
               <div>
                 <p className="text-muted-foreground">{t("staffPortal.people.colTotal")}</p>
                 <p className="font-semibold text-primary">
-                  ${(reg.total_cents / 100).toLocaleString(numLocale)}
+                  ${formatMoneyCents(reg.total_cents, numLocale)}
                 </p>
               </div>
             </div>
@@ -414,7 +453,7 @@ export default function StaffRegistrationDetailSheet({
                 <div className="text-sm space-y-1">
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">{t("staffPortal.finance.colAmount")}</span>
-                    <span>${(payment.amount_cents / 100).toLocaleString(numLocale)}</span>
+                    <span>${formatMoneyCents(payment.amount_cents, numLocale)}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">{t("staffPortal.finance.colStatus")}</span>
@@ -462,7 +501,7 @@ export default function StaffRegistrationDetailSheet({
                 <ul className="text-xs space-y-1 text-muted-foreground">
                   {staffRegistrationDetail?.refunds.map((r) => (
                     <li key={r.id}>
-                      ${(r.amount_cents / 100).toLocaleString(numLocale)} · {r.status}
+                      ${formatMoneyCents(r.amount_cents, numLocale)} · {r.status}
                       {r.reason ? ` · ${r.reason}` : ""} ·{" "}
                       {format(new Date(r.created_at), "d MMM yyyy", { locale: dateLocale })}
                     </li>
@@ -512,7 +551,12 @@ export default function StaffRegistrationDetailSheet({
                         {format(new Date(w.signed_at), "d MMM yyyy HH:mm", { locale: dateLocale })}
                       </p>
                       {w.signature_data ? (
-                        <p className="text-xs mt-1">{w.signature_data}</p>
+                        <p className="text-xs mt-1">
+                          {/* Checkbox acceptance is stored as a sentinel, not a typed name. */}
+                          {w.signature_data === "ACCEPTED"
+                            ? t("staffPortal.registrations.waiverAcceptedCheckbox")
+                            : w.signature_data}
+                        </p>
                       ) : null}
                     </li>
                   ))}
@@ -540,7 +584,13 @@ export default function StaffRegistrationDetailSheet({
                 {staffRegistrationDetail.field_values.map((f) => (
                   <div key={f.field_key} className="text-sm">
                     <p className="text-muted-foreground">{f.label}</p>
-                    <p>{f.value_text || f.value_file_url || "—"}</p>
+                    <p>
+                      {f.value_text === "true"
+                        ? t("common.yes")
+                        : f.value_text === "false"
+                          ? t("common.no")
+                          : f.value_text || f.value_file_url || "—"}
+                    </p>
                   </div>
                 ))}
               </div>
@@ -552,8 +602,10 @@ export default function StaffRegistrationDetailSheet({
                 <ul className="text-xs space-y-1 text-muted-foreground">
                   {staffRegistrationDetail.status_history.map((h, i) => (
                     <li key={i}>
-                      {h.from_status ? `${h.from_status} → ` : ""}
-                      {h.to_status}
+                      {h.from_status
+                        ? `${t(`staffPortal.status.${h.from_status}`, { defaultValue: h.from_status })} → `
+                        : ""}
+                      {t(`staffPortal.status.${h.to_status}`, { defaultValue: h.to_status })}
                       {h.actor_type ? ` · ${h.actor_type}` : ""}
                       {h.reason ? ` · ${h.reason}` : ""} ·{" "}
                       {format(new Date(h.created_at), "d MMM yyyy", { locale: dateLocale })}

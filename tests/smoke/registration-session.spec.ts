@@ -1,10 +1,16 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import {
+  clearGroupRegistrationOAuthSession,
   clearRegistrationSession,
+  loadAnyGroupOAuthSession,
   loadPendingAuthRegistrationSession,
+  loadPendingGroupAuthRegistrationSession,
   loadRegistrationSession,
+  persistGroupRegistrationBeforeOAuth,
+  persistRegistrationBeforeOAuth,
   saveRegistrationSession,
+  shouldSkipClerkSilentResume,
 } from "@/utils/registrationSessionStorage";
 import { WAIVER_ACCEPTANCE_SIGNATURE } from "@shared/waiverConstants";
 
@@ -73,7 +79,15 @@ describe("smoke: registration session persistence (3DS / orphan resume)", () => 
     expect(loadPendingAuthRegistrationSession("other-slug")).toBeNull();
   });
 
-  it("loadPendingAuthRegistrationSession ignores checkout step", () => {
+  it("loadPendingAuthRegistrationSession finds waiver/extras but ignores checkout", () => {
+    saveRegistrationSession({
+      eventSlug: SLUG,
+      categoryId: CATEGORY_ID,
+      idempotencyKey: "idem-waiver",
+      step: "waiver",
+    });
+    expect(loadPendingAuthRegistrationSession(SLUG)?.step).toBe("waiver");
+
     saveRegistrationSession({
       eventSlug: SLUG,
       categoryId: CATEGORY_ID,
@@ -92,5 +106,59 @@ describe("smoke: registration session persistence (3DS / orphan resume)", () => 
     });
     clearRegistrationSession();
     expect(loadRegistrationSession(SLUG, CATEGORY_ID)).toBeNull();
+  });
+
+  it("persistRegistrationBeforeOAuth flushes auth step for Google resume", () => {
+    persistRegistrationBeforeOAuth({
+      eventSlug: SLUG,
+      categoryId: CATEGORY_ID,
+      step: "auth",
+    });
+    expect(loadPendingAuthRegistrationSession(SLUG)?.categoryId).toBe(CATEGORY_ID);
+    expect(loadPendingAuthRegistrationSession(SLUG)?.step).toBe("auth");
+  });
+
+  it("shouldSkipClerkSilentResume when solo or group wizard is open", () => {
+    expect(
+      shouldSkipClerkSilentResume({
+        registrationOpen: true,
+        eventSlug: SLUG,
+        categoryId: CATEGORY_ID,
+      }),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkSilentResume({
+        registrationOpen: false,
+        groupRegistrationOpen: true,
+        eventSlug: SLUG,
+      }),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkSilentResume({
+        registrationOpen: false,
+        groupRegistrationOpen: false,
+        eventSlug: SLUG,
+        categoryId: CATEGORY_ID,
+      }),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkSilentResume({
+        registrationOpen: true,
+        eventSlug: SLUG,
+        categoryId: null,
+      }),
+    ).toBe(false);
+  });
+
+  it("persistGroupRegistrationBeforeOAuth restores pending group OAuth session", () => {
+    persistGroupRegistrationBeforeOAuth({
+      eventSlug: SLUG,
+      simulationToken: "sim-token",
+    });
+    expect(loadPendingGroupAuthRegistrationSession(SLUG)?.simulationToken).toBe("sim-token");
+    expect(loadAnyGroupOAuthSession()?.eventSlug).toBe(SLUG);
+    expect(loadPendingGroupAuthRegistrationSession("other")).toBeNull();
+    clearGroupRegistrationOAuthSession();
+    expect(loadAnyGroupOAuthSession()).toBeNull();
   });
 });

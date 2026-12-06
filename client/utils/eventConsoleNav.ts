@@ -203,6 +203,14 @@ export const EVENT_CONSOLE_TREE: EventConsoleNavNode[] = [
         editTab: "categories",
         visible: editorsOnly,
       },
+      // Complementos right after ticket types: high-value, easy to miss further down.
+      {
+        id: "extras",
+        path: "edit?tab=extras",
+        labelKey: "staffPortal.eventConsole.nav.extras",
+        editTab: "extras",
+        visible: editorsOnly,
+      },
       {
         id: "discounts",
         path: "edit?tab=discounts",
@@ -229,13 +237,6 @@ export const EVENT_CONSOLE_TREE: EventConsoleNavNode[] = [
         path: "edit?tab=waves",
         labelKey: "staffPortal.eventConsole.nav.waves",
         editTab: "waves",
-        visible: editorsOnly,
-      },
-      {
-        id: "extras",
-        path: "edit?tab=extras",
-        labelKey: "staffPortal.eventConsole.nav.extras",
-        editTab: "extras",
         visible: editorsOnly,
       },
       {

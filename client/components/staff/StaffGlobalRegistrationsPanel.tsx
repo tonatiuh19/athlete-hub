@@ -27,6 +27,7 @@ import { getDateFnsLocale, getNumberLocale } from "@/utils/dateLocale";
 import { downloadCsv } from "@/utils/exportCsv";
 import { canRefundStaffPayments, canStaffManageRegistrations, canOrganizerEditEvents, canOrganizerRecordManualSale } from "@/utils/staffNav";
 import type { OrganizerRegistrationRow, StaffRole } from "@shared/api";
+import { formatMoneyCents } from "@/utils/eventFormat";
 
 interface StaffGlobalRegistrationsPanelProps {
   role: StaffRole;
@@ -250,7 +251,7 @@ export default function StaffGlobalRegistrationsPanel({
         shrink: true,
         render: (r) => (
           <span className="font-semibold text-primary">
-            ${(r.total_cents / 100).toLocaleString(numLocale)}
+            ${formatMoneyCents(r.total_cents, numLocale)}
           </span>
         ),
       },

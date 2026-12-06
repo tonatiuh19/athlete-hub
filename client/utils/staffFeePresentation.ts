@@ -1,3 +1,4 @@
+import type { FeeContext } from "@shared/feePlans";
 import {
   computeCheckoutBreakdown,
   resolveFeePresentation,
@@ -23,10 +24,12 @@ export function athleteFacingCategoryTotalCents(
   priceCents: number,
   serviceFeePercent: number,
   feePresentation: FeePresentation,
+  feeContext?: FeeContext | null,
 ): number {
   return computeCheckoutBreakdown({
     listPriceCents: priceCents,
     serviceFeePercent,
     feePresentation,
+    feeContext,
   }).athleteTotalCents;
 }

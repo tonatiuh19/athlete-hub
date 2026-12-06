@@ -20,8 +20,59 @@ import {
   type RegistrationExportPresetId,
   type RegistrationExportStatus,
 } from "../shared/registrationExport.js";
+import { normalizeApiDateOnly } from "../shared/api.js";
+import { storedUtcToEventWall } from "../shared/checkInWindow.js";
 
-const CORE_LABELS: Record<string, string> = {
+export type RegistrationExportLocale = "es" | "en";
+
+const CORE_LABELS_ES: Record<string, string> = {
+  folio: "Folio",
+  bib: "Dorsal",
+  first_name: "Nombre",
+  last_name: "Apellido",
+  email: "Correo",
+  phone: "Teléfono",
+  date_of_birth: "Fecha de nacimiento",
+  gender: "Género",
+  shirt_size: "Talla",
+  category: "Categoría",
+  status: "Estado",
+  total_mxn: "Total (MXN)",
+  price_mxn: "Inscripción (MXN)",
+  fee_mxn: "Comisión (MXN)",
+  source: "Origen",
+  waiver: "Responsiva firmada",
+  checked_in: "Check-in",
+  purchaser_name: "Comprador",
+  purchaser_email: "Correo del comprador",
+  managed: "Participante gestionado",
+  claim_pending: "Pendiente de reclamar",
+  created_at: "Fecha de inscripción",
+};
+
+/** Organizers open these in Excel — values follow the requester's language too. */
+const VALUE_LABELS: Record<RegistrationExportLocale, Record<string, string>> = {
+  es: {
+    yes: "sí",
+    no: "no",
+    confirmed: "confirmada",
+    cancelled: "cancelada",
+    pending_payment: "pago pendiente",
+    transferred: "transferida",
+    refunded: "reembolsada",
+    male: "masculino",
+    female: "femenino",
+    other: "otro",
+    prefer_not_to_say: "prefiere no decir",
+  },
+  en: {},
+};
+
+function localizedValue(value: string, locale: RegistrationExportLocale): string {
+  return VALUE_LABELS[locale][value] ?? value;
+}
+
+const CORE_LABELS_EN: Record<string, string> = {
   folio: "Folio",
   bib: "Bib",
   first_name: "First name",
@@ -46,8 +97,8 @@ const CORE_LABELS: Record<string, string> = {
   created_at: "Registered at",
 };
 
-function yesNoFromTruthy(value: unknown): string {
-  return formatExportYesNo(Boolean(value));
+function yesNoFromTruthy(value: unknown, locale: RegistrationExportLocale): string {
+  return localizedValue(formatExportYesNo(Boolean(value)), locale);
 }
 
 function partyFlags(row: RowDataPacket): { managed: boolean; claimPending: boolean } {
@@ -59,7 +110,7 @@ function partyFlags(row: RowDataPacket): { managed: boolean; claimPending: boole
   return { managed, claimPending };
 }
 
-function coreCell(key: string, row: RowDataPacket): string {
+function coreCell(key: string, row: RowDataPacket, locale: RegistrationExportLocale): string {
   const flags = partyFlags(row);
   switch (key) {
     case "folio":
@@ -75,15 +126,16 @@ function coreCell(key: string, row: RowDataPacket): string {
     case "phone":
       return row.athlete_phone != null ? String(row.athlete_phone) : "";
     case "date_of_birth":
-      return row.athlete_dob != null ? String(row.athlete_dob).slice(0, 10) : "";
+      // DATE arrives as a UTC-midnight Date; String() in a UTC−6 server shows the day before.
+      return normalizeApiDateOnly(row.athlete_dob) ?? "";
     case "gender":
-      return row.athlete_gender != null ? String(row.athlete_gender) : "";
+      return row.athlete_gender != null ? localizedValue(String(row.athlete_gender), locale) : "";
     case "shirt_size":
       return row.athlete_shirt_size != null ? String(row.athlete_shirt_size) : "";
     case "category":
       return String(row.category_name ?? "");
     case "status":
-      return String(row.status ?? "");
+      return localizedValue(String(row.status ?? ""), locale);
     case "total_mxn":
       return formatCentsAsMxn(Number(row.total_cents));
     case "price_mxn":
@@ -93,9 +145,9 @@ function coreCell(key: string, row: RowDataPacket): string {
     case "source":
       return row.source != null ? String(row.source) : "";
     case "waiver":
-      return yesNoFromTruthy(row.waiver_signed_at);
+      return yesNoFromTruthy(row.waiver_signed_at, locale);
     case "checked_in":
-      return yesNoFromTruthy(row.checked_in_at);
+      return yesNoFromTruthy(row.checked_in_at, locale);
     case "purchaser_name": {
       const first = row.purchaser_first_name != null ? String(row.purchaser_first_name) : "";
       const last = row.purchaser_last_name != null ? String(row.purchaser_last_name) : "";
@@ -104,11 +156,14 @@ function coreCell(key: string, row: RowDataPacket): string {
     case "purchaser_email":
       return row.purchaser_email != null ? String(row.purchaser_email) : "";
     case "managed":
-      return formatExportYesNo(flags.managed);
+      return yesNoFromTruthy(flags.managed, locale);
     case "claim_pending":
-      return formatExportYesNo(flags.claimPending);
+      return yesNoFromTruthy(flags.claimPending, locale);
     case "created_at":
-      return row.created_at != null ? String(row.created_at) : "";
+      // Spreadsheet-friendly wall time in the event's timezone (stored as UTC).
+      return row.created_at != null
+        ? storedUtcToEventWall(row.created_at, String(row.event_timezone || "America/Mexico_City"))
+        : "";
     default:
       return "";
   }
@@ -117,6 +172,7 @@ function coreCell(key: string, row: RowDataPacket): string {
 export async function buildRegistrationExportCatalog(
   pool: Pool,
   eventId: number,
+  locale: RegistrationExportLocale = "en",
 ): Promise<RegistrationExportCatalogResponse | null> {
   const [eventRows] = await pool.query<RowDataPacket[]>(
     `SELECT id, title, slug FROM events WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
@@ -130,7 +186,7 @@ export async function buildRegistrationExportCatalog(
     return {
       id: c.id,
       kind: "core" as const,
-      label: CORE_LABELS[key] ?? key,
+      label: (locale === "es" ? CORE_LABELS_ES : CORE_LABELS_EN)[key] ?? key,
       group_id: "core",
       group_label: "Core",
     };
@@ -297,11 +353,12 @@ export async function buildRegistrationExport(
     statuses?: unknown;
     q?: unknown;
   },
+  locale: RegistrationExportLocale = "en",
 ): Promise<
   | { ok: true; payload: RegistrationExportJsonResponse; csv: string; filename: string }
   | { ok: false; status: number; error: string }
 > {
-  const catalog = await buildRegistrationExportCatalog(pool, eventId);
+  const catalog = await buildRegistrationExportCatalog(pool, eventId, locale);
   if (!catalog) {
     return { ok: false, status: 404, error: "Event not found" };
   }
@@ -354,6 +411,7 @@ export async function buildRegistrationExport(
             r.waiver_signed_at, r.checked_in_at, r.created_at,
             r.athlete_id, r.purchaser_athlete_id, r.guest_claim_token,
             ec.name AS category_name,
+            (SELECT ev.timezone FROM events ev WHERE ev.id = r.event_id) AS event_timezone,
             a.first_name AS athlete_first_name, a.last_name AS athlete_last_name,
             a.email AS athlete_email, a.phone AS athlete_phone,
             a.date_of_birth AS athlete_dob, a.gender AS athlete_gender,
@@ -458,7 +516,7 @@ export async function buildRegistrationExport(
     return columnIds.map((colId) => {
       const parsed = parseExportColumnId(colId);
       if (!parsed) return "";
-      if (parsed.kind === "core") return coreCell(parsed.key, row);
+      if (parsed.kind === "core") return coreCell(parsed.key, row, locale);
       if (parsed.kind === "field") return fieldMap?.get(parsed.fieldId) ?? "";
       const agg = extraMap?.get(parsed.extraId);
       if (parsed.kind === "extra_qty") {

@@ -12,6 +12,11 @@ interface WizardProgressProps {
   stepOfLabel: string;
   /** e.g. "Next: Payment" — optional peek at the following step */
   nextStepHint?: string | null;
+  /**
+   * `compact`: one-line title + segmented bar (registration wizards, where
+   * vertical space is scarce). `default`: hero title + numbered nodes.
+   */
+  variant?: "default" | "compact";
   className?: string;
 }
 
@@ -24,12 +29,78 @@ export default function WizardProgress({
   currentIndex,
   stepOfLabel,
   nextStepHint,
+  variant = "default",
   className,
 }: WizardProgressProps) {
-  const safeIndex = Math.min(Math.max(currentIndex, 0), Math.max(steps.length - 1, 0));
+  const safeIndex = Math.min(
+    Math.max(currentIndex, 0),
+    Math.max(steps.length - 1, 0),
+  );
   const current = steps[safeIndex];
   const trackPct =
-    steps.length <= 1 ? 100 : Math.round((safeIndex / (steps.length - 1)) * 100);
+    steps.length <= 1
+      ? 100
+      : Math.round((safeIndex / (steps.length - 1)) * 100);
+
+  if (variant === "compact") {
+    return (
+      <nav aria-label={stepOfLabel} className={cn("space-y-2", className)}>
+        <div className="flex items-baseline justify-between gap-3 min-w-0">
+          <p
+            key={current?.key ?? safeIndex}
+            className="min-w-0 truncate text-base font-bold tracking-tight text-foreground animate-in fade-in-0 slide-in-from-bottom-1 duration-300"
+          >
+            {current?.label}
+          </p>
+          <p className="shrink-0 text-xs font-medium text-muted-foreground tabular-nums">
+            {stepOfLabel}
+          </p>
+        </div>
+        <ol className="flex gap-1">
+          {steps.map((step, i) => {
+            const done = i < safeIndex;
+            const active = i === safeIndex;
+            return (
+              <li
+                key={step.key}
+                className="min-w-0 flex-1"
+                aria-current={active ? "step" : undefined}
+              >
+                <div
+                  className={cn(
+                    "h-1.5 rounded-full transition-colors duration-500",
+                    done && "bg-accent",
+                    active && "bg-primary",
+                    !done && !active && "bg-border",
+                  )}
+                  aria-hidden
+                />
+                {/* Labels from sm up; phones get the "next" hint instead. */}
+                <span
+                  className={cn(
+                    "mt-1 hidden truncate text-[10px] font-medium sm:block",
+                    active
+                      ? "text-foreground"
+                      : done
+                        ? "text-accent"
+                        : "text-muted-foreground",
+                  )}
+                >
+                  {step.label}
+                </span>
+                <span className="sr-only sm:hidden">{step.label}</span>
+              </li>
+            );
+          })}
+        </ol>
+        {nextStepHint ? (
+          <p className="text-[11px] text-muted-foreground sm:hidden">
+            {nextStepHint}
+          </p>
+        ) : null}
+      </nav>
+    );
+  }
 
   return (
     <div className={cn("space-y-5", className)} aria-label={stepOfLabel}>
@@ -56,7 +127,9 @@ export default function WizardProgress({
       <nav aria-label={stepOfLabel} className="w-full">
         <ol
           className="relative mx-auto grid w-full max-w-md"
-          style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}
+          style={{
+            gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))`,
+          }}
         >
           {/* Track behind nodes — inset to node centers so the bar looks balanced */}
           <div

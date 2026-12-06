@@ -1,3 +1,4 @@
+import { handleFeePlanScenarioSql } from "./feePlanScenarioSql.js";
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import crypto from "crypto";
 
@@ -19,6 +20,7 @@ type AthleteRow = RowDataPacket & {
   password_set_at: string | null;
   google_id: string | null;
   apple_id: string | null;
+  facebook_id: string | null;
   clerk_user_id: string | null;
   status: string;
   deleted_at: string | null;
@@ -42,6 +44,16 @@ type ResetRow = RowDataPacket & {
   expires_at: Date;
   consumed_at: string | null;
   ip_address: string | null;
+};
+
+type OtpRow = RowDataPacket & {
+  id: number;
+  athlete_id: number;
+  code_hash: string;
+  channel: string;
+  purpose: string;
+  expires_at: Date;
+  consumed_at: string | null;
 };
 
 function normalizeSql(sql: string): string {
@@ -73,10 +85,12 @@ type SessionRow = RowDataPacket & {
 export class AthleteAuthScenarioDb {
   readonly athletes: AthleteRow[] = [];
   readonly passwordResets: ResetRow[] = [];
+  readonly otpCodes: OtpRow[] = [];
   readonly sessions: SessionRow[] = [];
 
   private nextAthleteId = AUTH_SCENARIO.athleteId;
   private nextResetId = 1;
+  private nextOtpId = 1;
   private nextSessionId = 1;
   private nextPublicUuid = 1;
 
@@ -91,6 +105,7 @@ export class AthleteAuthScenarioDb {
       password_hash?: string | null;
       google_id?: string | null;
       apple_id?: string | null;
+      facebook_id?: string | null;
       clerk_user_id?: string | null;
       status?: string;
       deleted_at?: string | null;
@@ -111,6 +126,7 @@ export class AthleteAuthScenarioDb {
       password_set_at: partial.password_hash ? new Date().toISOString() : null,
       google_id: partial.google_id ?? null,
       apple_id: partial.apple_id ?? null,
+      facebook_id: partial.facebook_id ?? null,
       clerk_user_id: partial.clerk_user_id ?? null,
       status: partial.status ?? "active",
       deleted_at: partial.deleted_at ?? null,
@@ -150,9 +166,10 @@ export class AthleteAuthScenarioDb {
     const q = normalizeSql(sql);
 
     if (
-      q.includes(
-        "select id, password_hash, google_id, apple_id, clerk_user_id, status, deleted_at",
-      ) &&
+      q.includes("select id, password_hash, google_id, apple_id") &&
+      q.includes("clerk_user_id") &&
+      q.includes("status") &&
+      q.includes("deleted_at") &&
       q.includes("from athletes where email = ? limit 1")
     ) {
       const email = String(params[0]).toLowerCase();
@@ -165,6 +182,7 @@ export class AthleteAuthScenarioDb {
             password_hash: row.password_hash,
             google_id: row.google_id,
             apple_id: row.apple_id,
+            facebook_id: row.facebook_id,
             clerk_user_id: row.clerk_user_id,
             status: row.status,
             deleted_at: row.deleted_at,
@@ -195,6 +213,7 @@ export class AthleteAuthScenarioDb {
             password_hash: row.password_hash,
             google_id: row.google_id,
             apple_id: row.apple_id,
+            facebook_id: row.facebook_id,
             clerk_user_id: row.clerk_user_id,
           },
         ],
@@ -248,6 +267,27 @@ export class AthleteAuthScenarioDb {
       return [header(athlete.id, 1), []];
     }
 
+    // Passwordless register: email_verified/password null, then name/dob/gender/locale
+    if (
+      q.startsWith("insert into athletes") &&
+      q.includes("email_verified_at") &&
+      q.includes("null, null, null")
+    ) {
+      const athlete = this.makeAthlete({
+        email: String(params[1]).toLowerCase(),
+        first_name: String(params[2]),
+        last_name: String(params[3]),
+        date_of_birth: String(params[4]),
+        gender: params[5] ? String(params[5]) : null,
+        preferred_language: String(params[6]),
+        password_hash: null,
+      });
+      athlete.id = this.nextAthleteId++;
+      athlete.public_uuid = String(params[0]);
+      this.athletes.push(athlete);
+      return [header(athlete.id, 1), []];
+    }
+
     if (q.startsWith("insert into athletes")) {
       const athlete = this.makeAthlete({
         email: String(params[1]).toLowerCase(),
@@ -262,6 +302,83 @@ export class AthleteAuthScenarioDb {
       athlete.public_uuid = String(params[0]);
       this.athletes.push(athlete);
       return [header(athlete.id, 1), []];
+    }
+
+    if (q.startsWith("insert into athlete_otp_codes")) {
+      const otp: OtpRow = {
+        id: this.nextOtpId++,
+        athlete_id: Number(params[0]),
+        code_hash: String(params[1]),
+        channel: String(params[2] ?? "email"),
+        purpose: String(params[3]),
+        expires_at:
+          params[4] instanceof Date ? params[4] : new Date(String(params[4])),
+        consumed_at: null,
+      } as OtpRow;
+      this.otpCodes.push(otp);
+      return [header(otp.id, 1), []];
+    }
+
+    if (
+      q.includes("from athlete_otp_codes") &&
+      q.includes("code_hash") &&
+      q.includes("purpose")
+    ) {
+      const athleteId = Number(params[0]);
+      const codeHash = String(params[1]);
+      const purpose = String(params[2]);
+      const row = this.otpCodes.find(
+        (o) =>
+          o.athlete_id === athleteId &&
+          o.code_hash === codeHash &&
+          o.purpose === purpose &&
+          !o.consumed_at &&
+          o.expires_at > new Date(),
+      );
+      return [row ? [{ id: row.id }] : [], []];
+    }
+
+    if (q.startsWith("update athlete_otp_codes set consumed_at = now()")) {
+      const id = Number(params[0]);
+      const row = this.otpCodes.find((o) => o.id === id);
+      if (row) row.consumed_at = new Date().toISOString();
+      return [header(0, row ? 1 : 0), []];
+    }
+
+    if (q.includes("update athletes set email_verified_at = coalesce")) {
+      const id = Number(params[0]);
+      const row = this.athletes.find((a) => a.id === id);
+      return [header(0, row ? 1 : 0), []];
+    }
+
+    if (
+      q.includes("select id, email, first_name, preferred_language") &&
+      q.includes("google_id") &&
+      q.includes("from athletes") &&
+      q.includes("where email")
+    ) {
+      const email = String(params[0]).toLowerCase();
+      const row = this.athletes.find(
+        (a) => a.email === email && a.status === "active" && !a.deleted_at,
+      );
+      return [
+        row
+          ? [
+              {
+                id: row.id,
+                email: row.email,
+                first_name: row.first_name,
+                preferred_language: row.preferred_language,
+                google_id: row.google_id,
+                apple_id: row.apple_id,
+                facebook_id: row.facebook_id,
+                clerk_user_id: row.clerk_user_id,
+                password_hash: row.password_hash,
+              },
+            ]
+          : [],
+        [],
+      ];
     }
 
     if (
@@ -338,6 +455,19 @@ export class AthleteAuthScenarioDb {
     }
 
     if (
+      q.includes("select id, email, first_name, last_name, date_of_birth, gender, avatar_url") &&
+      q.includes("preferred_language") &&
+      q.includes("last_login_at") &&
+      q.includes("status") &&
+      q.includes("from athletes") &&
+      q.includes("where email")
+    ) {
+      const email = String(params[0]).toLowerCase();
+      const row = this.athletes.find((a) => a.email === email && !a.deleted_at);
+      return [row ? [{ ...row }] : [], []];
+    }
+
+    if (
       q.includes("select id, email, first_name, last_name") &&
       q.includes("password_hash") &&
       q.includes("from athletes where email")
@@ -347,12 +477,42 @@ export class AthleteAuthScenarioDb {
       return [row ? [{ ...row }] : [], []];
     }
 
-    if (q.includes("select id, email, first_name, preferred_language from athletes")) {
+    if (
+      q.includes("select id, email, first_name, preferred_language") &&
+      q.includes("from athletes") &&
+      q.includes("where email") &&
+      !q.includes("google_id")
+    ) {
       const email = String(params[0]).toLowerCase();
       const row = this.athletes.find(
         (a) => a.email === email && a.status === "active" && !a.deleted_at,
       );
-      return [row ? [{ id: row.id, email: row.email, first_name: row.first_name, preferred_language: row.preferred_language }] : [], []];
+      return [
+        row
+          ? [
+              {
+                id: row.id,
+                email: row.email,
+                first_name: row.first_name,
+                preferred_language: row.preferred_language,
+              },
+            ]
+          : [],
+        [],
+      ];
+    }
+
+    if (
+      q.includes("select id, email, first_name, preferred_language") &&
+      q.includes("password_hash") &&
+      q.includes("from athletes") &&
+      q.includes("where email")
+    ) {
+      const email = String(params[0]).toLowerCase();
+      const row = this.athletes.find(
+        (a) => a.email === email && a.status === "active" && !a.deleted_at,
+      );
+      return [row ? [{ ...row }] : [], []];
     }
 
     if (q.startsWith("update athletes set last_login_at")) {
@@ -385,8 +545,11 @@ export class AthleteAuthScenarioDb {
         row.deleted_at = null;
         row.first_name = String(params[0]);
         row.last_name = String(params[1]);
-        row.password_hash = String(params[2]);
-        row.password_set_at = new Date().toISOString();
+        row.password_hash =
+          params[2] == null || params[2] === "" ? null : String(params[2]);
+        row.password_set_at = row.password_hash
+          ? new Date().toISOString()
+          : null;
         row.date_of_birth = String(params[3]);
         row.gender = params[4] ? String(params[4]) : null;
         row.preferred_language = String(params[5]);
@@ -469,6 +632,9 @@ export class AthleteAuthScenarioDb {
       if (row) row.is_active = 0;
       return [header(0, row ? 1 : 0), []];
     }
+
+    const feePlanHit = handleFeePlanScenarioSql(q);
+    if (feePlanHit) return feePlanHit as never;
 
     throw new Error(`[AthleteAuthScenarioDb] Unhandled SQL: ${sql.slice(0, 160)}…`);
   };

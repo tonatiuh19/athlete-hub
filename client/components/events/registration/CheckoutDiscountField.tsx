@@ -1,4 +1,5 @@
 import { Loader2, Tag } from "lucide-react";
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import type { DiscountValidateResponse } from "@shared/api";
 import { Button } from "@/components/ui/button";
@@ -25,16 +26,21 @@ export default function CheckoutDiscountField({
   error,
 }: CheckoutDiscountFieldProps) {
   const { t } = useTranslation();
+  const inputId = useId();
+  const errorId = `${inputId}-error`;
 
   return (
     <div className="space-y-2">
-      <Label className="text-muted-foreground flex items-center gap-2">
+      <Label htmlFor={inputId} className="text-muted-foreground flex items-center gap-2">
         <Tag className="w-4 h-4 text-primary" />
         {t("registrationWizard.checkout.discountLabel")}
       </Label>
       <div className="flex gap-2">
         <Input
+          id={inputId}
           value={value}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
           onChange={(e) => onChange(e.target.value.toUpperCase())}
           placeholder={t("registrationWizard.checkout.discountPlaceholder")}
           className="bg-card border-border font-mono uppercase flex-1"
@@ -61,11 +67,15 @@ export default function CheckoutDiscountField({
         </Button>
       </div>
       {preview?.valid ? (
-        <p className="text-xs text-accent">
+        <p className="text-xs font-medium text-success">
           {t("registrationWizard.checkout.discountValid", { code: preview.code })}
         </p>
       ) : null}
-      {error ? <p className="text-xs text-destructive">{error}</p> : null}
+      {error ? (
+        <p id={errorId} role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -9,6 +9,8 @@ import { formatPriceMxn } from "@/utils/eventFormat";
 import { fireRegistrationCelebration } from "@/utils/celebrationConfetti";
 
 interface WizardGroupResultStepProps {
+  /** Off for simulations — their links are private test pages. */
+  showInvite?: boolean;
   success: boolean;
   failureMessage?: string | null;
   confirmationEmail?: string | null;
@@ -20,6 +22,7 @@ interface WizardGroupResultStepProps {
 }
 
 export default function WizardGroupResultStep({
+  showInvite = true,
   success,
   failureMessage,
   confirmationEmail,
@@ -74,8 +77,8 @@ export default function WizardGroupResultStep({
 
   return (
     <div className="text-center py-4 space-y-6">
-      <div className="w-16 h-16 mx-auto rounded-full bg-accent/10 border border-accent/30 flex items-center justify-center animate-in zoom-in duration-300">
-        <CheckCircle2 className="w-8 h-8 text-accent" />
+      <div className="w-16 h-16 mx-auto rounded-full bg-success/10 border border-success/30 flex items-center justify-center animate-in zoom-in duration-300">
+        <CheckCircle2 className="w-8 h-8 text-success" />
       </div>
 
       <div>
@@ -128,7 +131,7 @@ export default function WizardGroupResultStep({
         ))}
       </ul>
 
-      {eventSlug && eventTitle ? (
+      {showInvite && eventSlug && eventTitle ? (
         <RegistrationInviteFriendsCard eventTitle={eventTitle} eventSlug={eventSlug} />
       ) : null}
 

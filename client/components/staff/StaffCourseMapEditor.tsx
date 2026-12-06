@@ -95,11 +95,25 @@ interface StaffCourseMapEditorProps {
 
 const MAP_HEIGHT = 520;
 
-function MapCenter({ center, zoom }: { center: [number, number]; zoom: number }) {
+/**
+ * Recenters only when `viewKey` changes (start coordinates edited / event location).
+ * Adding route points or checkpoints must not move the map out from under the cursor.
+ */
+function MapCenter({
+  center,
+  zoom,
+  viewKey,
+}: {
+  center: [number, number];
+  zoom: number;
+  viewKey: string;
+}) {
   const map = useMap();
+  const latest = useRef({ center, zoom });
+  latest.current = { center, zoom };
   useEffect(() => {
-    map.setView(center, zoom, { animate: false });
-  }, [map, center, zoom]);
+    map.setView(latest.current.center, latest.current.zoom, { animate: false });
+  }, [map, viewKey]);
   return null;
 }
 
@@ -161,6 +175,8 @@ export default function StaffCourseMapEditor({
   const { t } = useTranslation();
   const [mounted, setMounted] = useState(false);
   const [mode, setMode] = useState<EditorMode>(focus === "checkpoints" ? "poi" : "route");
+  /** Clearing the whole route is destructive — the on-map button asks for a second tap. */
+  const [confirmClearRoute, setConfirmClearRoute] = useState(false);
   const [poiType, setPoiType] = useState<CoursePointType>("hydration");
   const [route, setRoute] = useState<LatLng[]>([]);
   const [points, setPoints] = useState<CoursePoint[]>([]);
@@ -196,6 +212,8 @@ export default function StaffCourseMapEditor({
     if (route.length > 0) return [route[0].lat, route[0].lng];
     return MEXICO_CENTER;
   }, [points, startLatInput, startLngInput, eventLat, eventLng, route, routeSource]);
+  // Only an explicit start / event-location change recenters the map.
+  const mapViewKey = `${startLatInput}|${startLngInput}|${eventLat ?? ""}|${eventLng ?? ""}`;
 
   useEffect(() => setMounted(true), []);
 
@@ -410,6 +428,7 @@ export default function StaffCourseMapEditor({
   };
 
   const clearRoute = () => {
+    setConfirmClearRoute(false);
     setRoute([]);
     setRouteSource("manual");
     setShowManualStartEditor(false);
@@ -684,7 +703,11 @@ export default function StaffCourseMapEditor({
             <BasemapTileLayer traceLabel={`course-${focus}`} />
             <MapDiagnostics traceLabel={`course-${focus}`} active={active} />
             <MapInvalidateSize active={active} />
-            <MapCenter center={mapCenter} zoom={route.length > 0 ? 14 : 13} />
+            <MapCenter
+              center={mapCenter}
+              zoom={route.length > 0 ? 14 : 13}
+              viewKey={mapViewKey}
+            />
             {route.length > 0 ? (
               <MapFitBounds points={route} active={active} fitKey={routeFitKey} />
             ) : null}
@@ -802,6 +825,37 @@ export default function StaffCourseMapEditor({
             </div>
           ) : null}
         </div>
+
+        {showRouteTools && mode === "route" && route.length > 0 ? (
+          <div className="absolute bottom-3 right-3 z-[1000] flex items-center gap-1.5 rounded-xl border border-border bg-background/95 p-1 shadow-lg backdrop-blur-sm">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-9 touch-manipulation"
+              onClick={() => {
+                setConfirmClearRoute(false);
+                undoRoute();
+              }}
+            >
+              <Undo2 className="w-3.5 h-3.5 mr-1" />
+              {t("staffPortal.courseEditor.undo")}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={confirmClearRoute ? "destructive" : "ghost"}
+              className={cn("h-9 touch-manipulation", !confirmClearRoute && "text-destructive")}
+              onClick={() => (confirmClearRoute ? clearRoute() : setConfirmClearRoute(true))}
+              onBlur={() => setConfirmClearRoute(false)}
+            >
+              <Trash2 className="w-3.5 h-3.5 mr-1" />
+              {confirmClearRoute
+                ? t("staffPortal.courseEditor.confirmClearRoute")
+                : t("staffPortal.courseEditor.clearRoute")}
+            </Button>
+          </div>
+        ) : null}
       </div>
   );
 

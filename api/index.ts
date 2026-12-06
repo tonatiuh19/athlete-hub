@@ -31,9 +31,7 @@ import {
   parseSimulationListFilter,
 } from "../server/staffEventsList.js";
 import { canOrganizerEditEvents } from "../shared/staffRoles.js";
-import {
-  getRegistrationWindowError,
-} from "../shared/eventLifecycle.js";
+import { getRegistrationWindowError } from "../shared/eventLifecycle.js";
 import {
   MARKETPLACE_AUTO_DEACTIVATE_SQL,
   maybeAutoDeactivateEvent,
@@ -44,12 +42,14 @@ import {
 } from "../server/simulation.js";
 import { simulationEmailSubjectPrefix } from "../shared/simulation.js";
 import { registerSimulationPublicRoutes } from "../server/simulationHttp.js";
+import { fetchMyConfirmedRegistration } from "../server/myEventRegistration.js";
+import { ORGANIZER_ONBOARDING_SETTING_KEY } from "../server/organizerRegistration.js";
 import { registerSimulationStaffRoutes } from "../server/simulationStaffHttp.js";
 import {
   applyDiscountToCheckout,
   breakdownToSnapshot,
   computeCheckoutBreakdown,
-  computeCheckoutWithExtras,
+  computeDiscountedCheckoutWithExtras,
   resolveFeePresentation,
   resolveServiceFeePercent,
   validateCheckoutBreakdown,
@@ -80,13 +80,45 @@ import {
 } from "../server/mercadoPago.js";
 import { resolveServiceFeePercentForRail } from "../shared/payoutRail.js";
 import {
+  buildFeeContext,
+  loadEventFeeSetup,
+  loadFeePlanById,
+  processorForRail,
+  stampPaymentFeeSnapshot,
+  listFeePlans,
+} from "../server/feePlans.js";
+import {
+  feePlanFromRow,
+  parseProcessorRates,
+  MAX_PROCESSOR_PERCENT,
+  methodAllowedForAmount,
+  isPaymentMethodKey,
+  mpExcludedPaymentTypes,
+  mpMarketplaceFeeCents,
+  stripePaymentMethodTypes,
+  type FeeContext,
+  type PaymentMethodKey,
+} from "../shared/feePlans.js";
+import {
   athleteTotalQualifiesForMsi,
   computeCheckoutBreakdownForMsiPlan,
   isMsiPlanMonths,
   MSI_ALLOWED_PLAN_MONTHS,
   type MsiPlanMonths,
 } from "../shared/msi.js";
-import { buildStripeRefundParams } from "../server/stripeRefunds.js";
+import {
+  ASYNC_HOLD_DAYS,
+  activeHoldsSql,
+  categoryQuantitiesFromMeta,
+  releaseCapacityHolds,
+  upsertCapacityHolds,
+} from "../server/capacityHolds.js";
+import {
+  buildStripeRefundParams,
+  isConnectDestinationPayment,
+  requiresManualRefund,
+  v2TribooFeeRefundCents,
+} from "../server/stripeRefunds.js";
 import {
   claimStripeWebhookEvent,
   markStripeWebhookEventFailed,
@@ -106,7 +138,9 @@ import {
 import { registerBlogRoutes } from "../server/blog.js";
 import { cdnAwareJsonBodyParser } from "../server/cdnUploadJsonBody.js";
 import {
+  isProxyableWaiverPdfUrl,
   isStaffProxyableImageUrl,
+  normalizeCdnUploadUrl,
   normalizeEventMediaUrl,
 } from "../shared/cdnUrl.js";
 import {
@@ -123,6 +157,7 @@ import {
 } from "../server/searchFuzzy.js";
 import {
   fetchActiveEventWaiversPublic,
+  fetchApplicableWaiversForRegistration,
   getRegistrationWaiverStatus,
   insertRegistrationWaiverSignatures,
   parseWaiverSignatures,
@@ -130,6 +165,7 @@ import {
   validateWaiverSignaturesForEvent,
   type WaiverSignatureInput,
 } from "../server/eventWaivers.js";
+import { stampRegistrationWaiverAcceptancePdfs } from "../server/stampWaiverAcceptancePdfs.js";
 import {
   parseCheckoutPaymentMetadata,
   isGroupCheckoutMetadata,
@@ -207,6 +243,21 @@ import {
   parseIncomingEventDateTime,
 } from "../shared/checkInWindow.js";
 import { WAIVER_ACCEPTANCE_SIGNATURE } from "../shared/waiverConstants.js";
+import { type AuthErrorCode } from "../shared/authMessages.js";
+import {
+  apiErrorMessage,
+  apiSuccessMessage,
+  API_ERROR_I18N_KEYS,
+  type ApiErrorCode,
+  type ApiSuccessCode,
+} from "../shared/apiMessages.js";
+import { normalizeTheme, type AppTheme } from "../shared/theme.js";
+import { parsePreferencesPatch } from "../shared/preferences.js";
+import { organizerAccessBlock, organizerPublicSql } from "../shared/organizerStanding.js";
+
+/** Suspended / inactive / archived organizers: events hidden from the public and not sellable. */
+const ORGANIZER_PUBLIC_SQL = organizerPublicSql("o");
+const ORGANIZER_VISIBLE_EXISTS_SQL = `EXISTS (SELECT 1 FROM organizers ov WHERE ov.id = e.organizer_id AND ${organizerPublicSql("ov")})`;
 import { formatExtraFieldAnswerDisplay } from "../shared/extraFields.js";
 import { normalizeBlogSlug, resolveBlogSlug } from "../shared/slugify.js";
 import {
@@ -288,22 +339,16 @@ function normalizeLocale(input?: string | null): AppLocale {
   return DEFAULT_LOCALE;
 }
 
-type AppTheme = "light" | "dark" | "system";
-const DEFAULT_THEME: AppTheme = "system";
-
-function normalizeTheme(input?: string | null): AppTheme {
-  if (!input) return DEFAULT_THEME;
-  const tag = input.trim().toLowerCase();
-  if (tag === "light" || tag === "dark" || tag === "system") return tag;
-  return DEFAULT_THEME;
-}
-
 function localeFromAcceptLanguage(header?: string | null): AppLocale | null {
   if (!header) return null;
-  const parts = header.split(",").map((p) => p.split(";")[0]?.trim());
+  const parts = header
+    .split(",")
+    .map((p) => p.split(";")[0]?.trim())
+    .filter(Boolean);
   for (const part of parts) {
-    const normalized = normalizeLocale(part);
-    if (SUPPORTED_LOCALES.includes(normalized)) return normalized;
+    const tag = part.toLowerCase();
+    if (tag.startsWith("en")) return "en";
+    if (tag.startsWith("es")) return "es";
   }
   return null;
 }
@@ -312,7 +357,7 @@ function resolveLocale(
   ...candidates: (string | null | undefined)[]
 ): AppLocale {
   for (const c of candidates) {
-    if (c) return normalizeLocale(c);
+    if (c != null && String(c).trim() !== "") return normalizeLocale(c);
   }
   return DEFAULT_LOCALE;
 }
@@ -346,6 +391,7 @@ type EmailTemplateKind =
   | "welcomeAthlete"
   | "welcomeStaff"
   | "registrationConfirmed"
+  | "waiverAcceptanceUpdated"
   | "groupOrderSummary"
   | "eventSubmittedForApproval"
   | "eventApproved"
@@ -410,6 +456,17 @@ type EmailStrings = {
     cta: string;
     guestClaimIntro: string;
     guestClaimCta: string;
+  };
+  waiverAcceptanceUpdated: {
+    preheader: string;
+    title: string;
+    greeting: string;
+    intro: string;
+    eventLabel: string;
+    categoryLabel: string;
+    folioLabel: string;
+    attachNote: string;
+    cta: string;
   };
   groupOrderSummary: {
     preheader: string;
@@ -486,6 +543,7 @@ const EMAIL_STRINGS_ES: EmailStrings = {
     welcomeAthlete: "¡Bienvenido a Triboo Sport!",
     welcomeStaff: "Bienvenido al Staff Console — Triboo Sport",
     registrationConfirmed: "¡Inscripción confirmada! — Triboo Sport",
+    waiverAcceptanceUpdated: "Responsiva actualizada — Triboo Sport",
     groupOrderSummary: "Resumen de tu pedido grupal — Triboo Sport",
     eventSubmittedForApproval: "Evento pendiente de aprobación — Triboo Sport",
     eventApproved: "¡Evento publicado! — Triboo Sport",
@@ -545,8 +603,7 @@ const EMAIL_STRINGS_ES: EmailStrings = {
     footnote:
       "¿Dudas? Escríbenos a soporte@triboosport.com — estamos para ayudarte.",
     cta: "Abrir consola",
-    subjectOrganizer:
-      "Bienvenido a Triboo Sport — tu plataforma de eventos",
+    subjectOrganizer: "Bienvenido a Triboo Sport — tu plataforma de eventos",
   },
   registrationConfirmed: {
     preheader: "Tu lugar en la competencia está asegurado",
@@ -562,6 +619,19 @@ const EMAIL_STRINGS_ES: EmailStrings = {
     guestClaimIntro:
       "Esta inscripción fue comprada para ti. Crea tu cuenta Triboo o inicia sesión con este correo para ver tu QR en el portal.",
     guestClaimCta: "Reclamar mi inscripción",
+  },
+  waiverAcceptanceUpdated: {
+    preheader: "Tu comprobante de responsiva actualizado",
+    title: "Responsiva actualizada",
+    greeting: "Hola {{name}},",
+    intro:
+      "Firmaste de nuevo las responsivas de este evento. Adjuntamos el comprobante de aceptación actualizado.",
+    eventLabel: "Evento",
+    categoryLabel: "Categoría",
+    folioLabel: "Folio",
+    attachNote:
+      "Se adjunta un PDF de comprobante de aceptación para tu registro.",
+    cta: "Ver mi inscripción",
   },
   groupOrderSummary: {
     preheader: "Tu pedido grupal fue confirmado",
@@ -651,6 +721,7 @@ const EMAIL_STRINGS_EN: EmailStrings = {
     welcomeAthlete: "Welcome to Triboo Sport!",
     welcomeStaff: "Welcome to Staff Console — Triboo Sport",
     registrationConfirmed: "Registration confirmed! — Triboo Sport",
+    waiverAcceptanceUpdated: "Waiver acceptance updated — Triboo Sport",
     groupOrderSummary: "Your group order summary — Triboo Sport",
     eventSubmittedForApproval: "Event pending approval — Triboo Sport",
     eventApproved: "Event published! — Triboo Sport",
@@ -726,6 +797,19 @@ const EMAIL_STRINGS_EN: EmailStrings = {
     guestClaimIntro:
       "This registration was purchased for you. Create your Triboo account or sign in with this email to access your QR in the portal.",
     guestClaimCta: "Claim my registration",
+  },
+  waiverAcceptanceUpdated: {
+    preheader: "Your updated waiver acceptance certificate",
+    title: "Waiver acceptance updated",
+    greeting: "Hi {{name}},",
+    intro:
+      "You re-signed the waivers for this event. An updated acceptance certificate is attached.",
+    eventLabel: "Event",
+    categoryLabel: "Category",
+    folioLabel: "Registration #",
+    attachNote:
+      "A stamped acceptance PDF is attached to this email for your records.",
+    cta: "View my registration",
   },
   groupOrderSummary: {
     preheader: "Your group order is confirmed",
@@ -963,10 +1047,32 @@ function buildOtpEmail(params: {
   return { subject, html, text };
 }
 
-function buildWelcomeAthleteEmail(params: {
+/** How the athlete signs in — drives the welcome email's portal link. */
+export type AthleteSignInMethod = "social" | "email";
+
+/**
+ * Portal link for emails. Phones usually have no session, so it opens login prefilled:
+ * Google/Facebook-only accounts land on the social sign-in step, others get their 6-digit code.
+ */
+export function athletePortalLoginUrl(
+  appUrl: string,
+  email?: string | null,
+  method: AthleteSignInMethod = "email",
+): string {
+  const base = `${appUrl.replace(/\/$/, "")}/login`;
+  const trimmed = (email ?? "").trim().toLowerCase();
+  if (!trimmed) return `${appUrl.replace(/\/$/, "")}/portal`;
+  const params = new URLSearchParams({ email: trimmed });
+  if (method === "social") params.set("method", "social");
+  return `${base}?${params.toString()}`;
+}
+
+export function buildWelcomeAthleteEmail(params: {
   locale: AppLocale;
   firstName: string;
   appUrl: string;
+  email?: string | null;
+  signInMethod?: AthleteSignInMethod;
 }): { subject: string; html: string; text: string } {
   const { locale, firstName, appUrl } = params;
   const s = emailStrings(locale);
@@ -989,7 +1095,7 @@ function buildWelcomeAthleteEmail(params: {
     <p style="margin:0 0 20px;color:${EMAIL_BRAND.textMuted};">${escapeHtml(s.welcomeAthlete.intro)}</p>
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="${EMAIL_BRAND.black}" style="border-radius:12px;border:1px solid ${EMAIL_BRAND.border};">${features}</table>`;
 
-  const portalUrl = `${appUrl.replace(/\/$/, "")}/portal`;
+  const portalUrl = athletePortalLoginUrl(appUrl, params.email, params.signInMethod);
   return {
     subject: s.subjects.welcomeAthlete,
     html: emailShell({
@@ -1046,16 +1152,39 @@ function buildPasswordResetEmail(params: {
   };
 }
 
+/**
+ * Sponsor logo / website URLs: only absolute http(s) URLs are stored. Rejects blob: previews
+ * that leaked from the editor and javascript:/data: links (rendered as <a href> publicly).
+ */
+export function sponsorHttpUrlOrNull(value: unknown): string | null {
+  const raw = typeof value === "string" ? value.trim() : "";
+  if (!raw || raw.length > 500) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    return raw;
+  } catch {
+    return null;
+  }
+}
+
 export function buildWelcomeStaffEmail(params: {
   locale: AppLocale;
   firstName: string;
   audience: EmailAudience;
   appUrl: string;
+  /** When set, the CTA opens staff login with this email prefilled. */
+  email?: string;
 }): { subject: string; html: string; text: string } {
-  const { locale, firstName, audience, appUrl } = params;
+  const { locale, firstName, audience, appUrl, email } = params;
   const s = emailStrings(locale);
-  const staffUrl = `${appUrl.replace(/\/$/, "")}/staff`;
-  const greeting = interpolateEmail(s.welcomeStaff.greeting, { name: firstName });
+  const base = appUrl.replace(/\/$/, "");
+  const staffUrl = email
+    ? `${base}/staff/login?email=${encodeURIComponent(email)}`
+    : `${base}/staff`;
+  const greeting = interpolateEmail(s.welcomeStaff.greeting, {
+    name: firstName,
+  });
 
   if (audience !== "organizer") {
     const bodyHtml = `
@@ -1290,6 +1419,11 @@ export function buildRegistrationConfirmedEmail(params: {
   }>;
   guestClaimUrl?: string | null;
   isSimulation?: boolean;
+  /** Titles of responsivas accepted at checkout */
+  acceptedWaiverTitles?: string[];
+  /** True only when stamped acceptance PDF bytes were produced for attach */
+  waiverAcceptanceAttached?: boolean;
+  organizerName?: string | null;
 }): { subject: string; html: string; text: string } {
   const {
     locale,
@@ -1301,6 +1435,9 @@ export function buildRegistrationConfirmedEmail(params: {
     purchasedExtras = [],
     guestClaimUrl,
     isSimulation = false,
+    acceptedWaiverTitles = [],
+    waiverAcceptanceAttached = false,
+    organizerName = null,
   } = params;
   const s = emailStrings(locale);
   const simPrefix = isSimulation ? simulationEmailSubjectPrefix(locale) : "";
@@ -1354,6 +1491,43 @@ export function buildRegistrationConfirmedEmail(params: {
     </table>`
       : "";
 
+  const waiverAcceptedLabel =
+    locale === "en"
+      ? "Waivers accepted at checkout"
+      : "Responsivas aceptadas al inscribirte";
+  const waiverAttachNote =
+    locale === "en"
+      ? "A stamped acceptance PDF is attached to this email for your records."
+      : "Se adjunta un PDF de comprobante de aceptación para tu registro.";
+  const organizerLabel = organizerName?.trim()
+    ? organizerName.trim()
+    : locale === "en"
+      ? "the event organizer"
+      : "el organizador del evento";
+  const tribooDisclaimer =
+    locale === "en"
+      ? `Triboo Sport is only the registration technology platform. Triboo Sport does not organize the event and assumes no civil, sporting, or safety liability. All responsibility rests with ${organizerLabel}.`
+      : `Triboo Sport es únicamente la plataforma tecnológica de inscripción. Triboo Sport no organiza el evento y no asume responsabilidad civil, deportiva ni de seguridad. Toda la responsabilidad corresponde a ${organizerLabel}.`;
+
+  const waiverAttachHtml = waiverAcceptanceAttached
+    ? `<tr><td style="padding:10px 20px;font-size:12px;color:${EMAIL_BRAND.textMuted};">${escapeHtml(waiverAttachNote)}</td></tr>`
+    : "";
+
+  const waiverHtml =
+    acceptedWaiverTitles.length > 0
+      ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="${EMAIL_BRAND.black}" style="border-radius:12px;border:1px solid ${EMAIL_BRAND.border};margin-top:16px;">
+      <tr><td style="padding:12px 20px;border-bottom:1px solid ${EMAIL_BRAND.border};"><span style="display:block;font-size:12px;text-transform:uppercase;letter-spacing:0.05em;color:${EMAIL_BRAND.textDim};">${escapeHtml(waiverAcceptedLabel)}</span></td></tr>
+      ${acceptedWaiverTitles
+        .map(
+          (title, index) =>
+            `<tr><td style="padding:10px 20px;${index === acceptedWaiverTitles.length - 1 && !waiverAcceptanceAttached ? "" : `border-bottom:1px solid ${EMAIL_BRAND.border};`}font-size:14px;color:${EMAIL_BRAND.textPrimary};">${escapeHtml(title)}</td></tr>`,
+        )
+        .join("")}
+      ${waiverAttachHtml}
+    </table>
+    <p style="margin:16px 0 0;padding:12px 14px;border-radius:10px;border:1px solid ${EMAIL_BRAND.border};background:${EMAIL_BRAND.black};font-size:12px;line-height:1.45;color:${EMAIL_BRAND.textMuted};">${escapeHtml(tribooDisclaimer)}</p>`
+      : `<p style="margin:16px 0 0;padding:12px 14px;border-radius:10px;border:1px solid ${EMAIL_BRAND.border};background:${EMAIL_BRAND.black};font-size:12px;line-height:1.45;color:${EMAIL_BRAND.textMuted};">${escapeHtml(tribooDisclaimer)}</p>`;
+
   const bodyHtml = `
     ${simBanner}
     <p style="margin:0 0 12px;font-size:17px;">${escapeHtml(interpolateEmail(s.registrationConfirmed.greeting, { name: firstName }))}</p>
@@ -1362,7 +1536,7 @@ export function buildRegistrationConfirmedEmail(params: {
       ${detailRow(s.registrationConfirmed.eventLabel, eventTitle)}
       ${detailRow(s.registrationConfirmed.categoryLabel, categoryName)}
       ${detailRow(s.registrationConfirmed.folioLabel, registrationNumber)}
-    </table>${extrasHtml}`;
+    </table>${extrasHtml}${waiverHtml}`;
 
   const guestClaimHtml = guestClaimUrl
     ? `<p style="margin:20px 0 0;color:${EMAIL_BRAND.textMuted};font-size:14px;line-height:1.5;">${escapeHtml(s.registrationConfirmed.guestClaimIntro)}</p>`
@@ -1395,6 +1569,13 @@ export function buildRegistrationConfirmedEmail(params: {
           .join("\n")}`
       : "";
 
+  const waiverText =
+    acceptedWaiverTitles.length > 0
+      ? `\n\n${waiverAcceptedLabel}:\n${acceptedWaiverTitles.map((t) => `- ${t}`).join("\n")}${
+          waiverAcceptanceAttached ? `\n${waiverAttachNote}` : ""
+        }`
+      : "";
+
   return {
     subject: `${simPrefix}${s.subjects.registrationConfirmed}`,
     html: emailShell({
@@ -1407,7 +1588,84 @@ export function buildRegistrationConfirmedEmail(params: {
         : { label: s.registrationConfirmed.cta, url: regUrl },
       appUrl,
     }),
-    text: `${isSimulation ? (locale === "en" ? "[SIM TEST] " : "[SIM PRUEBA] ") : ""}${interpolateEmail(s.registrationConfirmed.greeting, { name: firstName })}\n\n${eventTitle} — ${categoryName}\n${registrationNumber}${extrasText}${guestClaimUrl ? `\n\n${s.registrationConfirmed.guestClaimIntro}\n${guestClaimUrl}` : ""}`,
+    text: `${isSimulation ? (locale === "en" ? "[SIM TEST] " : "[SIM PRUEBA] ") : ""}${interpolateEmail(s.registrationConfirmed.greeting, { name: firstName })}\n\n${eventTitle} — ${categoryName}\n${registrationNumber}${extrasText}${waiverText}\n\n${tribooDisclaimer}${guestClaimUrl ? `\n\n${s.registrationConfirmed.guestClaimIntro}\n${guestClaimUrl}` : ""}`,
+  };
+}
+
+export function buildWaiverAcceptanceUpdatedEmail(params: {
+  locale: AppLocale;
+  firstName: string;
+  eventTitle: string;
+  categoryName: string;
+  registrationNumber: string;
+  appUrl: string;
+  acceptedWaiverTitles?: string[];
+  waiverAcceptanceAttached?: boolean;
+  organizerName?: string | null;
+}): { subject: string; html: string; text: string } {
+  const {
+    locale,
+    firstName,
+    eventTitle,
+    categoryName,
+    registrationNumber,
+    appUrl,
+    acceptedWaiverTitles = [],
+    waiverAcceptanceAttached = false,
+    organizerName = null,
+  } = params;
+  const s = emailStrings(locale);
+  const regUrl = `${appUrl.replace(/\/$/, "")}/portal/registrations`;
+  const organizerLabel = organizerName?.trim()
+    ? organizerName.trim()
+    : locale === "en"
+      ? "the event organizer"
+      : "el organizador del evento";
+  const tribooDisclaimer =
+    locale === "en"
+      ? `Triboo Sport is only the registration technology platform. Triboo Sport does not organize the event and assumes no civil, sporting, or safety liability. All responsibility rests with ${organizerLabel}.`
+      : `Triboo Sport es únicamente la plataforma tecnológica de inscripción. Triboo Sport no organiza el evento y no asume responsabilidad civil, deportiva ni de seguridad. Toda la responsabilidad corresponde a ${organizerLabel}.`;
+
+  const detailRow = (label: string, value: string) =>
+    `<tr><td style="padding:12px 20px;border-bottom:1px solid ${EMAIL_BRAND.border};"><span style="display:block;font-size:12px;text-transform:uppercase;letter-spacing:0.05em;color:${EMAIL_BRAND.textDim};">${escapeHtml(label)}</span><span style="display:block;margin-top:4px;font-size:16px;font-weight:600;color:${EMAIL_BRAND.textPrimary};">${escapeHtml(value)}</span></td></tr>`;
+
+  const titlesHtml =
+    acceptedWaiverTitles.length > 0
+      ? `<ul style="margin:12px 0 0;padding-left:18px;color:${EMAIL_BRAND.textMuted};font-size:14px;">${acceptedWaiverTitles
+          .map((t) => `<li style="margin:0 0 4px;">${escapeHtml(t)}</li>`)
+          .join("")}</ul>`
+      : "";
+  const attachHtml = waiverAcceptanceAttached
+    ? `<p style="margin:12px 0 0;font-size:12px;color:${EMAIL_BRAND.textMuted};">${escapeHtml(s.waiverAcceptanceUpdated.attachNote)}</p>`
+    : "";
+
+  const bodyHtml = `
+    <p style="margin:0 0 12px;font-size:17px;">${escapeHtml(interpolateEmail(s.waiverAcceptanceUpdated.greeting, { name: firstName }))}</p>
+    <p style="margin:0 0 20px;color:${EMAIL_BRAND.textMuted};">${escapeHtml(s.waiverAcceptanceUpdated.intro)}</p>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="${EMAIL_BRAND.black}" style="border-radius:12px;border:1px solid ${EMAIL_BRAND.orange};">
+      ${detailRow(s.waiverAcceptanceUpdated.eventLabel, eventTitle)}
+      ${detailRow(s.waiverAcceptanceUpdated.categoryLabel, categoryName)}
+      ${detailRow(s.waiverAcceptanceUpdated.folioLabel, registrationNumber)}
+    </table>
+    ${titlesHtml}
+    ${attachHtml}
+    <p style="margin:16px 0 0;padding:12px 14px;border-radius:10px;border:1px solid ${EMAIL_BRAND.border};background:${EMAIL_BRAND.black};font-size:12px;line-height:1.45;color:${EMAIL_BRAND.textMuted};">${escapeHtml(tribooDisclaimer)}</p>`;
+
+  return {
+    subject: s.subjects.waiverAcceptanceUpdated,
+    html: emailShell({
+      locale,
+      preheader: s.waiverAcceptanceUpdated.preheader,
+      title: s.waiverAcceptanceUpdated.title,
+      bodyHtml,
+      cta: { label: s.waiverAcceptanceUpdated.cta, url: regUrl },
+      appUrl,
+    }),
+    text: `${interpolateEmail(s.waiverAcceptanceUpdated.greeting, { name: firstName })}\n\n${s.waiverAcceptanceUpdated.intro}\n\n${eventTitle} — ${categoryName}\n${registrationNumber}${
+      acceptedWaiverTitles.length
+        ? `\n\n${acceptedWaiverTitles.map((t) => `- ${t}`).join("\n")}`
+        : ""
+    }${waiverAcceptanceAttached ? `\n${s.waiverAcceptanceUpdated.attachNote}` : ""}\n\n${tribooDisclaimer}`,
   };
 }
 
@@ -1644,6 +1902,7 @@ async function resolveClerkAthleteProfile(
 async function findOrCreateAthleteFromClerk(
   profile: ClerkAthleteProfile,
   locale: AppLocale,
+  theme: AppTheme = "system",
 ): Promise<{ athlete: RowDataPacket; isNew: boolean }> {
   const conditions: string[] = ["clerk_user_id = ?", "email = ?"];
   const params: (string | null)[] = [profile.clerkUserId, profile.email];
@@ -1663,7 +1922,7 @@ async function findOrCreateAthleteFromClerk(
 
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT id, email, first_name, last_name, date_of_birth, gender, avatar_url,
-            google_id, apple_id, facebook_id, preferred_language, last_login_at, password_hash
+            google_id, apple_id, facebook_id, preferred_language, preferred_theme, last_login_at, password_hash
      FROM athletes
      WHERE status = 'active' AND deleted_at IS NULL
        AND (${conditions.join(" OR ")})
@@ -1700,7 +1959,7 @@ async function findOrCreateAthleteFromClerk(
     );
     const [updated] = await pool.query<RowDataPacket[]>(
       `SELECT id, email, first_name, last_name, date_of_birth, gender, avatar_url,
-              preferred_language, last_login_at
+              preferred_language, preferred_theme, last_login_at
        FROM athletes WHERE id = ? LIMIT 1`,
       [athlete.id],
     );
@@ -1710,8 +1969,8 @@ async function findOrCreateAthleteFromClerk(
   const [ins] = await pool.query<ResultSetHeader>(
     `INSERT INTO athletes (
        public_uuid, email, email_verified_at, first_name, last_name, avatar_url,
-       google_id, apple_id, facebook_id, clerk_user_id, preferred_language
-     ) VALUES (?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?, ?)`,
+       google_id, apple_id, facebook_id, clerk_user_id, preferred_language, preferred_theme
+     ) VALUES (?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       newPublicUuid(),
       profile.email,
@@ -1723,12 +1982,13 @@ async function findOrCreateAthleteFromClerk(
       profile.facebookId,
       profile.clerkUserId,
       locale,
+      theme,
     ],
   );
 
   const [created] = await pool.query<RowDataPacket[]>(
     `SELECT id, email, first_name, last_name, date_of_birth, gender, avatar_url,
-            preferred_language, last_login_at
+            preferred_language, preferred_theme, last_login_at
      FROM athletes WHERE id = ? LIMIT 1`,
     [ins.insertId],
   );
@@ -1745,6 +2005,12 @@ function athleteAuthPayload(athlete: RowDataPacket) {
     dateOfBirth: normalizeApiDateOnly(athlete.date_of_birth),
     gender: (athlete.gender as string | null) ?? null,
     avatarUrl: athlete.avatar_url ?? undefined,
+    preferredLanguage: normalizeLocale(
+      athlete.preferred_language as string | undefined,
+    ),
+    preferredTheme: normalizeTheme(
+      athlete.preferred_theme as string | undefined,
+    ),
   };
 }
 
@@ -1770,6 +2036,7 @@ async function loadAthleteEligibilityProfile(athleteId: number) {
 }
 
 function categoryEligibilityResponse(
+  req: Request,
   category: RowDataPacket,
   athlete: RowDataPacket,
   eventStartDate: string | Date,
@@ -1790,18 +2057,17 @@ function categoryEligibilityResponse(
     if (result.reason === "missing_profile") {
       return {
         status: 409 as const,
-        body: {
-          error:
-            "Complete your profile (date of birth and gender) before registering for this category",
-          code: "profile_incomplete",
-        },
+        body: apiErrorJson(req, "profile_incomplete"),
       };
     }
     if (result.reason === "gender") {
       return {
         status: 403 as const,
         body: {
-          error: "You do not meet the gender requirements for this category",
+          error: apiErrorMessage(
+            resolveRequestLocale(req),
+            "gender_requirement_not_met",
+          ),
           code: "category_gender_ineligible",
         },
       };
@@ -1809,7 +2075,10 @@ function categoryEligibilityResponse(
     return {
       status: 403 as const,
       body: {
-        error: "You do not meet the age requirements for this category",
+        error: apiErrorMessage(
+          resolveRequestLocale(req),
+          "age_requirement_not_met",
+        ),
         code: "category_age_ineligible",
       },
     };
@@ -1832,10 +2101,26 @@ async function issueAthleteSession(
     const athleteLocale = normalizeLocale(
       (athlete.preferred_language as string | undefined) ?? opts.locale,
     );
+    // Best effort: picking the right portal link must never block sign-in.
+    let socialOnly = false;
+    try {
+      const [authRows] = await pool.query<RowDataPacket[]>(
+        `SELECT clerk_user_id, google_id, password_hash IS NOT NULL AS has_password
+         FROM athletes WHERE id = ? LIMIT 1`,
+        [athlete.id],
+      );
+      const auth = authRows[0];
+      socialOnly =
+        Boolean(auth?.clerk_user_id || auth?.google_id) && !Number(auth?.has_password);
+    } catch (err) {
+      console.error("[email:welcome-athlete] sign-in method lookup failed", err);
+    }
     const welcome = buildWelcomeAthleteEmail({
       locale: athleteLocale,
       firstName: athlete.first_name as string,
       appUrl: APP_URL,
+      email: athlete.email as string,
+      signInMethod: socialOnly ? "social" : "email",
     });
     void sendEmail({
       to: athlete.email as string,
@@ -2125,7 +2410,7 @@ async function loadEventRowForCheckout(
             o.service_fee_percent AS org_fee_percent,
             o.fee_presentation AS org_fee_presentation
      FROM events e
-     JOIN organizers o ON o.id = e.organizer_id
+     JOIN organizers o ON o.id = e.organizer_id AND ${ORGANIZER_PUBLIC_SQL}
      WHERE e.slug = ? AND e.status = 'published' AND COALESCE(e.is_simulation, 0) = 0
        AND e.deleted_at IS NULL
      LIMIT 1`,
@@ -2153,7 +2438,33 @@ function buildRegistrationPaymentIntentParams(opts: {
   customerId?: string | null;
   /** When set, force a fixed MSI plan on the PaymentIntent (custom Triboo selector). */
   msiPlanMonths?: 3 | 6 | 9 | null;
+  /** v2: athlete-selected method; the fee is priced per method so the PI is locked to it. */
+  paymentMethod?: PaymentMethodKey | null;
 }): Stripe.PaymentIntentCreateParams {
+  if (opts.paymentMethod === "oxxo" || opts.paymentMethod === "spei") {
+    const asyncParams: Stripe.PaymentIntentCreateParams = {
+      amount: opts.amount,
+      currency: opts.currency.toLowerCase(),
+      metadata: { ...opts.metadata, payment_method_key: opts.paymentMethod },
+      payment_method_types: stripePaymentMethodTypes([opts.paymentMethod]).filter(
+        (t) => t !== "card",
+      ),
+      description: opts.eventTitle
+        ? `${opts.eventTitle} — ${STRIPE_CHECKOUT_BUSINESS_NAME}`
+        : STRIPE_CHECKOUT_BUSINESS_NAME,
+      payment_method_options:
+        opts.paymentMethod === "oxxo"
+          ? { oxxo: { expires_after_days: 3 } }
+          : {
+              customer_balance: {
+                funding_type: "bank_transfer",
+                bank_transfer: { type: "mx_bank_transfer" },
+              },
+            },
+    };
+    if (opts.customerId) asyncParams.customer = opts.customerId;
+    return asyncParams;
+  }
   const params: Stripe.PaymentIntentCreateParams = {
     amount: opts.amount,
     currency: opts.currency.toLowerCase(),
@@ -2169,7 +2480,16 @@ function buildRegistrationPaymentIntentParams(opts: {
   if (opts.customerId) {
     params.customer = opts.customerId;
   }
-  if (opts.msiPlanMonths === 3 || opts.msiPlanMonths === 6 || opts.msiPlanMonths === 9) {
+  if (opts.paymentMethod === "card") {
+    // v2: fee was priced for card — don't let the Element offer OXXO/SPEI at card pricing.
+    delete params.automatic_payment_methods;
+    params.payment_method_types = ["card"];
+  }
+  if (
+    opts.msiPlanMonths === 3 ||
+    opts.msiPlanMonths === 6 ||
+    opts.msiPlanMonths === 9
+  ) {
     params.payment_method_options = {
       card: {
         installments: {
@@ -2191,6 +2511,97 @@ function buildRegistrationPaymentIntentParams(opts: {
     };
   }
   return params;
+}
+
+/**
+ * Reserve spots once Stripe has issued an OXXO voucher / SPEI CLABE for this payment.
+ * Verified against Stripe (never trusts the client). Returns false when not applicable.
+ */
+async function holdCapacityForIssuedAsyncPayment(
+  stripe: Stripe,
+  paymentPublicUuid: string,
+): Promise<boolean> {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT id, athlete_id, status, stripe_payment_intent_id, metadata_json
+     FROM payments WHERE public_uuid = ? AND registration_id IS NULL LIMIT 1`,
+    [paymentPublicUuid],
+  );
+  const pay = rows[0];
+  if (!pay?.stripe_payment_intent_id || !["pending", "processing"].includes(String(pay.status))) {
+    return false;
+  }
+  const pi = await stripe.paymentIntents.retrieve(String(pay.stripe_payment_intent_id));
+  const nextType = pi.next_action?.type;
+  if (
+    pi.status !== "requires_action" ||
+    (nextType !== "oxxo_display_details" && nextType !== "display_bank_transfer_instructions")
+  ) {
+    return false;
+  }
+  const meta = parseCheckoutPaymentMetadata(
+    typeof pay.metadata_json === "string" ? JSON.parse(pay.metadata_json as string) : pay.metadata_json,
+  );
+  if (!meta) return false;
+  const voucherExpiry = pi.next_action?.oxxo_display_details?.expires_after;
+  const expiresAt = voucherExpiry
+    ? new Date(voucherExpiry * 1000)
+    : new Date(Date.now() + ASYNC_HOLD_DAYS * 24 * 60 * 60 * 1000);
+  await upsertCapacityHolds(pool, {
+    paymentId: Number(pay.id),
+    athleteId: Number(pay.athlete_id),
+    categoryQuantities: categoryQuantitiesFromMeta(
+      meta as { categoryId: number; orderMode?: string; lineItems?: Array<{ categoryId: number }> },
+    ),
+    expiresAt,
+  });
+  await pool.query(`UPDATE payments SET status = 'processing' WHERE id = ? AND status = 'pending'`, [
+    pay.id,
+  ]);
+  return true;
+}
+
+/** Rebuild the v2 fee context stored on a pending checkout (null = legacy pricing). */
+async function feeContextFromCheckoutMeta(
+  meta: CheckoutPaymentMetadata,
+  provider: string,
+  method?: PaymentMethodKey | null,
+): Promise<FeeContext | null> {
+  if (!meta.feePlanId) return null;
+  const plan = await loadFeePlanById(pool, meta.feePlanId);
+  if (!plan) return null;
+  return {
+    plan,
+    processor: provider === "mercadopago" ? "mercadopago" : "stripe",
+    method: method ?? meta.paymentMethod ?? "card",
+    participants: meta.feeParticipants ?? 1,
+  };
+}
+
+/** Triboo fee + IVA locked at checkout create (keeps fee-side discounts on reprice). */
+function lockedTribooTotalCents(meta: CheckoutPaymentMetadata): number | undefined {
+  const b = meta.breakdown;
+  if (!b || b.feeModel !== "v2") return undefined;
+  return (b.tribooFeeCents ?? 0) + (b.tribooFeeIvaCents ?? 0);
+}
+
+/**
+ * SPEI (`customer_balance`) requires a Customer on the same Stripe account as the PI.
+ * Simulations skip the athlete's saved customer, so create a lightweight one there.
+ */
+async function ensureCustomerForBankTransfer(
+  stripe: Stripe,
+  params: Stripe.PaymentIntentCreateParams,
+  athleteId: number,
+): Promise<Stripe.PaymentIntentCreateParams> {
+  if (params.customer || !params.payment_method_types?.includes("customer_balance")) {
+    return params;
+  }
+  const email = await athleteLoginEmail(athleteId);
+  const customer = await stripe.customers.create({
+    ...(email ? { email } : {}),
+    metadata: { athlete_id: String(athleteId), purpose: "spei_checkout" },
+  });
+  return { ...params, customer: customer.id };
 }
 
 function eventRowMsiEnabled(event: RowDataPacket): boolean {
@@ -2420,6 +2831,16 @@ async function isSessionActive(payload: JwtPayload): Promise<boolean> {
   return rows.length > 0;
 }
 
+/** Suspended / inactive / archived organizer → its team is locked out (login + every request). */
+async function organizerBlockFor(organizerId: number | null | undefined) {
+  if (!organizerId) return null;
+  const [rows] = await pool.query<RowDataPacket[]>(
+    "SELECT status, deleted_at FROM organizers WHERE id = ? LIMIT 1",
+    [organizerId],
+  );
+  return organizerAccessBlock(rows[0] as { status?: string; deleted_at?: Date | null } | undefined);
+}
+
 function extractToken(req: Request): string | null {
   const header = req.headers.authorization;
   if (header && header.startsWith("Bearer ")) return header.slice(7);
@@ -2434,13 +2855,17 @@ function requireAuth(actor: ActorType) {
       return next();
     }
     const token = extractToken(req);
-    if (!token) return res.status(401).json({ error: "Unauthorized" });
+    if (!token) return res.status(401).json(apiErrorJson(req, "unauthorized"));
     const payload = verifySessionToken(token);
     if (!payload || payload.actor !== actor) {
-      return res.status(401).json({ error: "Unauthorized" });
+      return res.status(401).json(apiErrorJson(req, "unauthorized"));
     }
     const ok = await isSessionActive(payload);
-    if (!ok) return res.status(401).json({ error: "Session expired" });
+    if (!ok) return res.status(401).json(apiErrorJson(req, "session_expired"));
+    if (actor === "organizer") {
+      const block = await organizerBlockFor(payload.organizerId);
+      if (block) return res.status(403).json(apiErrorJson(req, block));
+    }
     req.auth = payload;
     next();
   };
@@ -2464,10 +2889,10 @@ function optionalAuth(actor: ActorType) {
 
 const optionalAthleteAuth = optionalAuth("athlete");
 
-function dbUnavailable(_req: Request, res: Response, next: NextFunction) {
+function dbUnavailable(req: Request, res: Response, next: NextFunction) {
   if (MISSING_DB_VARS.length > 0) {
     return res.status(503).json({
-      error: "Database not configured",
+      ...apiErrorJson(req, "database_not_configured"),
       missing: MISSING_DB_VARS,
     });
   }
@@ -2483,13 +2908,20 @@ async function sendEmail(opts: {
   subject: string;
   html: string;
   text?: string;
+  attachments?: Array<{
+    filename: string;
+    content: Buffer | Uint8Array;
+    contentType?: string;
+  }>;
 }) {
   if (isTestMode()) {
     pushCapturedTestEmail(opts);
     return { id: "test-email" };
   }
   if (!resendClient) {
-    console.log("[email:dry-run]", opts.to, opts.subject);
+    console.log("[email:dry-run]", opts.to, opts.subject, {
+      attachments: opts.attachments?.length ?? 0,
+    });
     return { id: "dry-run" };
   }
   const { data, error } = await resendClient.emails.send({
@@ -2498,6 +2930,11 @@ async function sendEmail(opts: {
     subject: opts.subject,
     html: opts.html,
     text: opts.text,
+    attachments: opts.attachments?.map((a) => ({
+      filename: a.filename,
+      content: Buffer.isBuffer(a.content) ? a.content : Buffer.from(a.content),
+      contentType: a.contentType ?? "application/pdf",
+    })),
   });
   if (error) throw new Error(error.message);
   return { id: data?.id };
@@ -2521,11 +2958,53 @@ function resolveRequestLocale(
   dbLang?: string | null,
   bodyLang?: string | null,
 ): AppLocale {
-  return resolveLocale(
-    bodyLang,
-    dbLang,
-    localeFromAcceptLanguage(req.headers["accept-language"]),
-  );
+  const accept = localeFromAcceptLanguage(req.headers["accept-language"]);
+  // Existing account preference wins over transient UI locale (OTP / emails).
+  if (dbLang != null && String(dbLang).trim() !== "") {
+    return resolveLocale(dbLang, bodyLang, accept);
+  }
+  return resolveLocale(bodyLang, accept);
+}
+
+function apiErrorJson(
+  req: Request,
+  code: ApiErrorCode,
+  dbLang?: string | null,
+  bodyLang?: string | null,
+  extra?: Record<string, unknown>,
+) {
+  const locale = resolveRequestLocale(req, dbLang, bodyLang);
+  return {
+    error: apiErrorMessage(locale, code),
+    code,
+    ...extra,
+  };
+}
+
+/** @deprecated Prefer apiErrorJson — kept for auth-route call sites. */
+function authErrorJson(
+  req: Request,
+  code: AuthErrorCode,
+  dbLang?: string | null,
+  bodyLang?: string | null,
+  extra?: Record<string, unknown>,
+) {
+  return apiErrorJson(req, code, dbLang, bodyLang, extra);
+}
+
+function apiSuccessJson(
+  req: Request,
+  code: ApiSuccessCode,
+  dbLang?: string | null,
+  bodyLang?: string | null,
+  extra?: Record<string, unknown>,
+) {
+  const locale = resolveRequestLocale(req, dbLang, bodyLang);
+  return {
+    message: apiSuccessMessage(locale, code),
+    code,
+    ...extra,
+  };
 }
 
 function normalizeLookupEmail(email: string): string {
@@ -2631,10 +3110,17 @@ async function fetchValidDiscountCode(
   code: string,
   eventId: number,
   organizerId: number,
-): Promise<{ discount: DiscountCodeRow } | { error: string }> {
+): Promise<
+  | { discount: DiscountCodeRow }
+  | {
+      error: string;
+      /** Localized via apiErrorJson so athletes don't see raw English. */
+      code: "discount_code_required" | "invalid_discount_code" | "discount_limit_reached";
+    }
+> {
   const normalized = String(code ?? "").trim();
   if (!normalized) {
-    return { error: "Discount code required" };
+    return { error: "Discount code required", code: "discount_code_required" };
   }
 
   const [rows] = await pool.query<RowDataPacket[]>(
@@ -2652,7 +3138,7 @@ async function fetchValidDiscountCode(
   );
 
   if (rows.length === 0) {
-    return { error: "Invalid or expired discount code" };
+    return { error: "Invalid or expired discount code", code: "invalid_discount_code" };
   }
 
   const discount = rows[0] as DiscountCodeRow;
@@ -2660,7 +3146,10 @@ async function fetchValidDiscountCode(
     discount.max_uses != null &&
     Number(discount.used_count) >= Number(discount.max_uses)
   ) {
-    return { error: "Discount code has reached its usage limit" };
+    return {
+      error: "Discount code has reached its usage limit",
+      code: "discount_limit_reached",
+    };
   }
 
   return { discount };
@@ -2674,12 +3163,14 @@ function mapCategoryWithCheckoutFees(
   cat: RowDataPacket,
   feePercent: number,
   feePresentation: ReturnType<typeof resolveFeePresentation>,
+  feeContext?: FeeContext | null,
 ) {
   const priceCents = Number(cat.price_cents);
   const breakdown = computeCheckoutBreakdown({
     listPriceCents: priceCents,
     serviceFeePercent: feePercent,
     feePresentation,
+    feeContext,
   });
   return {
     ...cat,
@@ -2732,7 +3223,8 @@ async function processPaymentRefund(opts: {
   const [[pay]] = await pool.query<RowDataPacket[]>(
     `SELECT id, registration_id, organizer_id, amount_cents, currency, status, provider,
             stripe_payment_intent_id, stripe_transfer_id, mercadopago_payment_id,
-            metadata_json, is_simulation
+            metadata_json, is_simulation, fee_plan_id, payment_method_type,
+            triboo_fee_cents, triboo_fee_iva_cents
      FROM payments WHERE id = ? LIMIT 1`,
     [opts.paymentId],
   );
@@ -2778,18 +3270,46 @@ async function processPaymentRefund(opts: {
     });
     mpRefundId = refund.id;
   } else if (pay.stripe_payment_intent_id && refundStripe) {
+    if (requiresManualRefund(pay.payment_method_type as string | null)) {
+      const err = new Error(
+        "OXXO and SPEI payments can't be refunded automatically — refund the athlete by bank transfer and mark it manually",
+      ) as Error & { code?: string };
+      err.code = "manual_refund_required";
+      throw err;
+    }
+    const refundRow = {
+      stripe_payment_intent_id: pay.stripe_payment_intent_id as string,
+      stripe_transfer_id: isSimPay ? null : (pay.stripe_transfer_id as string | null),
+      metadata_json: pay.metadata_json,
+      fee_plan_id: pay.fee_plan_id as number | null,
+    };
     const refundParams = buildStripeRefundParams(
       String(pay.stripe_payment_intent_id),
-      {
-        stripe_payment_intent_id: pay.stripe_payment_intent_id as string,
-        stripe_transfer_id: isSimPay
-          ? null
-          : (pay.stripe_transfer_id as string | null),
-        metadata_json: pay.metadata_json,
-      },
+      refundRow,
     );
     const refund = await refundStripe.refunds.create(refundParams);
     stripeRefundId = refund.id;
+    // v2 destination charges: hand back only Triboo's fee + IVA; processing stays covered.
+    const tribooRefund = v2TribooFeeRefundCents({
+      fee_plan_id: pay.fee_plan_id as number | null,
+      triboo_fee_cents: pay.triboo_fee_cents as number | null,
+      triboo_fee_iva_cents: pay.triboo_fee_iva_cents as number | null,
+    });
+    if (tribooRefund > 0 && isConnectDestinationPayment(refundRow)) {
+      const pi = await refundStripe.paymentIntents.retrieve(String(pay.stripe_payment_intent_id), {
+        expand: ["latest_charge"],
+      });
+      const charge = pi.latest_charge as Stripe.Charge | null;
+      const feeId =
+        typeof charge?.application_fee === "string"
+          ? charge.application_fee
+          : (charge?.application_fee?.id ?? null);
+      if (feeId) {
+        await refundStripe.applicationFees.createRefund(feeId, { amount: tribooRefund });
+      } else {
+        console.error("[refund] v2 payment without application fee", { paymentId: pay.id });
+      }
+    }
   } else if (pay.provider !== "mock") {
     throw new Error("Stripe refund unavailable for this payment");
   }
@@ -3269,8 +3789,10 @@ function parseElevationProfile(
 
 function isMysqlDuplicateEntry(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
-  const code = "code" in err ? String((err as { code?: unknown }).code ?? "") : "";
-  const errno = "errno" in err ? Number((err as { errno?: unknown }).errno) : NaN;
+  const code =
+    "code" in err ? String((err as { code?: unknown }).code ?? "") : "";
+  const errno =
+    "errno" in err ? Number((err as { errno?: unknown }).errno) : NaN;
   return code === "ER_DUP_ENTRY" || errno === 1062;
 }
 
@@ -3338,7 +3860,8 @@ async function buildCheckoutResponseForPayment(
   if (!meta) return null;
 
   const feePresentation: FeePresentation =
-    meta.feePresentation === "absorb_all" || meta.feePresentation === "pass_through"
+    meta.feePresentation === "absorb_all" ||
+    meta.feePresentation === "pass_through"
       ? meta.feePresentation
       : meta.breakdown?.mode === "absorb_all"
         ? "absorb_all"
@@ -3356,19 +3879,21 @@ async function buildCheckoutResponseForPayment(
     listPriceCents,
     serviceFeePercent: baseServiceFeePercent,
     feePresentation,
+    feeContext: await feeContextFromCheckoutMeta(meta, String(pay.provider || "stripe"), "card"),
+    tribooTotalOverrideCents: lockedTribooTotalCents(meta),
   });
   const selectedPlan = isMsiPlanMonths(meta.msiPlanMonths)
     ? meta.msiPlanMonths
     : null;
   const providerForMsi = String(pay.provider || "stripe");
-  const msiAvailable = resolveCheckoutMsiAvailable({
+  const msiAvailable =
+    (meta.paymentMethod == null || meta.paymentMethod === "card") &&
+    resolveCheckoutMsiAvailable({
     eventMsiEnabled:
       meta.msiEnabled === true || eventRowMsiEnabled(pay as RowDataPacket),
     provider: providerForMsi === "mock" ? "stripe" : providerForMsi,
     baseAthleteTotalCents: baseBreakdown.athleteTotalCents,
-    isGroup: Boolean(
-      (meta as { orderMode?: string }).orderMode === "group",
-    ),
+    isGroup: Boolean((meta as { orderMode?: string }).orderMode === "group"),
   });
 
   const baseResponse = (): RegistrationCheckoutResponse => ({
@@ -3403,6 +3928,23 @@ async function buildCheckoutResponseForPayment(
       msiAvailable,
       planMonths: selectedPlan,
     }),
+    ...(meta.feePlanId
+      ? {
+          paymentMethod: meta.paymentMethod ?? "card",
+          enabledPaymentMethods: meta.enabledPaymentMethods ?? ["card"],
+          feeBreakdown: meta.breakdown?.feeModel === "v2"
+            ? {
+                tribooFeeCents: meta.breakdown.tribooFeeCents ?? 0,
+                tribooFeeIvaCents: meta.breakdown.tribooFeeIvaCents ?? 0,
+                processorFeeCents: meta.breakdown.processorFeeCents ?? 0,
+                processorFeeIvaCents: meta.breakdown.processorFeeIvaCents ?? 0,
+                processor: (pay.provider === "mercadopago" ? "mercadopago" : "stripe") as
+                  | "stripe"
+                  | "mercadopago",
+              }
+            : null,
+        }
+      : {}),
   });
 
   // $0 / mock: resume returns checkout so the athlete can explicitly confirm.
@@ -3474,6 +4016,7 @@ async function buildCheckoutResponseForPayment(
       },
       eventTitle: pay.event_title as string | undefined,
       customerId: stripeCustomerId,
+      paymentMethod: meta.paymentMethod ?? null,
     });
     if (!isSim) {
       const connectMode = await resolveCheckoutConnectMode(
@@ -3492,8 +4035,11 @@ async function buildCheckoutResponseForPayment(
       }
       // mode === "platform": charge Triboo platform (manual SPEI settlement)
     }
+    piParams = await ensureCustomerForBankTransfer(stripe, piParams, athleteId);
     const pi = await stripe.paymentIntents.create(piParams, {
-      idempotencyKey: `pi_${paymentPublicUuid}`,
+      idempotencyKey: meta.piAttempt
+        ? `pi_${paymentPublicUuid}_a${meta.piAttempt}`
+        : `pi_${paymentPublicUuid}`,
     });
     clientSecret = pi.client_secret;
     await pool.query<ResultSetHeader>(
@@ -3600,12 +4146,14 @@ async function deliverRegistrationConfirmedEmail(
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT r.registration_number, r.status, r.guest_claim_token, r.is_simulation,
             a.id AS athlete_id, a.email AS athlete_email, a.first_name AS athlete_first_name,
-            a.preferred_language,
+            a.last_name AS athlete_last_name, a.preferred_language,
             e.title AS event_title,
+            o.name AS organizer_name,
             ec.name AS category_name
      FROM registrations r
      JOIN athletes a ON a.id = r.athlete_id AND a.deleted_at IS NULL
      JOIN events e ON e.id = r.event_id
+     JOIN organizers o ON o.id = e.organizer_id
      JOIN event_categories ec ON ec.id = r.event_category_id
      WHERE r.id = ? AND r.deleted_at IS NULL
      LIMIT 1`,
@@ -3650,6 +4198,38 @@ async function deliverRegistrationConfirmedEmail(
   const guestClaimUrl = guestClaimToken
     ? `${APP_URL.replace(/\/$/, "")}/login?claimToken=${encodeURIComponent(guestClaimToken)}`
     : null;
+
+  const [waiverTitleRows] = await pool.query<RowDataPacket[]>(
+    `SELECT ew.id, ew.title, rws.acceptance_pdf_url
+     FROM registration_waiver_signatures rws
+     JOIN event_waivers ew ON ew.id = rws.waiver_id
+     WHERE rws.registration_id = ?
+       AND (rws.signature_data IS NULL OR rws.signature_data NOT LIKE 'WAIVED_BY_STAFF%')
+     ORDER BY ew.sort_order ASC, ew.id ASC`,
+    [registrationId],
+  );
+
+  const athleteFullName = [reg.athlete_first_name, reg.athlete_last_name]
+    .map((p) => String(p ?? "").trim())
+    .filter(Boolean)
+    .join(" ");
+
+  const stamped = await stampRegistrationWaiverAcceptancePdfs(
+    pool,
+    registrationId,
+    {
+      locale: locale === "en" ? "en" : "es",
+      athleteFullName:
+        athleteFullName || String(reg.athlete_first_name || "Athlete"),
+      eventTitle: String(reg.event_title),
+      categoryName: String(reg.category_name),
+      registrationNumber: String(reg.registration_number),
+      organizerName: reg.organizer_name ? String(reg.organizer_name) : null,
+    },
+  );
+
+  const acceptedWaiverTitles = waiverTitleRows.map((w) => String(w.title));
+
   const mail = buildRegistrationConfirmedEmail({
     locale,
     firstName: String(reg.athlete_first_name || "Atleta"),
@@ -3660,6 +4240,9 @@ async function deliverRegistrationConfirmedEmail(
     purchasedExtras,
     guestClaimUrl,
     isSimulation: Number(reg.is_simulation) === 1,
+    acceptedWaiverTitles,
+    waiverAcceptanceAttached: stamped.length > 0,
+    organizerName: reg.organizer_name ? String(reg.organizer_name) : null,
   });
 
   let queueId: number | null = null;
@@ -3687,6 +4270,11 @@ async function deliverRegistrationConfirmedEmail(
       subject: mail.subject,
       html: mail.html,
       text: mail.text,
+      attachments: stamped.map((s) => ({
+        filename: s.filename,
+        content: s.bytes,
+        contentType: "application/pdf",
+      })),
     });
 
     await pool.query<ResultSetHeader>(
@@ -3917,6 +4505,7 @@ async function finalizeRegistrationAfterPayment(
   registration?: RowDataPacket;
   order?: ReturnType<typeof formatGroupOrderResponse>;
   error?: string;
+  code?: string;
 }> {
   if (pi.status !== "succeeded") {
     return {
@@ -3950,7 +4539,11 @@ async function finalizeRegistrationAfterPayment(
 
     if (payRows.length === 0) {
       await conn.rollback();
-      return { success: false, error: "Checkout not found" };
+      return {
+        success: false,
+        error: "Checkout not found",
+        code: "checkout_not_found",
+      };
     }
 
     const pay = payRows[0];
@@ -3986,11 +4579,7 @@ async function finalizeRegistrationAfterPayment(
     }
 
     const storedPiId = pay.stripe_payment_intent_id as string | null;
-    if (
-      pay.provider !== "mercadopago" &&
-      storedPiId &&
-      storedPiId !== pi.id
-    ) {
+    if (pay.provider !== "mercadopago" && storedPiId && storedPiId !== pi.id) {
       return failFinalize("Payment intent mismatch");
     }
 
@@ -4044,8 +4633,10 @@ async function finalizeRegistrationAfterPayment(
             end_date: (groupEventWindow?.end_date as string | null) ?? null,
           },
           {
-            registration_opens_at: (cat.registration_opens_at as string | null) ?? null,
-            registration_closes_at: (cat.registration_closes_at as string | null) ?? null,
+            registration_opens_at:
+              (cat.registration_opens_at as string | null) ?? null,
+            registration_closes_at:
+              (cat.registration_closes_at as string | null) ?? null,
           },
         );
         if (groupWindowErr) {
@@ -4076,6 +4667,7 @@ async function finalizeRegistrationAfterPayment(
           pay.id,
         ],
       );
+      await releaseCapacityHolds(conn, Number(pay.id));
       await conn.commit();
       const firstReg = groupResult.registrations?.[0];
       const orderPublicUuid =
@@ -4119,10 +4711,23 @@ async function finalizeRegistrationAfterPayment(
       if (waiverSignatures.length === 0) {
         return failFinalize("Waiver acceptance required");
       }
+      const [[athleteDobRow]] = await conn.query<RowDataPacket[]>(
+        "SELECT date_of_birth FROM athletes WHERE id = ? LIMIT 1",
+        [athleteId],
+      );
+      const [[eventStartRow]] = await conn.query<RowDataPacket[]>(
+        "SELECT start_date FROM events WHERE id = ? LIMIT 1",
+        [eventId],
+      );
       const waiverValidation = await validateWaiverSignaturesForEvent(
         conn as unknown as Pool,
         eventId,
         waiverSignatures,
+        {
+          categoryId: Number(meta.categoryId),
+          dateOfBirth: athleteDobRow?.date_of_birth ?? null,
+          eventStartDate: eventStartRow?.start_date ?? null,
+        },
       );
       if ("error" in waiverValidation) {
         return failFinalize(waiverValidation.error);
@@ -4400,6 +5005,7 @@ async function finalizeRegistrationAfterPayment(
       [eventId],
     );
 
+    await releaseCapacityHolds(conn, Number(pay.id));
     await conn.commit();
 
     await deliverRegistrationConfirmedEmail(registrationId);
@@ -4432,6 +5038,7 @@ async function confirmRegistrationPayment(
   registration?: RowDataPacket;
   order?: ReturnType<typeof formatGroupOrderResponse>;
   error?: string;
+  code?: string;
   requiresAction?: boolean;
   clientSecret?: string;
 }> {
@@ -4443,7 +5050,11 @@ async function confirmRegistrationPayment(
     [paymentPublicUuid, athleteId],
   );
   if (payRows.length === 0) {
-    return { success: false, error: "Checkout not found" };
+    return {
+      success: false,
+      error: "Checkout not found",
+      code: "checkout_not_found",
+    };
   }
   const pay = payRows[0];
   const isSimPay = Number(pay.is_simulation) === 1;
@@ -4486,7 +5097,8 @@ async function confirmRegistrationPayment(
     }
     return {
       success: false,
-      error: "This checkout session is outdated. Please start again.",
+      error: apiErrorMessage("en", "checkout_outdated"),
+      code: "checkout_outdated",
     };
   }
 
@@ -4742,7 +5354,6 @@ function buildApp() {
     }
   });
 
-
   app.use(cdnAwareJsonBodyParser);
   app.use(express.urlencoded({ extended: true }));
   app.use(dbUnavailable);
@@ -4785,6 +5396,195 @@ function buildApp() {
     newPublicUuid,
     getStripeTestClient,
   });
+  // ── Fee plans (v2 commissions) ────────────────────────────────────────────
+  app.get(
+    "/api/fee-plans/default",
+    asyncHandler(async (_req, res) => {
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT id FROM fee_plans WHERE is_default = 1 AND archived_at IS NULL ORDER BY id DESC LIMIT 1`,
+      );
+      const plan = rows[0]?.id ? await loadFeePlanById(pool, Number(rows[0].id)) : null;
+      res.json({ plan });
+    }),
+  );
+
+  app.get(
+    "/api/admin/fee-plans",
+    requireAdmin,
+    asyncHandler(async (_req, res) => {
+      const rows = await listFeePlans(pool);
+      res.json({
+        plans: rows.map((row) => ({
+          ...feePlanFromRow(row),
+          isDefault: Number(row.is_default) === 1,
+          archivedAt: row.archived_at ?? null,
+          supersedesPlanId: row.supersedes_plan_id ?? null,
+          eventCount: Number(row.event_count ?? 0),
+          createdAt: row.created_at,
+        })),
+      });
+    }),
+  );
+
+  /** Plans are immutable: "editing" creates a new version of the same code. */
+  app.post(
+    "/api/admin/fee-plans",
+    requireAdmin,
+    asyncHandler(async (req: AuthedRequest, res) => {
+      const body = req.body ?? {};
+      const code = String(body.code ?? "").trim().toLowerCase();
+      const name = String(body.name ?? "").trim();
+      const tribooPercent = Number(body.tribooPercent);
+      const tribooFixedCents = Math.round(Number(body.tribooFixedCents));
+      const ivaRate = body.ivaRate == null ? 0.16 : Number(body.ivaRate);
+      if (!/^[a-z0-9_]{2,64}$/.test(code) || !name) {
+        return res.status(400).json({ error: "code (a-z0-9_) and name are required" });
+      }
+      if (
+        !Number.isFinite(tribooPercent) || tribooPercent < 0 || tribooPercent > 50 ||
+        !Number.isFinite(tribooFixedCents) || tribooFixedCents < 0 || tribooFixedCents > 100_000 ||
+        !Number.isFinite(ivaRate) || ivaRate < 0 || ivaRate > 0.5
+      ) {
+        return res.status(400).json({ error: "Invalid plan rates" });
+      }
+      const rawRates = body.processorRates as Record<string, Record<string, { percent?: unknown }>> | undefined;
+      const tooHigh = Object.values(rawRates ?? {}).some((methods) =>
+        Object.values(methods ?? {}).some((r) => Number(r?.percent) > MAX_PROCESSOR_PERCENT),
+      );
+      if (tooHigh) {
+        return res.status(400).json({ error: `Processor percent must be ≤ ${MAX_PROCESSOR_PERCENT}` });
+      }
+      const processorRates = parseProcessorRates(body.processorRates);
+      const [[ver]] = await pool.query<RowDataPacket[]>(
+        `SELECT COALESCE(MAX(version), 0) AS v FROM fee_plans WHERE code = ?`,
+        [code],
+      );
+      const version = Number(ver?.v ?? 0) + 1;
+      const supersedesPlanId =
+        body.supersedesPlanId != null && Number(body.supersedesPlanId) > 0
+          ? Number(body.supersedesPlanId)
+          : null;
+      const makeDefault = body.makeDefault === true;
+      const conn = await pool.getConnection();
+      try {
+        await conn.beginTransaction();
+        if (makeDefault) {
+          await conn.query(`UPDATE fee_plans SET is_default = 0 WHERE is_default = 1`);
+        }
+        const [ins] = await conn.query<ResultSetHeader>(
+          `INSERT INTO fee_plans (code, version, name, triboo_percent, triboo_fixed_cents, iva_rate,
+             processor_rates_json, is_default, supersedes_plan_id, created_by_admin_id)
+           VALUES (?,?,?,?,?,?,?,?,?,?)`,
+          [
+            code,
+            version,
+            name.slice(0, 120),
+            tribooPercent,
+            tribooFixedCents,
+            ivaRate,
+            JSON.stringify(processorRates),
+            makeDefault ? 1 : 0,
+            supersedesPlanId,
+            req.auth!.id,
+          ],
+        );
+        await conn.commit();
+        const plan = await loadFeePlanById(pool, ins.insertId);
+        res.status(201).json({ plan });
+      } catch (err) {
+        await conn.rollback();
+        if (isMysqlDuplicateEntry(err)) {
+          return res.status(409).json({ error: "Another version was just created — reload and retry" });
+        }
+        throw err;
+      } finally {
+        conn.release();
+      }
+    }),
+  );
+
+  app.post(
+    "/api/admin/fee-plans/:planId/default",
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const planId = Number(req.params.planId);
+      const [[row]] = await pool.query<RowDataPacket[]>(
+        `SELECT id, archived_at FROM fee_plans WHERE id = ? LIMIT 1`,
+        [planId],
+      );
+      if (!row) return res.status(404).json({ error: "Fee plan not found" });
+      if (row.archived_at) {
+        return res.status(409).json({ error: "Archived plans cannot be the default" });
+      }
+      await pool.query(`UPDATE fee_plans SET is_default = IF(id = ?, 1, 0)`, [planId]);
+      res.json({ ok: true });
+    }),
+  );
+
+  app.post(
+    "/api/admin/fee-plans/:planId/archive",
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const planId = Number(req.params.planId);
+      // Never leave the platform without a default (new events would fall back to legacy %).
+      const [r] = await pool.query<ResultSetHeader>(
+        `UPDATE fee_plans SET archived_at = NOW() WHERE id = ? AND archived_at IS NULL AND is_default = 0`,
+        [planId],
+      );
+      if (r.affectedRows === 0) {
+        const [[row]] = await pool.query<RowDataPacket[]>(
+          `SELECT is_default FROM fee_plans WHERE id = ? LIMIT 1`,
+          [planId],
+        );
+        if (row && Number(row.is_default) === 1) {
+          return res.status(409).json({ error: "Make another plan the default before archiving this one" });
+        }
+      }
+      if (r.affectedRows === 0) return res.status(404).json({ error: "Fee plan not found" });
+      res.json({ ok: true });
+    }),
+  );
+
+  /** Assign a plan to one event (null = legacy percentage). Past payments keep their snapshot. */
+  app.put(
+    "/api/admin/events/:eventId/fee-plan",
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const eventId = Number(req.params.eventId);
+      const raw = req.body?.feePlanId;
+      const feePlanId = raw == null ? null : Number(raw);
+      if (feePlanId != null && !(await loadFeePlanById(pool, feePlanId))) {
+        return res.status(400).json({ error: "Fee plan not found" });
+      }
+      const [r] = await pool.query<ResultSetHeader>(
+        `UPDATE events SET fee_plan_id = ? WHERE id = ? AND deleted_at IS NULL`,
+        [feePlanId, eventId],
+      );
+      if (r.affectedRows === 0) return res.status(404).json(apiErrorJson(req, "event_not_found"));
+      res.json({ ok: true, feePlanId });
+    }),
+  );
+
+  /** Custom plan for an organizer's future events (null = platform default). */
+  app.put(
+    "/api/admin/organizers/:organizerId/fee-plan",
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const organizerId = Number(req.params.organizerId);
+      const raw = req.body?.feePlanId;
+      const feePlanId = raw == null ? null : Number(raw);
+      if (feePlanId != null && !(await loadFeePlanById(pool, feePlanId))) {
+        return res.status(400).json({ error: "Fee plan not found" });
+      }
+      const [r] = await pool.query<ResultSetHeader>(
+        `UPDATE organizers SET fee_plan_id = ? WHERE id = ?`,
+        [feePlanId, organizerId],
+      );
+      if (r.affectedRows === 0) return res.status(404).json({ error: "Organizer not found" });
+      res.json({ ok: true, feePlanId });
+    }),
+  );
+
   registerStaffPortalRoutes(app, {
     pool,
     requireAdmin,
@@ -4929,9 +5729,9 @@ function registerHealthRoutes(app: express.Express) {
     res.json(getClerkConfigDiagnostics());
   });
 
-  app.get("/api/config/payments", (_req, res) => {
+  app.get("/api/config/payments", (req, res) => {
     if (!isStripeConfigured()) {
-      return res.status(503).json({ error: "Stripe is not configured" });
+      return res.status(503).json(apiErrorJson(req, "stripe_not_configured"));
     }
     res.json({
       publishableKey: getStripePublishableKey(),
@@ -4980,9 +5780,9 @@ function respondAthleteAuthRateLimited(
   if (check.ok === false) {
     res.setHeader("Retry-After", String(check.retryAfterSec));
     res.status(429).json({
-      error: "Too many attempts. Please try again later.",
-      code: "rate_limited",
-      retryAfterSec: check.retryAfterSec,
+      ...authErrorJson(req, "rate_limited", undefined, req.body?.locale, {
+        retryAfterSec: check.retryAfterSec,
+      }),
     });
     return true;
   }
@@ -4996,7 +5796,16 @@ function registerAuthRoutes(app: express.Express) {
       .trim()
       .toLowerCase();
     if (!email || !/.+@.+\..+/.test(email)) {
-      return res.status(400).json({ error: "Valid email required" });
+      return res
+        .status(400)
+        .json(
+          apiErrorJson(
+            req,
+            "valid_email_required",
+            undefined,
+            req.body?.locale,
+          ),
+        );
     }
     const [rows] = await pool.query<RowDataPacket[]>(
       `SELECT id, password_hash, google_id, apple_id, facebook_id, clerk_user_id
@@ -5020,6 +5829,166 @@ function registerAuthRoutes(app: express.Express) {
     });
   });
 
+  /** Passwordless: send email OTP for an existing athlete account. */
+  app.post("/api/auth/athlete/request-otp", async (req, res) => {
+    if (respondAthleteAuthRateLimited(req, res, "request-otp")) return;
+    const email = String(req.body?.email || "")
+      .trim()
+      .toLowerCase();
+    if (!email || !/.+@.+\..+/.test(email)) {
+      return res
+        .status(400)
+        .json(
+          authErrorJson(
+            req,
+            "valid_email_required",
+            undefined,
+            req.body?.locale,
+          ),
+        );
+    }
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT id, email, first_name, preferred_language, google_id, apple_id,
+              facebook_id, clerk_user_id, password_hash
+       FROM athletes
+       WHERE email = ? AND status = 'active' AND deleted_at IS NULL
+       LIMIT 1`,
+      [email],
+    );
+    if (rows.length === 0) {
+      return res
+        .status(404)
+        .json(
+          authErrorJson(req, "account_not_found", undefined, req.body?.locale),
+        );
+    }
+    const athlete = rows[0];
+    const hasSocial = Boolean(
+      athlete.google_id ||
+      athlete.apple_id ||
+      athlete.facebook_id ||
+      athlete.clerk_user_id,
+    );
+    if (hasSocial && !athlete.password_hash) {
+      // Social-only accounts should use Clerk OAuth, not email OTP.
+      return res
+        .status(409)
+        .json(
+          authErrorJson(
+            req,
+            "social_account_exists",
+            athlete.preferred_language as string | undefined,
+            req.body?.locale,
+          ),
+        );
+    }
+    const locale = resolveRequestLocale(
+      req,
+      athlete.preferred_language as string | undefined,
+      req.body?.locale,
+    );
+    const code = await createOtp(
+      "athlete",
+      athlete.id as number,
+      "login",
+      req.ip,
+    );
+    await deliverOtpEmail({
+      to: email,
+      locale,
+      firstName: String(athlete.first_name || "Athlete"),
+      code,
+      logTag: "athlete-login-otp",
+    });
+    res.json({
+      ok: true,
+      email,
+      ...apiSuccessJson(
+        req,
+        "verification_code_sent",
+        undefined,
+        req.body?.locale,
+      ),
+    });
+  });
+
+  /** Passwordless: verify email OTP and issue session. */
+  app.post("/api/auth/athlete/verify-otp", async (req, res) => {
+    if (respondAthleteAuthRateLimited(req, res, "verify-otp")) return;
+    const email = String(req.body?.email || "")
+      .trim()
+      .toLowerCase();
+    const code = String(req.body?.code || "").trim();
+    if (!email || !code) {
+      return res
+        .status(400)
+        .json(
+          authErrorJson(
+            req,
+            "email_and_code_required",
+            undefined,
+            req.body?.locale,
+          ),
+        );
+    }
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT id, email, first_name, last_name, date_of_birth, gender, avatar_url,
+              preferred_language, preferred_theme, last_login_at, status
+       FROM athletes
+       WHERE email = ? AND deleted_at IS NULL
+       LIMIT 1`,
+      [email],
+    );
+    if (rows.length === 0 || rows[0].status !== "active") {
+      return res
+        .status(401)
+        .json(
+          authErrorJson(
+            req,
+            "invalid_or_expired_code",
+            undefined,
+            req.body?.locale,
+          ),
+        );
+    }
+    const athlete = rows[0];
+    const loginOk = await consumeOtp(
+      "athlete",
+      athlete.id as number,
+      code,
+      "login",
+    );
+    const registerOk = loginOk
+      ? false
+      : await consumeOtp("athlete", athlete.id as number, code, "register");
+    if (!loginOk && !registerOk) {
+      return res
+        .status(401)
+        .json(
+          authErrorJson(
+            req,
+            "invalid_or_expired_code",
+            athlete.preferred_language as string | undefined,
+            req.body?.locale,
+          ),
+        );
+    }
+    await pool.query<ResultSetHeader>(
+      `UPDATE athletes SET email_verified_at = COALESCE(email_verified_at, NOW()) WHERE id = ?`,
+      [athlete.id],
+    );
+    const locale = resolveRequestLocale(
+      req,
+      athlete.preferred_language as string | undefined,
+      req.body?.locale,
+    );
+    const session = await issueAthleteSession(athlete, req, {
+      welcomeIfFirst: registerOk,
+      locale,
+    });
+    res.json({ ...session, isNew: registerOk });
+  });
+
   app.post("/api/auth/athlete/register", async (req, res) => {
     if (respondAthleteAuthRateLimited(req, res, "register")) return;
     const email = String(req.body?.email || "")
@@ -5031,7 +6000,12 @@ function registerAuthRoutes(app: express.Express) {
     const lastName = String(
       req.body?.lastName ?? req.body?.last_name ?? "",
     ).trim();
-    const password = String(req.body?.password || "");
+    const passwordRaw = req.body?.password;
+    const password =
+      passwordRaw === undefined || passwordRaw === null
+        ? ""
+        : String(passwordRaw);
+    const passwordless = password.length === 0;
     const dateOfBirth = String(
       req.body?.dateOfBirth ?? req.body?.date_of_birth ?? "",
     ).trim();
@@ -5042,31 +6016,55 @@ function registerAuthRoutes(app: express.Express) {
         : String(genderRaw);
 
     if (!email || !/.+@.+\..+/.test(email)) {
-      return res.status(400).json({ error: "Valid email required" });
+      return res
+        .status(400)
+        .json(
+          authErrorJson(
+            req,
+            "valid_email_required",
+            undefined,
+            req.body?.locale,
+          ),
+        );
     }
     if (!firstName || !lastName) {
-      return res.status(400).json({ error: "First and last name required" });
+      return res
+        .status(400)
+        .json(apiErrorJson(req, "names_required", undefined, req.body?.locale));
     }
     if (!dateOfBirth || !/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth)) {
       return res
         .status(400)
-        .json({ error: "date_of_birth required (YYYY-MM-DD)" });
+        .json(
+          apiErrorJson(
+            req,
+            "date_of_birth_required",
+            undefined,
+            req.body?.locale,
+          ),
+        );
     }
     if (
       gender &&
       !["male", "female", "other", "prefer_not_to_say"].includes(gender)
     ) {
-      return res.status(400).json({ error: "invalid gender" });
-    }
-    const policy = validateAthletePassword(password);
-    if (!policy.valid) {
       return res
         .status(400)
-        .json({ error: "Password does not meet security requirements" });
+        .json(apiErrorJson(req, "invalid_gender", undefined, req.body?.locale));
+    }
+    if (!passwordless) {
+      const policy = validateAthletePassword(password);
+      if (!policy.valid) {
+        return res
+          .status(400)
+          .json(
+            apiErrorJson(req, "password_policy", undefined, req.body?.locale),
+          );
+      }
     }
 
     const [existing] = await pool.query<RowDataPacket[]>(
-      `SELECT id, password_hash, google_id, apple_id, clerk_user_id, status, deleted_at
+      `SELECT id, password_hash, google_id, apple_id, facebook_id, clerk_user_id, status, deleted_at
        FROM athletes WHERE email = ? LIMIT 1`,
       [email],
     );
@@ -5082,19 +6080,31 @@ function registerAuthRoutes(app: express.Express) {
             row.facebook_id ||
             row.clerk_user_id)
         ) {
-          return res.status(409).json({
-            error:
-              "This email is linked to social sign-in. Use Google, Facebook, or your linked provider, or reset your password to add one.",
-            code: "social_account_exists",
-          });
+          return res
+            .status(409)
+            .json(
+              authErrorJson(
+                req,
+                "social_account_exists",
+                row.preferred_language as string | undefined,
+                req.body?.locale,
+              ),
+            );
         }
         return res
           .status(409)
-          .json({ error: "An account with this email already exists" });
+          .json(
+            authErrorJson(req, "account_exists", undefined, req.body?.locale),
+          );
       }
 
       const locale = resolveRequestLocale(req, undefined, req.body?.locale);
-      const passwordHash = await hashAthletePassword(password);
+      const theme = normalizeTheme(
+        (req.body?.theme ?? req.body?.preferred_theme) as string | undefined,
+      );
+      const passwordHash = passwordless
+        ? null
+        : await hashAthletePassword(password);
       await pool.query<ResultSetHeader>(
         `UPDATE athletes SET
            status = 'active',
@@ -5102,11 +6112,12 @@ function registerAuthRoutes(app: express.Express) {
            first_name = ?,
            last_name = ?,
            password_hash = ?,
-           password_set_at = NOW(),
+           password_set_at = ${passwordless ? "NULL" : "NOW()"},
            date_of_birth = ?,
            gender = ?,
            preferred_language = ?,
-           email_verified_at = COALESCE(email_verified_at, NOW())
+           preferred_theme = ?,
+           email_verified_at = ${passwordless ? "NULL" : "COALESCE(email_verified_at, NOW())"}
          WHERE id = ?`,
         [
           firstName,
@@ -5115,13 +6126,41 @@ function registerAuthRoutes(app: express.Express) {
           dateOfBirth,
           gender,
           locale,
+          theme,
           row.id,
         ],
       );
 
+      if (passwordless) {
+        const code = await createOtp(
+          "athlete",
+          row.id as number,
+          "register",
+          req.ip,
+        );
+        await deliverOtpEmail({
+          to: email,
+          locale,
+          firstName,
+          code,
+          logTag: "athlete-register-otp",
+        });
+        return res.json({
+          ok: true,
+          requiresOtp: true,
+          email,
+          ...apiSuccessJson(
+            req,
+            "verification_code_sent",
+            undefined,
+            req.body?.locale,
+          ),
+        });
+      }
+
       const [reactivated] = await pool.query<RowDataPacket[]>(
         `SELECT id, email, first_name, last_name, date_of_birth, gender, avatar_url,
-                preferred_language, last_login_at
+                preferred_language, preferred_theme, last_login_at
          FROM athletes WHERE id = ? LIMIT 1`,
         [row.id],
       );
@@ -5133,27 +6172,71 @@ function registerAuthRoutes(app: express.Express) {
     }
 
     const locale = resolveRequestLocale(req, undefined, req.body?.locale);
-    const passwordHash = await hashAthletePassword(password);
-    const [ins] = await pool.query<ResultSetHeader>(
-      `INSERT INTO athletes (
-         public_uuid, email, email_verified_at, password_hash, password_set_at,
-         first_name, last_name, date_of_birth, gender, preferred_language
-       ) VALUES (?, ?, NOW(), ?, NOW(), ?, ?, ?, ?, ?)`,
-      [
-        newPublicUuid(),
-        email,
-        passwordHash,
-        firstName,
-        lastName,
-        dateOfBirth,
-        gender,
-        locale,
-      ],
+    const theme = normalizeTheme(
+      (req.body?.theme ?? req.body?.preferred_theme) as string | undefined,
     );
+    const passwordHash = passwordless
+      ? null
+      : await hashAthletePassword(password);
+    const [ins] = await pool.query<ResultSetHeader>(
+      passwordless
+        ? `INSERT INTO athletes (
+             public_uuid, email, email_verified_at, password_hash, password_set_at,
+             first_name, last_name, date_of_birth, gender, preferred_language, preferred_theme
+           ) VALUES (?, ?, NULL, NULL, NULL, ?, ?, ?, ?, ?, ?)`
+        : `INSERT INTO athletes (
+             public_uuid, email, email_verified_at, password_hash, password_set_at,
+             first_name, last_name, date_of_birth, gender, preferred_language, preferred_theme
+           ) VALUES (?, ?, NOW(), ?, NOW(), ?, ?, ?, ?, ?, ?)`,
+      passwordless
+        ? [
+            newPublicUuid(),
+            email,
+            firstName,
+            lastName,
+            dateOfBirth,
+            gender,
+            locale,
+            theme,
+          ]
+        : [
+            newPublicUuid(),
+            email,
+            passwordHash,
+            firstName,
+            lastName,
+            dateOfBirth,
+            gender,
+            locale,
+            theme,
+          ],
+    );
+
+    if (passwordless) {
+      const code = await createOtp("athlete", ins.insertId, "register", req.ip);
+      await deliverOtpEmail({
+        to: email,
+        locale,
+        firstName,
+        code,
+        logTag: "athlete-register-otp",
+      });
+      return res.json({
+        ok: true,
+        requiresOtp: true,
+        email,
+        ...apiSuccessJson(
+          req,
+          "verification_code_sent",
+          undefined,
+          req.body?.locale,
+        ),
+      });
+    }
 
     const [created] = await pool.query<RowDataPacket[]>(
       `SELECT id, email, first_name, last_name, date_of_birth, gender, avatar_url,
-              preferred_language, last_login_at
+              preferred_language, preferred_theme, last_login_at
        FROM athletes WHERE id = ? LIMIT 1`,
       [ins.insertId],
     );
@@ -5171,34 +6254,93 @@ function registerAuthRoutes(app: express.Express) {
       .toLowerCase();
     const password = String(req.body?.password || "");
     if (!email || !password) {
-      return res.status(400).json({ error: "Email and password required" });
+      return res
+        .status(400)
+        .json(
+          authErrorJson(
+            req,
+            "email_and_password_required",
+            undefined,
+            req.body?.locale,
+          ),
+        );
     }
 
     const [rows] = await pool.query<RowDataPacket[]>(
       `SELECT id, email, first_name, last_name, date_of_birth, gender, avatar_url,
-              preferred_language, last_login_at, password_hash, status
+              preferred_language, preferred_theme, last_login_at, password_hash, status,
+              google_id, apple_id, facebook_id, clerk_user_id
        FROM athletes WHERE email = ? AND deleted_at IS NULL LIMIT 1`,
       [email],
     );
     if (rows.length === 0 || rows[0].status !== "active") {
-      return res.status(401).json({ error: "Invalid email or password" });
+      return res
+        .status(401)
+        .json(
+          authErrorJson(
+            req,
+            "invalid_credentials",
+            undefined,
+            req.body?.locale,
+          ),
+        );
     }
     const athlete = rows[0];
     if (!athlete.password_hash) {
+      const hasSocial = Boolean(
+        athlete.google_id ||
+        athlete.apple_id ||
+        athlete.facebook_id ||
+        athlete.clerk_user_id,
+      );
+      if (hasSocial) {
+        return res
+          .status(409)
+          .json(
+            authErrorJson(
+              req,
+              "social_account_exists",
+              athlete.preferred_language as string | undefined,
+              req.body?.locale,
+            ),
+          );
+      }
       const locale = resolveRequestLocale(
         req,
         athlete.preferred_language as string | undefined,
         req.body?.locale,
       );
-      try {
-        await queueAthletePasswordReset(athlete, req, locale);
-      } catch (err) {
-        console.error("[auth] password reset queue failed:", err);
-      }
+      const code = await createOtp(
+        "athlete",
+        athlete.id as number,
+        "login",
+        req.ip,
+      );
+      await deliverOtpEmail({
+        to: email,
+        locale,
+        firstName: String(athlete.first_name || "Athlete"),
+        code,
+        logTag: "athlete-login-otp-legacy",
+      });
       return res.status(403).json({
-        error:
-          "Password not set for this account. We sent you an email to create one.",
-        code: "password_not_set",
+        ok: true,
+        requiresOtp: true,
+        email,
+        ...authErrorJson(
+          req,
+          "otp_required",
+          athlete.preferred_language as string | undefined,
+          req.body?.locale,
+        ),
+        message: apiSuccessMessage(
+          resolveRequestLocale(
+            req,
+            athlete.preferred_language as string | undefined,
+            req.body?.locale,
+          ),
+          "verification_code_sent",
+        ),
       });
     }
 
@@ -5207,7 +6349,16 @@ function registerAuthRoutes(app: express.Express) {
       athlete.password_hash as string,
     );
     if (!valid) {
-      return res.status(401).json({ error: "Invalid email or password" });
+      return res
+        .status(401)
+        .json(
+          authErrorJson(
+            req,
+            "invalid_credentials",
+            athlete.preferred_language as string | undefined,
+            req.body?.locale,
+          ),
+        );
     }
 
     const session = await issueAthleteSession(athlete, req, {
@@ -5222,18 +6373,53 @@ function registerAuthRoutes(app: express.Express) {
       .trim()
       .toLowerCase();
     if (!email || !/.+@.+\..+/.test(email)) {
-      return res.status(400).json({ error: "Valid email required" });
+      return res
+        .status(400)
+        .json(
+          apiErrorJson(
+            req,
+            "valid_email_required",
+            undefined,
+            req.body?.locale,
+          ),
+        );
     }
 
     const locale = resolveRequestLocale(req, undefined, req.body?.locale);
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT id, email, first_name, preferred_language
+      `SELECT id, email, first_name, preferred_language, password_hash,
+              google_id, apple_id, facebook_id, clerk_user_id
        FROM athletes WHERE email = ? AND status = 'active' AND deleted_at IS NULL LIMIT 1`,
       [email],
     );
     if (rows.length > 0) {
+      const athlete = rows[0];
+      const hasSocial = Boolean(
+        athlete.google_id ||
+        athlete.apple_id ||
+        athlete.facebook_id ||
+        athlete.clerk_user_id,
+      );
       try {
-        await queueAthletePasswordReset(rows[0], req, locale);
+        if (!athlete.password_hash && hasSocial) {
+          // Social-only: do not email password reset or OTP (use Clerk).
+        } else if (!athlete.password_hash) {
+          const code = await createOtp(
+            "athlete",
+            athlete.id as number,
+            "login",
+            req.ip,
+          );
+          await deliverOtpEmail({
+            to: email,
+            locale,
+            firstName: String(athlete.first_name || "Athlete"),
+            code,
+            logTag: "athlete-forgot-as-otp",
+          });
+        } else {
+          await queueAthletePasswordReset(athlete, req, locale);
+        }
       } catch (err) {
         console.error("[auth] forgot-password email failed:", err);
       }
@@ -5241,8 +6427,12 @@ function registerAuthRoutes(app: express.Express) {
 
     res.json({
       ok: true,
-      message:
-        "If an account exists for that email, we sent password reset instructions.",
+      ...apiSuccessJson(
+        req,
+        "forgot_password_instructions_sent",
+        undefined,
+        req.body?.locale,
+      ),
     });
   });
 
@@ -5254,18 +6444,31 @@ function registerAuthRoutes(app: express.Express) {
     const code = String(req.body?.code ?? req.body?.token ?? "").trim();
     const password = String(req.body?.password || "");
     if (!email || !/.+@.+\..+/.test(email)) {
-      return res.status(400).json({ error: "Valid email required" });
+      return res
+        .status(400)
+        .json(
+          apiErrorJson(
+            req,
+            "valid_email_required",
+            undefined,
+            req.body?.locale,
+          ),
+        );
     }
     if (!/^\d{6}$/.test(code)) {
       return res
         .status(400)
-        .json({ error: "Valid 6-digit reset code required" });
+        .json(
+          apiErrorJson(req, "reset_code_required", undefined, req.body?.locale),
+        );
     }
     const policy = validateAthletePassword(password);
     if (!policy.valid) {
       return res
         .status(400)
-        .json({ error: "Password does not meet security requirements" });
+        .json(
+          apiErrorJson(req, "password_policy", undefined, req.body?.locale),
+        );
     }
 
     const tokenHash = sha256(code);
@@ -5278,7 +6481,16 @@ function registerAuthRoutes(app: express.Express) {
       [email, tokenHash],
     );
     if (resetRows.length === 0) {
-      return res.status(400).json({ error: "Invalid or expired reset code" });
+      return res
+        .status(400)
+        .json(
+          apiErrorJson(
+            req,
+            "invalid_or_expired_reset_code",
+            undefined,
+            req.body?.locale,
+          ),
+        );
     }
 
     const reset = resetRows[0];
@@ -5294,7 +6506,7 @@ function registerAuthRoutes(app: express.Express) {
     );
 
     const [athleteRows] = await pool.query<RowDataPacket[]>(
-      `SELECT id, email, first_name, last_name, avatar_url, preferred_language, last_login_at
+      `SELECT id, email, first_name, last_name, avatar_url, preferred_language, preferred_theme, last_login_at
        FROM athletes WHERE id = ? LIMIT 1`,
       [reset.athlete_id],
     );
@@ -5314,19 +6526,43 @@ function registerAuthRoutes(app: express.Express) {
       .trim()
       .toLowerCase();
     if (!email || !/.+@.+\..+/.test(email)) {
-      return res.status(400).json({ error: "Valid email required" });
+      return res
+        .status(400)
+        .json(
+          authErrorJson(
+            req,
+            "valid_email_required",
+            undefined,
+            req.body?.locale,
+          ),
+        );
     }
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT om.id, om.first_name, om.preferred_language, om.organizer_id, o.name AS organizer_name
+      `SELECT om.id, om.first_name, om.preferred_language, om.organizer_id, o.name AS organizer_name,
+              o.status AS organizer_status, o.deleted_at AS organizer_deleted_at
        FROM organizer_members om
        JOIN organizers o ON o.id = om.organizer_id
        WHERE om.email = ? AND om.status = 'active' LIMIT 1`,
       [email],
     );
+    const requestBlock =
+      rows.length > 0
+        ? organizerAccessBlock({ status: rows[0].organizer_status, deleted_at: rows[0].organizer_deleted_at })
+        : null;
+    if (requestBlock) {
+      return res.status(403).json(apiErrorJson(req, requestBlock));
+    }
     if (rows.length === 0) {
       return res
         .status(404)
-        .json({ error: "No organizer account found for that email." });
+        .json(
+          authErrorJson(
+            req,
+            "organizer_account_not_found",
+            undefined,
+            req.body?.locale,
+          ),
+        );
     }
     const locale = resolveRequestLocale(
       req,
@@ -5351,7 +6587,15 @@ function registerAuthRoutes(app: express.Express) {
       html: otpMail.html,
       text: otpMail.text,
     });
-    res.json({ ok: true, message: "Verification code sent." });
+    res.json({
+      ok: true,
+      ...apiSuccessJson(
+        req,
+        "verification_code_sent",
+        undefined,
+        req.body?.locale,
+      ),
+    });
   });
 
   app.post("/api/auth/organizer/verify-otp", async (req, res) => {
@@ -5360,7 +6604,16 @@ function registerAuthRoutes(app: express.Express) {
       .toLowerCase();
     const code = String(req.body?.code || "").trim();
     if (!email || !code) {
-      return res.status(400).json({ error: "Email and code required" });
+      return res
+        .status(400)
+        .json(
+          authErrorJson(
+            req,
+            "email_and_code_required",
+            undefined,
+            req.body?.locale,
+          ),
+        );
     }
     const [rows] = await pool.query<RowDataPacket[]>(
       `SELECT om.id, om.email, om.first_name, om.last_name, om.organizer_id, om.role
@@ -5368,9 +6621,22 @@ function registerAuthRoutes(app: express.Express) {
       [email],
     );
     if (rows.length === 0) {
-      return res.status(404).json({ error: "Account not found" });
+      return res
+        .status(404)
+        .json(
+          authErrorJson(
+            req,
+            "organizer_account_not_found",
+            undefined,
+            req.body?.locale,
+          ),
+        );
     }
     const member = rows[0];
+    const memberBlock = await organizerBlockFor(member.organizer_id as number);
+    if (memberBlock) {
+      return res.status(403).json(apiErrorJson(req, memberBlock));
+    }
     const ok = await consumeOtp(
       "organizer",
       member.id as number,
@@ -5378,7 +6644,16 @@ function registerAuthRoutes(app: express.Express) {
       "login",
     );
     if (!ok) {
-      return res.status(401).json({ error: "Invalid or expired code" });
+      return res
+        .status(401)
+        .json(
+          authErrorJson(
+            req,
+            "invalid_or_expired_code",
+            undefined,
+            req.body?.locale,
+          ),
+        );
     }
     await pool.query<ResultSetHeader>(
       "UPDATE organizer_members SET last_login_at = NOW() WHERE id = ?",
@@ -5412,13 +6687,33 @@ function registerAuthRoutes(app: express.Express) {
   app.post("/api/auth/staff/request-otp", async (req, res) => {
     const email = normalizeLookupEmail(String(req.body?.email || ""));
     if (!email || !/.+@.+\..+/.test(email)) {
-      return res.status(400).json({ error: "Valid email required" });
+      return res
+        .status(400)
+        .json(
+          authErrorJson(
+            req,
+            "valid_email_required",
+            undefined,
+            req.body?.locale,
+          ),
+        );
     }
     const account = await resolveStaffByEmail(email);
+    if (account?.role === "organizer") {
+      const staffBlock = await organizerBlockFor(account.organizerId);
+      if (staffBlock) return res.status(403).json(apiErrorJson(req, staffBlock));
+    }
     if (!account) {
       return res
         .status(404)
-        .json({ error: "No staff account found for that email." });
+        .json(
+          authErrorJson(
+            req,
+            "staff_account_not_found",
+            undefined,
+            req.body?.locale,
+          ),
+        );
     }
     const locale = resolveRequestLocale(
       req,
@@ -5440,14 +6735,26 @@ function registerAuthRoutes(app: express.Express) {
         logTag: "otp-staff",
       });
     } catch {
-      return res.status(502).json({
-        error: "Could not send verification email. Please try again.",
-      });
+      return res
+        .status(502)
+        .json(
+          authErrorJson(
+            req,
+            "generic",
+            account.preferredLanguage,
+            req.body?.locale,
+          ),
+        );
     }
     res.json({
       ok: true,
       role: account.role,
-      message: "Verification code sent.",
+      ...apiSuccessJson(
+        req,
+        "verification_code_sent",
+        undefined,
+        req.body?.locale,
+      ),
     });
   });
 
@@ -5455,28 +6762,64 @@ function registerAuthRoutes(app: express.Express) {
     const email = normalizeLookupEmail(String(req.body?.email || ""));
     const code = String(req.body?.code || "").trim();
     if (!email || !code) {
-      return res.status(400).json({ error: "Email and code required" });
+      return res
+        .status(400)
+        .json(
+          authErrorJson(
+            req,
+            "email_and_code_required",
+            undefined,
+            req.body?.locale,
+          ),
+        );
     }
     const account = await resolveStaffByEmail(email);
     if (!account) {
-      return res.status(404).json({ error: "Account not found" });
+      return res
+        .status(404)
+        .json(
+          authErrorJson(
+            req,
+            "staff_account_not_found",
+            undefined,
+            req.body?.locale,
+          ),
+        );
     }
 
     if (account.role === "admin") {
       const [rows] = await pool.query<RowDataPacket[]>(
-        `SELECT id, email, first_name, last_name, role, preferred_language, last_login_at
+        `SELECT id, email, first_name, last_name, role, preferred_language, preferred_theme, last_login_at
          FROM admins
          WHERE LOWER(TRIM(email)) = ? AND status = 'active' AND deleted_at IS NULL
          LIMIT 1`,
         [normalizeLookupEmail(email)],
       );
       if (rows.length === 0) {
-        return res.status(404).json({ error: "Account not found" });
+        return res
+          .status(404)
+          .json(
+            authErrorJson(
+              req,
+              "staff_account_not_found",
+              undefined,
+              req.body?.locale,
+            ),
+          );
       }
       const admin = rows[0];
       const ok = await consumeOtp("admin", admin.id as number, code, "login");
       if (!ok) {
-        return res.status(401).json({ error: "Invalid or expired code" });
+        return res
+          .status(401)
+          .json(
+            authErrorJson(
+              req,
+              "invalid_or_expired_code",
+              admin.preferred_language as string | undefined,
+              req.body?.locale,
+            ),
+          );
       }
       const isFirstLogin = !admin.last_login_at;
       const adminLocale = normalizeLocale(admin.preferred_language as string);
@@ -5514,21 +6857,41 @@ function registerAuthRoutes(app: express.Express) {
           firstName: admin.first_name,
           lastName: admin.last_name,
           role: admin.role,
+          preferredLanguage: normalizeLocale(
+            admin.preferred_language as string | undefined,
+          ),
+          preferredTheme: normalizeTheme(
+            admin.preferred_theme as string | undefined,
+          ),
         },
       });
     }
 
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT om.id, om.email, om.first_name, om.last_name, om.role, om.organizer_id
+      `SELECT om.id, om.email, om.first_name, om.last_name, om.role, om.organizer_id,
+              om.preferred_language, om.preferred_theme, om.last_login_at
        FROM organizer_members om
        WHERE LOWER(TRIM(om.email)) = ? AND om.status = 'active'
        LIMIT 1`,
       [normalizeLookupEmail(email)],
     );
     if (rows.length === 0) {
-      return res.status(404).json({ error: "Account not found" });
+      return res
+        .status(404)
+        .json(
+          authErrorJson(
+            req,
+            "staff_account_not_found",
+            undefined,
+            req.body?.locale,
+          ),
+        );
     }
     const member = rows[0];
+    const memberBlock = await organizerBlockFor(member.organizer_id as number);
+    if (memberBlock) {
+      return res.status(403).json(apiErrorJson(req, memberBlock));
+    }
     const ok = await consumeOtp(
       "organizer",
       member.id as number,
@@ -5536,12 +6899,44 @@ function registerAuthRoutes(app: express.Express) {
       "login",
     );
     if (!ok) {
-      return res.status(401).json({ error: "Invalid or expired code" });
+      return res
+        .status(401)
+        .json(
+          authErrorJson(
+            req,
+            "invalid_or_expired_code",
+            undefined,
+            req.body?.locale,
+          ),
+        );
     }
     await pool.query<ResultSetHeader>(
       "UPDATE organizer_members SET last_login_at = NOW() WHERE id = ?",
       [member.id],
     );
+    // Self-service signups get their welcome email only after verifying the code,
+    // so the OTP is the first email they see (invited members are welcomed on invite).
+    if (!member.last_login_at && member.role === "owner") {
+      const [onboardingRows] = await pool.query<RowDataPacket[]>(
+        `SELECT 1 FROM organizer_settings WHERE organizer_id = ? AND setting_key = ? LIMIT 1`,
+        [member.organizer_id, ORGANIZER_ONBOARDING_SETTING_KEY],
+      );
+      if (onboardingRows.length > 0) {
+        const welcome = buildWelcomeStaffEmail({
+          locale: normalizeLocale(member.preferred_language as string | undefined),
+          firstName: member.first_name as string,
+          audience: "organizer",
+          appUrl: APP_URL,
+          email: member.email as string,
+        });
+        sendEmail({
+          to: member.email as string,
+          subject: welcome.subject,
+          html: welcome.html,
+          text: welcome.text,
+        }).catch((err) => console.error("[email:welcome-organizer]", err));
+      }
+    }
     const token = await createSession(
       "organizer",
       member.id as number,
@@ -5560,6 +6955,12 @@ function registerAuthRoutes(app: express.Express) {
         lastName: member.last_name,
         role: member.role,
         organizerId: member.organizer_id,
+        preferredLanguage: normalizeLocale(
+          member.preferred_language as string | undefined,
+        ),
+        preferredTheme: normalizeTheme(
+          member.preferred_theme as string | undefined,
+        ),
       },
     });
   });
@@ -5570,7 +6971,16 @@ function registerAuthRoutes(app: express.Express) {
   app.post("/api/auth/admin/request-otp", async (req, res) => {
     const email = normalizeLookupEmail(String(req.body?.email || ""));
     if (!email || !/.+@.+\..+/.test(email)) {
-      return res.status(400).json({ error: "Valid email required" });
+      return res
+        .status(400)
+        .json(
+          apiErrorJson(
+            req,
+            "valid_email_required",
+            undefined,
+            req.body?.locale,
+          ),
+        );
     }
     const [rows] = await pool.query<RowDataPacket[]>(
       `SELECT id, email, first_name, preferred_language FROM admins
@@ -5579,7 +6989,11 @@ function registerAuthRoutes(app: express.Express) {
       [email],
     );
     if (rows.length === 0) {
-      return res.status(404).json({ error: "No admin account found." });
+      return res
+        .status(404)
+        .json(
+          apiErrorJson(req, "no_admin_account", undefined, req.body?.locale),
+        );
     }
     const locale = resolveRequestLocale(
       req,
@@ -5602,34 +7016,74 @@ function registerAuthRoutes(app: express.Express) {
       });
     } catch {
       return res.status(502).json({
-        error: "Could not send verification email. Please try again.",
+        ...apiErrorJson(
+          req,
+          "could_not_send_verification_email",
+          undefined,
+          req.body?.locale,
+        ),
       });
     }
-    res.json({ ok: true, message: "Verification code sent." });
+    res.json({
+      ok: true,
+      ...apiSuccessJson(
+        req,
+        "verification_code_sent",
+        undefined,
+        req.body?.locale,
+      ),
+    });
   });
 
   app.post("/api/auth/admin/verify-otp", async (req, res) => {
     const email = normalizeLookupEmail(String(req.body?.email || ""));
     const code = String(req.body?.code || "").trim();
     if (!email || !code) {
-      return res.status(400).json({ error: "Email and code required" });
+      return res
+        .status(400)
+        .json(
+          apiErrorJson(
+            req,
+            "email_and_code_required",
+            undefined,
+            req.body?.locale,
+          ),
+        );
     }
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT id, email, first_name, last_name, role, preferred_language, last_login_at
+      `SELECT id, email, first_name, last_name, role, preferred_language, preferred_theme, last_login_at
        FROM admins
        WHERE LOWER(TRIM(email)) = ? AND status = 'active' AND deleted_at IS NULL
        LIMIT 1`,
       [email],
     );
     if (rows.length === 0) {
-      return res.status(404).json({ error: "Account not found" });
+      return res
+        .status(404)
+        .json(
+          apiErrorJson(
+            req,
+            "account_not_found_generic",
+            undefined,
+            req.body?.locale,
+          ),
+        );
     }
     const admin = rows[0];
     const isFirstLogin = !admin.last_login_at;
     const adminLocale = normalizeLocale(admin.preferred_language as string);
     const ok = await consumeOtp("admin", admin.id as number, code, "login");
     if (!ok) {
-      return res.status(401).json({ error: "Invalid or expired code" });
+      return res
+        .status(401)
+        .json(
+          apiErrorJson(
+            req,
+            "invalid_or_expired_code",
+            undefined,
+            req.body?.locale,
+          ),
+        );
     }
     await pool.query<ResultSetHeader>(
       "UPDATE admins SET last_login_at = NOW() WHERE id = ?",
@@ -5681,7 +7135,7 @@ function registerAuthRoutes(app: express.Express) {
         [req.auth!.id],
       );
       if (rows.length === 0) {
-        return res.status(404).json({ error: "Admin not found" });
+        return res.status(404).json(apiErrorJson(req, "admin_not_found"));
       }
       const admin = rows[0];
       res.json({
@@ -5710,7 +7164,9 @@ function registerAuthRoutes(app: express.Express) {
         (req.body ?? {}) as Record<string, unknown>,
       );
       if ("error" in parsed) {
-        return res.status(400).json({ error: parsed.error });
+        return res
+          .status(400)
+          .json(parsed.code ? apiErrorJson(req, parsed.code) : { error: parsed.error });
       }
 
       const params = [...parsed.params, req.auth!.id];
@@ -5726,7 +7182,7 @@ function registerAuthRoutes(app: express.Express) {
         [req.auth!.id],
       );
       if (rows.length === 0) {
-        return res.status(404).json({ error: "Admin not found" });
+        return res.status(404).json(apiErrorJson(req, "admin_not_found"));
       }
       const admin = rows[0];
       res.json({
@@ -5753,7 +7209,7 @@ function registerAuthRoutes(app: express.Express) {
     async (req: AuthedRequest, res) => {
       const parsed = parseAvatarDataUrl(req.body?.image);
       if ("error" in parsed) {
-        return res.status(400).json({ error: parsed.error });
+        return res.status(400).json(apiErrorJson(req, parsed.code));
       }
       await pool.query<ResultSetHeader>(
         "UPDATE admins SET avatar_url = ? WHERE id = ? AND deleted_at IS NULL",
@@ -5790,7 +7246,9 @@ function registerAuthRoutes(app: express.Express) {
         [req.auth!.id],
       );
       if (rows.length === 0) {
-        return res.status(404).json({ error: "Organizer member not found" });
+        return res
+          .status(404)
+          .json(apiErrorJson(req, "organizer_member_not_found"));
       }
       const member = rows[0];
       const [assignedRows] = await pool.query<RowDataPacket[]>(
@@ -5827,7 +7285,9 @@ function registerAuthRoutes(app: express.Express) {
         (req.body ?? {}) as Record<string, unknown>,
       );
       if ("error" in parsed) {
-        return res.status(400).json({ error: parsed.error });
+        return res
+          .status(400)
+          .json(parsed.code ? apiErrorJson(req, parsed.code) : { error: parsed.error });
       }
 
       const params = [...parsed.params, req.auth!.id];
@@ -5847,7 +7307,9 @@ function registerAuthRoutes(app: express.Express) {
         [req.auth!.id],
       );
       if (rows.length === 0) {
-        return res.status(404).json({ error: "Organizer member not found" });
+        return res
+          .status(404)
+          .json(apiErrorJson(req, "organizer_member_not_found"));
       }
       const member = rows[0];
       const [assignedRows] = await pool.query<RowDataPacket[]>(
@@ -5882,7 +7344,7 @@ function registerAuthRoutes(app: express.Express) {
     async (req: AuthedRequest, res) => {
       const parsed = parseAvatarDataUrl(req.body?.image);
       if ("error" in parsed) {
-        return res.status(400).json({ error: parsed.error });
+        return res.status(400).json(apiErrorJson(req, parsed.code));
       }
       await pool.query<ResultSetHeader>(
         "UPDATE organizer_members SET avatar_url = ? WHERE id = ? AND deleted_at IS NULL",
@@ -5907,10 +7369,28 @@ function registerAuthRoutes(app: express.Express) {
   app.post("/api/auth/clerk/athlete", async (req, res) => {
     const sessionToken = String(req.body?.sessionToken || "").trim();
     if (!sessionToken) {
-      return res.status(400).json({ error: "sessionToken required" });
+      return res
+        .status(400)
+        .json(
+          apiErrorJson(
+            req,
+            "session_token_required",
+            undefined,
+            req.body?.locale,
+          ),
+        );
     }
     if (!CLERK_SECRET_KEY && !(isTestMode() && getTestClerkProfileResolver())) {
-      return res.status(503).json({ error: "Clerk is not configured" });
+      return res
+        .status(503)
+        .json(
+          apiErrorJson(
+            req,
+            "clerk_not_configured",
+            undefined,
+            req.body?.locale,
+          ),
+        );
     }
 
     const resolved = await resolveClerkAthleteProfile(
@@ -5918,14 +7398,23 @@ function registerAuthRoutes(app: express.Express) {
       clerkRequestOriginsFromHeaders(req.headers),
     );
     if ("error" in resolved) {
-      return res.status(401).json({ error: resolved.error });
+      const code: ApiErrorCode = /not configured/i.test(resolved.error)
+        ? "clerk_not_configured"
+        : "invalid_clerk_session";
+      return res
+        .status(401)
+        .json(apiErrorJson(req, code, undefined, req.body?.locale));
     }
 
     const locale = resolveRequestLocale(req, undefined, req.body?.locale);
+    const theme = normalizeTheme(
+      (req.body?.theme ?? req.body?.preferred_theme) as string | undefined,
+    );
     try {
       const { athlete, isNew } = await findOrCreateAthleteFromClerk(
         resolved.profile,
         locale,
+        theme,
       );
       const session = await issueAthleteSession(athlete, req, {
         welcomeIfFirst: isNew,
@@ -5934,11 +7423,13 @@ function registerAuthRoutes(app: express.Express) {
       res.json({ ...session, isNew });
     } catch (err) {
       console.error("[clerk] athlete sync failed:", err);
-      const message =
+      const code: ApiErrorCode =
         err instanceof Error && err.message.includes("Duplicate")
-          ? "This social account is already linked to another profile."
-          : "Could not link social account. Try email sign-in or contact support.";
-      res.status(409).json({ error: message });
+          ? "social_account_linked"
+          : "social_link_failed";
+      res
+        .status(409)
+        .json(apiErrorJson(req, code, undefined, req.body?.locale));
     }
   });
 
@@ -5991,7 +7482,7 @@ function registerMarketplaceRoutes(app: express.Express) {
              ec_min.from_price_cents
       FROM events e
       JOIN sport_types st ON st.id = e.sport_type_id
-      JOIN organizers o ON o.id = e.organizer_id AND o.deleted_at IS NULL
+      JOIN organizers o ON o.id = e.organizer_id AND ${ORGANIZER_PUBLIC_SQL}
       ${MARKETPLACE_MIN_PRICE_JOIN_SQL}
       WHERE e.status = 'published' AND e.visibility = 'public' AND e.deleted_at IS NULL AND COALESCE(e.is_simulation, 0) = 0
       ${MARKETPLACE_AUTO_DEACTIVATE_SQL}`;
@@ -6227,7 +7718,8 @@ function registerMarketplaceRoutes(app: express.Express) {
       }
       const nomRes = await fetch(url.toString(), {
         headers: {
-          "User-Agent": "TribooSport/1.0 (https://triboosport.com; support@triboosport.com)",
+          "User-Agent":
+            "TribooSport/1.0 (https://triboosport.com; support@triboosport.com)",
           Accept: "application/json",
           "Accept-Language": "es,en",
         },
@@ -6262,6 +7754,9 @@ function registerMarketplaceRoutes(app: express.Express) {
 
   app.get("/api/events", async (req, res) => {
     const sport = req.query.sport ? String(req.query.sport) : null;
+    const organizer = req.query.organizer
+      ? String(req.query.organizer).trim().slice(0, 80) || null
+      : null;
     const city = req.query.city ? String(req.query.city) : null;
     const geoCityId = req.query.geoCityId ? Number(req.query.geoCityId) : null;
     const qRaw = req.query.q ? String(req.query.q).trim() : null;
@@ -6298,6 +7793,7 @@ function registerMarketplaceRoutes(app: express.Express) {
       dateTo,
       minPrice,
       maxPrice,
+      organizer,
     };
 
     if (q) {
@@ -6327,7 +7823,7 @@ function registerMarketplaceRoutes(app: express.Express) {
              ec_min.from_price_cents
       FROM events e
       JOIN sport_types st ON st.id = e.sport_type_id
-      JOIN organizers o ON o.id = e.organizer_id AND o.deleted_at IS NULL
+      JOIN organizers o ON o.id = e.organizer_id AND ${ORGANIZER_PUBLIC_SQL}
       ${MARKETPLACE_MIN_PRICE_JOIN_SQL}
       WHERE e.status = 'published' AND e.visibility = 'public' AND e.deleted_at IS NULL AND COALESCE(e.is_simulation, 0) = 0
       ${MARKETPLACE_AUTO_DEACTIVATE_SQL}
@@ -6353,7 +7849,7 @@ function registerMarketplaceRoutes(app: express.Express) {
       SELECT COUNT(*) AS total
       FROM events e
       JOIN sport_types st ON st.id = e.sport_type_id
-      JOIN organizers o ON o.id = e.organizer_id AND o.deleted_at IS NULL
+      JOIN organizers o ON o.id = e.organizer_id AND ${ORGANIZER_PUBLIC_SQL}
       ${MARKETPLACE_MIN_PRICE_JOIN_SQL}
       WHERE e.status = 'published' AND e.visibility = 'public' AND e.deleted_at IS NULL AND COALESCE(e.is_simulation, 0) = 0
       ${MARKETPLACE_AUTO_DEACTIVATE_SQL}
@@ -6394,7 +7890,9 @@ function registerMarketplaceRoutes(app: express.Express) {
 
   /** Live availability for event vanity hosts (create wizard). */
   app.get("/api/events/subdomain-available", async (req, res) => {
-    const subdomain = normalizeEventSubdomain(String(req.query.subdomain ?? ""));
+    const subdomain = normalizeEventSubdomain(
+      String(req.query.subdomain ?? ""),
+    );
     const formatErr = validateEventSubdomainFormat(subdomain);
     if (formatErr) {
       return res.json({
@@ -6419,9 +7917,14 @@ function registerMarketplaceRoutes(app: express.Express) {
    * Used when athletes land on {subdomain}.triboosport.com.
    */
   app.get("/api/events/subdomain/:subdomain", async (req, res) => {
-    const subdomain = normalizeEventSubdomain(String(req.params.subdomain ?? ""));
+    const subdomain = normalizeEventSubdomain(
+      String(req.params.subdomain ?? ""),
+    );
     if (validateEventSubdomainFormat(subdomain)) {
-      return res.status(404).json({ error: "Event not found" });
+      return res.status(404).json({
+        error: apiErrorMessage(resolveRequestLocale(req), "event_not_found"),
+        code: "not_found",
+      });
     }
     const [rows] = await pool.query<RowDataPacket[]>(
       `SELECT slug, subdomain, title, status, visibility
@@ -6430,12 +7933,34 @@ function registerMarketplaceRoutes(app: express.Express) {
          AND deleted_at IS NULL
          AND COALESCE(is_simulation, 0) = 0
          AND status IN ('published', 'completed')
+         AND EXISTS (SELECT 1 FROM organizers o WHERE o.id = events.organizer_id AND ${ORGANIZER_PUBLIC_SQL})
          AND visibility IN ('public', 'unlisted')
        LIMIT 1`,
       [subdomain],
     );
     if (rows.length === 0) {
-      return res.status(404).json({ error: "Event not found" });
+      // Reserved vanity (draft / pending / private) vs unknown host — clearer athlete UX
+      const [reserved] = await pool.query<RowDataPacket[]>(
+        `SELECT status, visibility
+         FROM events
+         WHERE subdomain = ?
+           AND deleted_at IS NULL
+           AND COALESCE(is_simulation, 0) = 0
+         LIMIT 1`,
+        [subdomain],
+      );
+      if (reserved.length > 0) {
+        return res.status(404).json({
+          ...apiErrorJson(req, "event_not_live"),
+          code: "not_live",
+          status: String(reserved[0].status ?? ""),
+          visibility: String(reserved[0].visibility ?? ""),
+        });
+      }
+      return res.status(404).json({
+        error: apiErrorMessage(resolveRequestLocale(req), "event_not_found"),
+        code: "not_found",
+      });
     }
     const row = rows[0];
     res.json({
@@ -6456,13 +7981,14 @@ function registerMarketplaceRoutes(app: express.Express) {
           events: [],
           cities: [],
           sports: [],
+          organizers: [],
         });
         return;
       }
 
       const tokens = searchTokens(q);
       const likePatterns = likePatternsForTokens(tokens);
-      const published = `e.status = 'published' AND e.visibility = 'public' AND e.deleted_at IS NULL AND COALESCE(e.is_simulation, 0) = 0 ${MARKETPLACE_AUTO_DEACTIVATE_SQL}`;
+      const published = `e.status = 'published' AND e.visibility = 'public' AND e.deleted_at IS NULL AND COALESCE(e.is_simulation, 0) = 0 ${MARKETPLACE_AUTO_DEACTIVATE_SQL} AND ${ORGANIZER_VISIBLE_EXISTS_SQL}`;
 
       const eventSelect = `SELECT e.slug, e.title, e.start_date, e.location_city, e.location_state,
                   e.hero_image_url, e.featured, st.name AS sport_name, st.slug AS sport_slug,
@@ -6504,6 +8030,8 @@ function registerMarketplaceRoutes(app: express.Express) {
       ]);
       const sportParams = likePatterns.flatMap((pattern) => [pattern, pattern]);
 
+      const organizerOrClauses = likePatterns.map(() => `o.name LIKE ?`);
+
       const hasTokenFilter = likePatterns.length > 0;
       const emptyRows: RowDataPacket[] = [];
 
@@ -6514,6 +8042,7 @@ function registerMarketplaceRoutes(app: express.Express) {
         geoCatalogCitiesResult,
         sportsResult,
         sportsBroadResult,
+        organizersResult,
       ] = await Promise.allSettled([
         hasTokenFilter
           ? pool.query<RowDataPacket[]>(
@@ -6589,6 +8118,19 @@ function registerMarketplaceRoutes(app: express.Express) {
            ORDER BY sort_order ASC
            LIMIT 20`,
         ),
+        hasTokenFilter
+          ? pool.query<RowDataPacket[]>(
+              `SELECT o.slug, o.name, o.logo_url, COUNT(*) AS event_count
+           FROM events e
+           JOIN organizers o ON o.id = e.organizer_id AND ${ORGANIZER_PUBLIC_SQL}
+           WHERE ${published}
+             AND (${organizerOrClauses.join(" OR ")})
+           GROUP BY o.id, o.slug, o.name, o.logo_url
+           ORDER BY event_count DESC, o.name ASC
+           LIMIT 10`,
+              likePatterns,
+            )
+          : Promise.resolve([emptyRows, []] as [RowDataPacket[], unknown[]]),
       ]);
 
       const rawEventsMatched: RowDataPacket[] =
@@ -6631,6 +8173,27 @@ function registerMarketplaceRoutes(app: express.Express) {
       if (sportsResult.status === "rejected") {
         console.error("[GET /api/search/suggest] sports", sportsResult.reason);
       }
+      if (organizersResult.status === "rejected") {
+        console.error(
+          "[GET /api/search/suggest] organizers",
+          organizersResult.reason,
+        );
+      }
+      const rawOrganizers: RowDataPacket[] =
+        organizersResult.status === "fulfilled"
+          ? organizersResult.value[0]
+          : emptyRows;
+      const organizersOut = rankByFuzzy(
+        rawOrganizers,
+        q,
+        (row) => [row.name as string],
+        3,
+      ).map((row) => ({
+        slug: String(row.slug),
+        name: String(row.name),
+        logo_url: row.logo_url ? String(row.logo_url) : null,
+        event_count: Number(row.event_count ?? 0),
+      }));
 
       const stripEventExtras = (row: RowDataPacket) => {
         const {
@@ -6718,6 +8281,7 @@ function registerMarketplaceRoutes(app: express.Express) {
         events: eventsOut,
         cities: citiesOut,
         sports: sportsOut,
+        organizers: organizersOut,
       });
     }),
   );
@@ -6740,7 +8304,7 @@ function registerMarketplaceRoutes(app: express.Express) {
       [slug],
     );
     if (eventRows.length === 0) {
-      return res.status(404).json({ error: "Event not found" });
+      return res.status(404).json(apiErrorJson(req, "event_not_found"));
     }
     const eventId = eventRows[0].id as number;
 
@@ -6749,7 +8313,7 @@ function registerMarketplaceRoutes(app: express.Express) {
       [sponsorId, eventId],
     );
     if (sponsorRows.length === 0) {
-      return res.status(404).json({ error: "Sponsor not found" });
+      return res.status(404).json(apiErrorJson(req, "sponsor_not_found"));
     }
 
     await pool.query<ResultSetHeader>(
@@ -6758,6 +8322,56 @@ function registerMarketplaceRoutes(app: express.Express) {
       [sponsorId, eventId, type],
     );
     res.json({ ok: true });
+  });
+
+  /**
+   * Same-origin waiver PDF bytes for the in-wizard pdf.js viewer (CDN lacks
+   * CORS). Looked up by id — never an arbitrary URL — and host-allowlisted.
+   */
+  app.get("/api/waivers/:waiverId/pdf", async (req, res) => {
+    const waiverId = Number(req.params.waiverId);
+    if (!Number.isInteger(waiverId) || waiverId <= 0) {
+      return res.status(400).json({ error: "Invalid waiver id" });
+    }
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT w.pdf_url
+       FROM event_waivers w
+       JOIN events e ON e.id = w.event_id
+       WHERE w.id = ? AND w.is_active = 1 AND e.deleted_at IS NULL
+       LIMIT 1`,
+      [waiverId],
+    );
+    const rawUrl = String(rows[0]?.pdf_url ?? "").trim();
+    const pdfUrl = normalizeCdnUploadUrl(rawUrl) ?? rawUrl;
+    if (!pdfUrl || !isProxyableWaiverPdfUrl(pdfUrl)) {
+      return res.status(404).json({ error: "Waiver PDF not found" });
+    }
+    try {
+      const upstream = await fetch(pdfUrl, { redirect: "follow" });
+      if (!upstream.ok) {
+        return res.status(502).json({ error: "Waiver PDF unavailable" });
+      }
+      const buffer = Buffer.from(await upstream.arrayBuffer());
+      const MAX_WAIVER_PDF_BYTES = 15 * 1024 * 1024;
+      // Magic bytes, not the upstream content-type (CDNs mislabel files).
+      if (
+        buffer.length === 0 ||
+        buffer.length > MAX_WAIVER_PDF_BYTES ||
+        buffer.subarray(0, 5).toString("latin1") !== "%PDF-"
+      ) {
+        return res.status(502).json({ error: "Waiver PDF invalid" });
+      }
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Cache-Control", "public, max-age=3600");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      return res.send(buffer);
+    } catch (err) {
+      console.error(
+        "[waivers] pdf proxy failed:",
+        err instanceof Error ? err.message : err,
+      );
+      return res.status(502).json({ error: "Waiver PDF unavailable" });
+    }
   });
 
   app.get(
@@ -6773,14 +8387,14 @@ function registerMarketplaceRoutes(app: express.Express) {
               v.name AS venue_name, v.address_line1 AS venue_address, v.lat AS venue_lat, v.lng AS venue_lng
        FROM events e
        JOIN sport_types st ON st.id = e.sport_type_id
-       JOIN organizers o ON o.id = e.organizer_id AND o.deleted_at IS NULL
+       JOIN organizers o ON o.id = e.organizer_id AND ${ORGANIZER_PUBLIC_SQL}
        LEFT JOIN venues v ON v.id = e.venue_id AND v.deleted_at IS NULL
        WHERE e.slug = ? AND e.status IN ('published','completed') AND e.deleted_at IS NULL
        LIMIT 1`,
         [slug],
       );
       if (events.length === 0) {
-        return res.status(404).json({ error: "Event not found" });
+        return res.status(404).json(apiErrorJson(req, "event_not_found"));
       }
       const event = events[0];
       if (Number(event.is_simulation) !== 1) {
@@ -6846,8 +8460,18 @@ function registerMarketplaceRoutes(app: express.Express) {
         event.org_fee_presentation as string | null,
       );
 
+      const feeSetup = await loadEventFeeSetup(pool, event.id as number);
+      const [railRows] = await pool.query<RowDataPacket[]>(
+        `SELECT payout_rail FROM organizers WHERE id = ? LIMIT 1`,
+        [event.organizer_id],
+      );
+      const checkoutProcessor = processorForRail(
+        (railRows[0]?.payout_rail as "stripe" | "mercadopago" | "manual") ?? "stripe",
+      );
+      const displayFeeContext = buildFeeContext({ setup: feeSetup, rail: checkoutProcessor });
+
       const categoriesWithFees = (categories as RowDataPacket[]).map((cat) =>
-        mapCategoryWithCheckoutFees(cat, feePercent, feePresentation),
+        mapCategoryWithCheckoutFees(cat, feePercent, feePresentation, displayFeeContext),
       );
 
       const [courseRows] = await pool.query<RowDataPacket[]>(
@@ -6883,29 +8507,9 @@ function registerMarketplaceRoutes(app: express.Express) {
         [event.id],
       );
 
-      let myRegistration: Record<string, unknown> | null = null;
-      if (req.auth?.id) {
-        const [myRegRows] = await pool.query<RowDataPacket[]>(
-          `SELECT r.public_uuid, r.status, r.registration_number, r.event_category_id,
-                ec.name AS category_name
-         FROM registrations r
-         JOIN event_categories ec ON ec.id = r.event_category_id
-         WHERE r.event_id = ? AND r.athlete_id = ? AND r.status = 'confirmed'
-           AND r.deleted_at IS NULL
-         LIMIT 1`,
-          [event.id, req.auth.id],
-        );
-        if (myRegRows.length > 0) {
-          const row = myRegRows[0];
-          myRegistration = {
-            status: "confirmed",
-            registrationPublicUuid: row.public_uuid,
-            registrationNumber: row.registration_number,
-            categoryId: row.event_category_id,
-            categoryName: row.category_name,
-          };
-        }
-      }
+      const myRegistration = req.auth?.id
+        ? await fetchMyConfirmedRegistration(pool, Number(event.id), req.auth.id)
+        : null;
 
       let waivers: RowDataPacket[] = [];
       if (event.requires_waiver) {
@@ -6937,6 +8541,9 @@ function registerMarketplaceRoutes(app: express.Express) {
         scheduleWaves: waves,
         serviceFeePercent: feePercent,
         feePresentation,
+        feePlan: feeSetup.plan,
+        enabledPaymentMethods: feeSetup.enabledPaymentMethods,
+        checkoutProcessor,
         course,
         media,
         waivers,
@@ -6955,27 +8562,21 @@ function registerMarketplaceRoutes(app: express.Express) {
       const categoryId = Number(req.body?.categoryId);
 
       if (!code) {
-        return res.status(400).json({ error: "code required" });
+        return res.status(400).json(apiErrorJson(req, "code_required"));
       }
       if (!Number.isFinite(categoryId)) {
-        return res.status(400).json({ error: "categoryId required" });
+        return res.status(400).json(apiErrorJson(req, "category_id_required"));
       }
 
-      const [eventRows] = await pool.query<RowDataPacket[]>(
-        `SELECT e.id, e.organizer_id, e.status, e.fee_presentation,
-                o.service_fee_percent AS org_fee_percent,
-                o.fee_presentation AS org_fee_presentation,
-                e.service_fee_percent
-         FROM events e
-         JOIN organizers o ON o.id = e.organizer_id
-         WHERE e.slug = ? AND e.status = 'published' AND e.deleted_at IS NULL
-         LIMIT 1`,
-        [slug],
+      // Published live event, or a simulation event when its access token is sent.
+      const loaded = await loadEventRowForCheckout(
+        slug,
+        req.body?.simulationToken ?? req.headers["x-simulation-token"],
       );
-      if (eventRows.length === 0) {
-        return res.status(404).json({ error: "Event not found" });
+      if (!loaded) {
+        return res.status(404).json(apiErrorJson(req, "event_not_found"));
       }
-      const event = eventRows[0];
+      const event = loaded.row;
 
       const [catRows] = await pool.query<RowDataPacket[]>(
         `SELECT id, price_cents, currency
@@ -6984,7 +8585,7 @@ function registerMarketplaceRoutes(app: express.Express) {
         [categoryId, event.id],
       );
       if (catRows.length === 0) {
-        return res.status(404).json({ error: "Category not found" });
+        return res.status(404).json(apiErrorJson(req, "category_not_found"));
       }
       const category = catRows[0];
 
@@ -6994,7 +8595,7 @@ function registerMarketplaceRoutes(app: express.Express) {
         event.organizer_id as number,
       );
       if ("error" in discountResult) {
-        return res.status(400).json({ error: discountResult.error });
+        return res.status(400).json(apiErrorJson(req, discountResult.code));
       }
 
       const feePercent = resolveServiceFeePercent(
@@ -7006,10 +8607,24 @@ function registerMarketplaceRoutes(app: express.Express) {
         event.org_fee_presentation as string | null,
       );
       const originalPriceCents = Number(category.price_cents);
+      const discountFeeSetup = await loadEventFeeSetup(pool, event.id as number);
+      const [discountRailRows] = await pool.query<RowDataPacket[]>(
+        `SELECT payout_rail FROM organizers WHERE id = ? LIMIT 1`,
+        [event.organizer_id],
+      );
+      const requestedMethod = isPaymentMethodKey(req.body?.paymentMethod)
+        ? req.body.paymentMethod
+        : null;
+      const discountFeeContext = buildFeeContext({
+        setup: discountFeeSetup,
+        rail: (discountRailRows[0]?.payout_rail as "stripe" | "mercadopago" | "manual") ?? "stripe",
+        method: requestedMethod,
+      });
       const originalBreakdown = computeCheckoutBreakdown({
         listPriceCents: originalPriceCents,
         serviceFeePercent: feePercent,
         feePresentation,
+        feeContext: discountFeeContext,
       });
 
       try {
@@ -7017,6 +8632,7 @@ function registerMarketplaceRoutes(app: express.Express) {
           listPriceCents: originalPriceCents,
           serviceFeePercent: feePercent,
           feePresentation,
+          feeContext: discountFeeContext,
           discount: discountResult.discount,
         });
         const { breakdown } = applied;
@@ -7055,19 +8671,21 @@ function registerMarketplaceRoutes(app: express.Express) {
       const categoryId = Number(req.body?.categoryId);
 
       if (!Number.isFinite(categoryId)) {
-        return res.status(400).json({ error: "categoryId required" });
+        return res.status(400).json(apiErrorJson(req, "category_id_required"));
       }
 
-      const [eventRows] = await pool.query<RowDataPacket[]>(
-        `SELECT id, title, slug, start_date, end_date, registration_opens_at, registration_closes_at FROM events
-         WHERE slug = ? AND status = 'published' AND deleted_at IS NULL LIMIT 1`,
-        [slug],
+      // Published live event, or a simulation when its access token is sent.
+      const loaded = await loadEventRowForCheckout(
+        slug,
+        req.body?.simulationToken ?? req.headers["x-simulation-token"],
       );
-      if (eventRows.length === 0) {
-        return res.status(404).json({ error: "Event not found" });
+      if (!loaded) {
+        return res.status(404).json(apiErrorJson(req, "event_not_found"));
       }
-      const event = eventRows[0];
-      await maybeAutoDeactivateEvent(pool, Number(event.id));
+      const event = loaded.row;
+      if (!loaded.isSimulation) {
+        await maybeAutoDeactivateEvent(pool, Number(event.id));
+      }
 
       const [catRows] = await pool.query<RowDataPacket[]>(
         `SELECT id, name, capacity, waitlist_enabled,
@@ -7079,15 +8697,16 @@ function registerMarketplaceRoutes(app: express.Express) {
         [categoryId, event.id],
       );
       if (catRows.length === 0) {
-        return res.status(404).json({ error: "Category not found" });
+        return res.status(404).json(apiErrorJson(req, "category_not_found"));
       }
       const category = catRows[0];
 
       const athleteProfile = await loadAthleteEligibilityProfile(athleteId);
       if (!athleteProfile) {
-        return res.status(401).json({ error: "Athlete not found" });
+        return res.status(401).json(apiErrorJson(req, "athlete_not_found"));
       }
       const eligibilityErr = categoryEligibilityResponse(
+        req,
         category,
         athleteProfile,
         event.start_date as string,
@@ -7122,12 +8741,10 @@ function registerMarketplaceRoutes(app: express.Express) {
         category.capacity != null &&
         Number(category.sold_count) >= Number(category.capacity);
       if (!soldOut) {
-        return res.status(400).json({ error: "Category is not sold out" });
+        return res.status(400).json(apiErrorJson(req, "category_not_sold_out"));
       }
       if (!Boolean(category.waitlist_enabled)) {
-        return res
-          .status(400)
-          .json({ error: "Waitlist is not enabled for this category" });
+        return res.status(400).json(apiErrorJson(req, "waitlist_not_enabled"));
       }
 
       const [existingReg] = await pool.query<RowDataPacket[]>(
@@ -7137,9 +8754,7 @@ function registerMarketplaceRoutes(app: express.Express) {
         [event.id, athleteId],
       );
       if (existingReg.length > 0) {
-        return res
-          .status(409)
-          .json({ error: "Already registered for this event" });
+        return res.status(409).json(apiErrorJson(req, "already_registered"));
       }
 
       const [existingWaitlist] = await pool.query<RowDataPacket[]>(
@@ -7150,7 +8765,7 @@ function registerMarketplaceRoutes(app: express.Express) {
       );
       if (existingWaitlist.length > 0) {
         return res.status(409).json({
-          error: "Already on waitlist for this category",
+          ...apiErrorJson(req, "already_on_waitlist"),
           entry: existingWaitlist[0],
         });
       }
@@ -7162,16 +8777,36 @@ function registerMarketplaceRoutes(app: express.Express) {
       );
       const position = Number(posRows[0]?.max_pos ?? 0) + 1;
 
-      const [result] = await pool.query<ResultSetHeader>(
-        `INSERT INTO waitlist_entries (event_id, event_category_id, athlete_id, status, position)
-         VALUES (?,?,?,?,?)`,
-        [event.id, categoryId, athleteId, "waiting", position],
+      // One row per athlete+category (uk_waitlist_athlete_category). A finished entry —
+      // removed by staff, expired offer, or converted then cancelled — rejoins at the back.
+      const [previousRows] = await pool.query<RowDataPacket[]>(
+        `SELECT id FROM waitlist_entries
+         WHERE event_category_id = ? AND athlete_id = ? LIMIT 1`,
+        [categoryId, athleteId],
       );
+      let entryId: number;
+      if (previousRows.length > 0) {
+        entryId = Number(previousRows[0].id);
+        await pool.query<ResultSetHeader>(
+          `UPDATE waitlist_entries
+           SET status = 'waiting', position = ?, offered_at = NULL, offer_expires_at = NULL,
+               converted_registration_id = NULL, batch_id = NULL, created_at = NOW()
+           WHERE id = ?`,
+          [position, entryId],
+        );
+      } else {
+        const [result] = await pool.query<ResultSetHeader>(
+          `INSERT INTO waitlist_entries (event_id, event_category_id, athlete_id, status, position)
+           VALUES (?,?,?,?,?)`,
+          [event.id, categoryId, athleteId, "waiting", position],
+        );
+        entryId = result.insertId;
+      }
 
       const [entryRows] = await pool.query<RowDataPacket[]>(
         `SELECT id, event_id, event_category_id, status, position, created_at
          FROM waitlist_entries WHERE id = ? LIMIT 1`,
-        [result.insertId],
+        [entryId],
       );
 
       res.status(201).json({
@@ -7213,7 +8848,7 @@ function registerMarketplaceRoutes(app: express.Express) {
       if (!idempotencyKey || idempotencyKey.length > 64) {
         return res
           .status(400)
-          .json({ error: "idempotencyKey required (max 64 chars)" });
+          .json(apiErrorJson(req, "idempotency_key_required"));
       }
 
       const lineItemsRaw = Array.isArray(req.body?.lineItems)
@@ -7229,7 +8864,7 @@ function registerMarketplaceRoutes(app: express.Express) {
           req.body?.simulationToken ?? req.headers["x-simulation-token"],
         );
         if (!loaded) {
-          return res.status(404).json({ error: "Event not found" });
+          return res.status(404).json(apiErrorJson(req, "event_not_found"));
         }
         const event = loaded.row;
         const isSimulation = loaded.isSimulation;
@@ -7319,21 +8954,30 @@ function registerMarketplaceRoutes(app: express.Express) {
             event.organizer_id as number,
           );
           if ("error" in discountResult) {
-            return res.status(400).json({ error: discountResult.error });
+            return res.status(400).json(apiErrorJson(req, discountResult.code));
           }
           discount = discountResult.discount;
         }
 
+        const groupFeeSetup = await loadEventFeeSetup(pool, event.id as number);
+        const groupFeeContext = buildFeeContext({
+          setup: groupFeeSetup,
+          rail: checkoutRail,
+          method: isPaymentMethodKey(req.body?.paymentMethod) ? req.body.paymentMethod : null,
+        });
         const priced = await validateAndPriceGroupCheckout(pool, {
           eventId: event.id as number,
-          eventStartDate: String(event.start_date),
+          eventStartDate: event.start_date as string | Date,
           eventEndDate: (event.end_date as string | null) ?? null,
-          eventRegistrationOpensAt: (event.registration_opens_at as string | null) ?? null,
-          eventRegistrationClosesAt: (event.registration_closes_at as string | null) ?? null,
+          eventRegistrationOpensAt:
+            (event.registration_opens_at as string | null) ?? null,
+          eventRegistrationClosesAt:
+            (event.registration_closes_at as string | null) ?? null,
           purchaserAthleteId: athleteId,
           maxPerOrder,
           feePercent,
           feePresentation,
+          feeContext: groupFeeContext,
           requiresWaiver: Boolean(event.requires_waiver),
           lineItems: lineItemsRaw,
           discount,
@@ -7345,11 +8989,40 @@ function registerMarketplaceRoutes(app: express.Express) {
 
         const orderPublicUuid = newGroupPublicUuid();
         const { resolved, totals } = priced;
+        if (
+          groupFeeContext &&
+          groupFeeContext.processor === "stripe" &&
+          totals.totalCents > 0 &&
+          !methodAllowedForAmount(groupFeeContext.method, totals.totalCents)
+        ) {
+          return res.status(400).json({
+            ...apiErrorJson(req, "payment_method_not_available"),
+            code: "payment_method_amount_limit",
+          });
+        }
+        const ob = totals.orderBreakdown;
+        const groupV2Fields = groupFeeContext
+          ? {
+              paymentMethod: groupFeeContext.method,
+              enabledPaymentMethods: groupFeeSetup.enabledPaymentMethods,
+              feeBreakdown:
+                ob.feeModel === "v2"
+                  ? {
+                      tribooFeeCents: ob.tribooFeeCents ?? 0,
+                      tribooFeeIvaCents: ob.tribooFeeIvaCents ?? 0,
+                      processorFeeCents: ob.processorFeeCents ?? 0,
+                      processorFeeIvaCents: ob.processorFeeIvaCents ?? 0,
+                      processor: groupFeeContext.processor,
+                    }
+                  : null,
+            }
+          : {};
 
         const checkoutMetadata = {
           orderMode: "group" as const,
           orderPublicUuid,
           lineItems: resolved,
+              ...groupV2Fields,
           itemCount: resolved.length,
           categoryId: resolved[0].categoryId,
           fieldValues: {},
@@ -7357,6 +9030,14 @@ function registerMarketplaceRoutes(app: express.Express) {
           feePresentation,
           breakdown: totals.orderBreakdown,
           payout_rail: checkoutRail,
+          ...(groupFeeContext
+            ? {
+                feePlanId: groupFeeContext.plan.id,
+                paymentMethod: groupFeeContext.method,
+                enabledPaymentMethods: groupFeeSetup.enabledPaymentMethods,
+                feeParticipants: totals.feeParticipants ?? 1,
+              }
+            : {}),
           ...(discount
             ? {
                 discountCodeId: discount.id,
@@ -7421,6 +9102,7 @@ function registerMarketplaceRoutes(app: express.Express) {
                 ),
                 itemCount: resolved.length,
                 lineItems: resolved,
+              ...groupV2Fields,
                 provider: "mock",
               } satisfies GroupCheckoutApiResponse);
             }
@@ -7451,6 +9133,7 @@ function registerMarketplaceRoutes(app: express.Express) {
                 ),
                 itemCount: resolved.length,
                 lineItems: resolved,
+              ...groupV2Fields,
               } satisfies GroupCheckoutApiResponse);
             }
             if (
@@ -7487,11 +9170,15 @@ function registerMarketplaceRoutes(app: express.Express) {
                     ),
                     itemCount: resolved.length,
                     lineItems: resolved,
+              ...groupV2Fields,
                     provider: "stripe",
                   } satisfies GroupCheckoutApiResponse);
                 }
               } catch (err) {
-                console.error("[checkout] group resume PI retrieve failed:", err);
+                console.error(
+                  "[checkout] group resume PI retrieve failed:",
+                  err,
+                );
               }
             }
             const resumed = await buildCheckoutResponseForPayment(
@@ -7507,6 +9194,7 @@ function registerMarketplaceRoutes(app: express.Express) {
                 ),
                 itemCount: resolved.length,
                 lineItems: resolved,
+              ...groupV2Fields,
                 discountAmountCents: totals.discountAmountCents || undefined,
                 discountCode: discount?.code,
                 listPriceCents: totals.subtotalCents,
@@ -7539,7 +9227,11 @@ function registerMarketplaceRoutes(app: express.Express) {
               totalCents,
               totals.registrationAmountCents,
               totals.serviceFeeCents,
-              checkoutRail === "mercadopago" ? "mercadopago" : totalCents === 0 ? "mock" : "stripe",
+              checkoutRail === "mercadopago"
+                ? "mercadopago"
+                : totalCents === 0
+                  ? "mock"
+                  : "stripe",
               payUuid,
             ],
           );
@@ -7590,6 +9282,7 @@ function registerMarketplaceRoutes(app: express.Express) {
                 isSimulation ? 1 : 0,
               ],
             );
+            await stampPaymentFeeSnapshot(pool, payUuid, totals.orderBreakdown, groupFeeContext ? { ...groupFeeContext, participants: totals.feeParticipants ?? 1 } : null);
           }
           if (isSimulation)
             await bumpSimulationActivity(pool, Number(event.id));
@@ -7610,6 +9303,7 @@ function registerMarketplaceRoutes(app: express.Express) {
             orderPublicUuid,
             itemCount: resolved.length,
             lineItems: resolved,
+              ...groupV2Fields,
             provider: "mock",
           };
           return res.json(response);
@@ -7626,7 +9320,7 @@ function registerMarketplaceRoutes(app: express.Express) {
         if (checkoutRail === "mercadopago") {
           if (!isMercadoPagoConfigured()) {
             return res.status(503).json({
-              error: "Mercado Pago is not available",
+              ...apiErrorJson(req, "mercado_pago_not_available"),
               code: "mp_not_configured",
             });
           }
@@ -7637,7 +9331,16 @@ function registerMarketplaceRoutes(app: express.Express) {
               organizerId: event.organizer_id as number,
               title: String(event.title),
               amountCents: totalCents,
-              marketplaceFeeCents: totals.serviceFeeCents,
+              marketplaceFeeCents:
+                totals.orderBreakdown.feeModel === "v2"
+                  ? mpMarketplaceFeeCents({
+                      tribooFeeCents: totals.orderBreakdown.tribooFeeCents ?? 0,
+                      tribooFeeIvaCents: totals.orderBreakdown.tribooFeeIvaCents ?? 0,
+                    })
+                  : totals.serviceFeeCents,
+              excludedPaymentTypes: groupFeeContext
+                ? mpExcludedPaymentTypes(groupFeeSetup.enabledPaymentMethods)
+                : undefined,
               externalReference: payUuid,
               payerEmail: athleteEmail,
             });
@@ -7688,6 +9391,7 @@ function registerMarketplaceRoutes(app: express.Express) {
                   isSimulation ? 1 : 0,
                 ],
               );
+              await stampPaymentFeeSnapshot(pool, payUuid, totals.orderBreakdown, groupFeeContext ? { ...groupFeeContext, participants: totals.feeParticipants ?? 1 } : null);
             }
             return res.json({
               paymentPublicUuid: payUuid,
@@ -7710,6 +9414,7 @@ function registerMarketplaceRoutes(app: express.Express) {
               orderPublicUuid,
               itemCount: resolved.length,
               lineItems: resolved,
+              ...groupV2Fields,
             } satisfies GroupCheckoutApiResponse);
           } catch (err) {
             console.error("[mp] group preference create failed", err);
@@ -7718,13 +9423,15 @@ function registerMarketplaceRoutes(app: express.Express) {
                 `UPDATE payments SET status = 'failed', failure_code = 'mp_pref_failed',
                  failure_message = ? WHERE public_uuid = ?`,
                 [
-                  err instanceof Error ? err.message.slice(0, 500) : "MP preference failed",
+                  err instanceof Error
+                    ? err.message.slice(0, 500)
+                    : "MP preference failed",
                   payUuid,
                 ],
               );
             }
             return res.status(503).json({
-              error: "Could not initialize Mercado Pago checkout",
+              ...apiErrorJson(req, "mercado_pago_init_failed"),
               code: "payment_setup_failed",
             });
           }
@@ -7734,7 +9441,7 @@ function registerMarketplaceRoutes(app: express.Express) {
           !isStripeReadyForSimulation(isSimulation) ||
           !stripeClientForSimulation(isSimulation)
         ) {
-          return res.status(503).json({ error: "Payment service unavailable" });
+          return res.status(503).json(apiErrorJson(req, "payment_unavailable"));
         }
 
         const stripe = stripeClientForSimulation(isSimulation)!;
@@ -7755,6 +9462,7 @@ function registerMarketplaceRoutes(app: express.Express) {
           },
           eventTitle: event.title as string | undefined,
           customerId: stripeCustomerId,
+          paymentMethod: groupFeeContext?.method ?? null,
         });
         if (!isSimulation) {
           const connectMode = await resolveCheckoutConnectMode(
@@ -7779,12 +9487,15 @@ function registerMarketplaceRoutes(app: express.Express) {
 
         let pi: Stripe.PaymentIntent;
         try {
+          piParams = await ensureCustomerForBankTransfer(stripe, piParams, athleteId);
           pi = await stripe.paymentIntents.create(piParams, {
             idempotencyKey: `pi_${payUuid}`,
           });
         } catch (err) {
           const message =
-            err instanceof Error ? err.message : "Payment intent creation failed";
+            err instanceof Error
+              ? err.message
+              : "Payment intent creation failed";
           if (reusingGroupPayment) {
             await pool.query<ResultSetHeader>(
               `UPDATE payments SET status = 'failed', failure_code = 'pi_create_failed',
@@ -7793,7 +9504,7 @@ function registerMarketplaceRoutes(app: express.Express) {
             );
           }
           return res.status(503).json({
-            error: "Could not initialize payment. Please try again.",
+            ...apiErrorJson(req, "payment_init_failed"),
             code: "payment_setup_failed",
           });
         }
@@ -7846,6 +9557,7 @@ function registerMarketplaceRoutes(app: express.Express) {
                 isSimulation ? 1 : 0,
               ],
             );
+            await stampPaymentFeeSnapshot(pool, payUuid, totals.orderBreakdown, groupFeeContext ? { ...groupFeeContext, participants: totals.feeParticipants ?? 1 } : null);
           }
         } catch (err) {
           if (!isMysqlDuplicateEntry(err)) throw err;
@@ -7860,13 +9572,14 @@ function registerMarketplaceRoutes(app: express.Express) {
               orderPublicUuid,
               itemCount: resolved.length,
               lineItems: resolved,
+              ...groupV2Fields,
               discountAmountCents: totals.discountAmountCents || undefined,
               discountCode: discount?.code,
               listPriceCents: totals.subtotalCents,
             } satisfies GroupCheckoutApiResponse);
           }
           return res.status(503).json({
-            error: "Could not initialize payment. Please try again.",
+            ...apiErrorJson(req, "payment_init_failed"),
             code: "payment_setup_failed",
           });
         }
@@ -7889,13 +9602,14 @@ function registerMarketplaceRoutes(app: express.Express) {
           orderPublicUuid,
           itemCount: resolved.length,
           lineItems: resolved,
+              ...groupV2Fields,
           provider: "stripe",
         };
         return res.json(response);
       }
 
       if (!Number.isFinite(categoryId)) {
-        return res.status(400).json({ error: "categoryId required" });
+        return res.status(400).json(apiErrorJson(req, "category_id_required"));
       }
 
       const loadedSolo = await loadEventRowForCheckout(
@@ -7903,7 +9617,7 @@ function registerMarketplaceRoutes(app: express.Express) {
         req.body?.simulationToken ?? req.headers["x-simulation-token"],
       );
       if (!loadedSolo) {
-        return res.status(404).json({ error: "Event not found" });
+        return res.status(404).json(apiErrorJson(req, "event_not_found"));
       }
       const event = loadedSolo.row;
       const isSimulation = loadedSolo.isSimulation;
@@ -7932,7 +9646,7 @@ function registerMarketplaceRoutes(app: express.Express) {
       );
       if (dupReg.length > 0) {
         return res.status(409).json({
-          error: "Already registered for this event",
+          ...apiErrorJson(req, "already_registered"),
           code: "already_registered",
         });
       }
@@ -7941,21 +9655,23 @@ function registerMarketplaceRoutes(app: express.Express) {
         `SELECT id, name, price_cents, capacity, currency, waitlist_enabled,
                 registration_opens_at, registration_closes_at,
                 min_age, max_age, gender_restriction,
-                ${CATEGORY_SOLD_COUNT_UNALIASED_SQL} AS sold_count
+                ${CATEGORY_SOLD_COUNT_UNALIASED_SQL} AS sold_count,
+                ${activeHoldsSql()} AS held_count
          FROM event_categories
          WHERE id = ? AND event_id = ? AND is_active = 1 LIMIT 1`,
-        [categoryId, event.id],
+        [athleteId, categoryId, event.id],
       );
       if (catRows.length === 0) {
-        return res.status(404).json({ error: "Category not found" });
+        return res.status(404).json(apiErrorJson(req, "category_not_found"));
       }
       const category = catRows[0];
 
       const athleteProfile = await loadAthleteEligibilityProfile(athleteId);
       if (!athleteProfile) {
-        return res.status(401).json({ error: "Athlete not found" });
+        return res.status(401).json(apiErrorJson(req, "athlete_not_found"));
       }
       const eligibilityErr = categoryEligibilityResponse(
+        req,
         category,
         athleteProfile,
         event.start_date as string,
@@ -7990,9 +9706,11 @@ function registerMarketplaceRoutes(app: express.Express) {
         req.body?.waitlistEntryId != null
           ? Number(req.body.waitlistEntryId)
           : null;
+      // OXXO/SPEI vouchers in flight hold their spots (other athletes' holds only).
       const soldOut =
         category.capacity != null &&
-        Number(category.sold_count) >= Number(category.capacity);
+        Number(category.sold_count) + Number(category.held_count ?? 0) >=
+          Number(category.capacity);
       if (soldOut) {
         if (
           waitlistEntryId &&
@@ -8008,12 +9726,12 @@ function registerMarketplaceRoutes(app: express.Express) {
           // Waitlist claim bypasses sold-out gate
         } else if (Boolean(category.waitlist_enabled)) {
           return res.status(409).json({
-            error: "Category is sold out",
+            ...apiErrorJson(req, "category_sold_out"),
             code: "waitlist_available",
             categoryId: category.id,
           });
         } else {
-          return res.status(409).json({ error: "Category is sold out" });
+          return res.status(409).json(apiErrorJson(req, "category_sold_out"));
         }
       }
 
@@ -8055,12 +9773,21 @@ function registerMarketplaceRoutes(app: express.Express) {
       if (requiresWaiver) {
         waiverSignatures = parseWaiverSignatures(req.body);
         if (!waiverSignatures) {
-          return res.status(400).json({ error: "Waiver acceptance required" });
+          return res.status(400).json(apiErrorJson(req, "waiver_required"));
         }
+        const [[athleteDobRow]] = await pool.query<RowDataPacket[]>(
+          "SELECT date_of_birth FROM athletes WHERE id = ? LIMIT 1",
+          [athleteId],
+        );
         const validation = await validateWaiverSignaturesForEvent(
           pool,
           event.id as number,
           waiverSignatures,
+          {
+            categoryId: Number(categoryId),
+            dateOfBirth: athleteDobRow?.date_of_birth ?? null,
+            eventStartDate: (event.start_date as string | null) ?? null,
+          },
         );
         if ("error" in validation) {
           return res.status(400).json({ error: validation.error });
@@ -8096,10 +9823,18 @@ function registerMarketplaceRoutes(app: express.Express) {
         event.org_fee_presentation as string | null,
       );
       const basePriceCents = Number(category.price_cents);
+      const singleFeeSetup = await loadEventFeeSetup(pool, event.id as number);
+      const feeContext = buildFeeContext({
+        setup: singleFeeSetup,
+        rail: checkoutRail,
+        method: isPaymentMethodKey(req.body?.paymentMethod) ? req.body.paymentMethod : null,
+        participants: 1,
+      });
       let breakdown = computeCheckoutBreakdown({
         listPriceCents: basePriceCents,
         serviceFeePercent: feePercent,
         feePresentation,
+        feeContext,
       });
       const breakdownError = validateCheckoutBreakdown(breakdown);
       if (breakdownError) {
@@ -8117,13 +9852,14 @@ function registerMarketplaceRoutes(app: express.Express) {
           event.organizer_id as number,
         );
         if ("error" in discountResult) {
-          return res.status(400).json({ error: discountResult.error });
+          return res.status(400).json(apiErrorJson(req, discountResult.code));
         }
         try {
           const applied = applyDiscountToCheckout({
             listPriceCents: basePriceCents,
             serviceFeePercent: feePercent,
             feePresentation,
+            feeContext,
             discount: discountResult.discount,
           });
           breakdown = applied.breakdown;
@@ -8150,10 +9886,14 @@ function registerMarketplaceRoutes(app: express.Express) {
           const extraId = Number(item?.extraId);
           const quantity = Number(item?.quantity);
           if (!Number.isFinite(extraId) || extraId <= 0) {
-            return res.status(400).json({ error: "Invalid extra selection" });
+            return res
+              .status(400)
+              .json(apiErrorJson(req, "invalid_extra_selection"));
           }
           if (!Number.isFinite(quantity) || quantity < 1 || quantity > 99) {
-            return res.status(400).json({ error: "Invalid extra quantity" });
+            return res
+              .status(400)
+              .json(apiErrorJson(req, "invalid_extra_quantity"));
           }
         }
       }
@@ -8204,11 +9944,15 @@ function registerMarketplaceRoutes(app: express.Express) {
       const categoryListPriceCents = breakdown.listPriceCents;
       const extrasSubtotalCents = sumExtrasSubtotalCents(extrasResult.lines);
       if (extrasSubtotalCents > 0) {
-        breakdown = computeCheckoutWithExtras({
-          categoryListPriceCents,
+        // Keeps a fee-side discount (service_fee / total) once extras join the fee base.
+        breakdown = computeDiscountedCheckoutWithExtras({
+          categoryListPriceCents: basePriceCents,
+          discountedListPriceCents: breakdown.listPriceCents,
+          discountAmountCents,
           extrasSubtotalCents,
           serviceFeePercent: feePercent,
           feePresentation,
+          feeContext,
         });
       }
       const breakdownErrorWithExtras = validateCheckoutBreakdown(breakdown);
@@ -8231,16 +9975,45 @@ function registerMarketplaceRoutes(app: express.Express) {
       const registrationAmountCents = breakdown.stripeOrganizerTransferCents;
       const serviceFeeCents = breakdown.serviceFeeCents;
       const totalCents = breakdown.athleteTotalCents;
+      if (
+        feeContext &&
+        feeContext.processor === "stripe" &&
+        totalCents > 0 &&
+        !methodAllowedForAmount(feeContext.method, totalCents)
+      ) {
+        return res.status(400).json({
+          ...apiErrorJson(req, "payment_method_not_available"),
+          code: "payment_method_amount_limit",
+        });
+      }
       const eventOffersMsi = eventRowMsiEnabled(event);
-      const msiAvailableAtCheckout = resolveCheckoutMsiAvailable({
-        eventMsiEnabled: eventOffersMsi,
-        provider: checkoutRail,
-        baseAthleteTotalCents: totalCents,
-      });
+      const msiAvailableAtCheckout =
+        (!feeContext || feeContext.method === "card") &&
+        resolveCheckoutMsiAvailable({
+          eventMsiEnabled: eventOffersMsi,
+          provider: checkoutRail,
+          baseAthleteTotalCents: totalCents,
+        });
       const msiCheckoutFields = msiFieldsForCheckoutResponse({
         msiAvailable: msiAvailableAtCheckout,
         planMonths: null,
       });
+      const v2CheckoutFields = feeContext
+        ? {
+            paymentMethod: feeContext.method,
+            enabledPaymentMethods: singleFeeSetup.enabledPaymentMethods,
+            feeBreakdown:
+              breakdown.feeModel === "v2"
+                ? {
+                    tribooFeeCents: breakdown.tribooFeeCents ?? 0,
+                    tribooFeeIvaCents: breakdown.tribooFeeIvaCents ?? 0,
+                    processorFeeCents: breakdown.processorFeeCents ?? 0,
+                    processorFeeIvaCents: breakdown.processorFeeIvaCents ?? 0,
+                    processor: feeContext.processor,
+                  }
+                : null,
+          }
+        : {};
 
       checkoutTrace("pricing", {
         eventId: event.id,
@@ -8266,6 +10039,14 @@ function registerMarketplaceRoutes(app: express.Express) {
         baseServiceFeePercent: feePercent,
         msiEnabled: eventOffersMsi,
         msiPlanMonths: null,
+        ...(feeContext
+          ? {
+              feePlanId: feeContext.plan.id,
+              paymentMethod: feeContext.method,
+              enabledPaymentMethods: singleFeeSetup.enabledPaymentMethods,
+              feeParticipants: 1,
+            }
+          : {}),
         ...(extraFieldAnswers?.length ? { extraFieldAnswers } : {}),
         ...(waitlistEntryId && Number.isFinite(waitlistEntryId)
           ? { waitlistEntryId }
@@ -8284,10 +10065,11 @@ function registerMarketplaceRoutes(app: express.Express) {
           : {}),
       };
 
-      const metadataJson = JSON.stringify(checkoutMetadata);
+      let metadataJson = JSON.stringify(checkoutMetadata);
 
       const [existingPay] = await pool.query<RowDataPacket[]>(
-        `SELECT public_uuid, status, stripe_payment_intent_id, amount_cents, service_fee_cents
+        `SELECT public_uuid, status, stripe_payment_intent_id, amount_cents, service_fee_cents,
+                metadata_json
          FROM payments
          WHERE idempotency_key = ? AND athlete_id = ? AND registration_id IS NULL
          LIMIT 1`,
@@ -8295,6 +10077,50 @@ function registerMarketplaceRoutes(app: express.Express) {
       );
       if (existingPay.length > 0) {
         const existingUuid = existingPay[0].public_uuid as string;
+        // v2: a PI is locked to one payment method — if the athlete re-submits with another
+        // method, drop the old PI so resume creates one for the new method.
+        const priorMeta = parseCheckoutPaymentMetadata(
+          typeof existingPay[0].metadata_json === "string"
+            ? JSON.parse(existingPay[0].metadata_json as string)
+            : existingPay[0].metadata_json,
+        );
+        if (priorMeta?.piAttempt && !checkoutMetadata.piAttempt) {
+          checkoutMetadata.piAttempt = priorMeta.piAttempt;
+          metadataJson = JSON.stringify(checkoutMetadata);
+        }
+        if (
+          feeContext &&
+          existingPay[0].stripe_payment_intent_id &&
+          (priorMeta?.paymentMethod ?? "card") !== feeContext.method
+        ) {
+          const priorPiId = String(existingPay[0].stripe_payment_intent_id);
+          const stripeForSwap = stripeClientForSimulation(isSimulation);
+          if (stripeForSwap) {
+            const priorPi = await stripeForSwap.paymentIntents.retrieve(priorPiId);
+            if (priorPi.status === "processing" || priorPi.status === "succeeded" ||
+              (priorPi.status === "requires_action" && priorPi.next_action?.type !== "use_stripe_sdk")) {
+              return res.status(409).json({
+                ...apiErrorJson(req, "payment_not_editable"),
+                code: "payment_method_locked",
+              });
+            }
+            if (priorPi.status !== "canceled") {
+              await stripeForSwap.paymentIntents.cancel(priorPiId);
+            }
+          }
+          checkoutMetadata.piAttempt = (priorMeta?.piAttempt ?? 0) + 1;
+          metadataJson = JSON.stringify(checkoutMetadata);
+          await pool.query(
+            `DELETE h FROM payment_capacity_holds h JOIN payments p ON p.id = h.payment_id
+             WHERE p.public_uuid = ?`,
+            [existingUuid],
+          );
+          await pool.query(
+            `UPDATE payments SET stripe_payment_intent_id = NULL, metadata_json = ? WHERE public_uuid = ?`,
+            [JSON.stringify(checkoutMetadata), existingUuid],
+          );
+          existingPay[0].stripe_payment_intent_id = null;
+        }
         const existingStatus = String(existingPay[0].status ?? "");
         checkoutTrace("existing-payment", {
           paymentPublicUuid: existingUuid,
@@ -8306,6 +10132,7 @@ function registerMarketplaceRoutes(app: express.Express) {
         const priorServiceFeeCents = Number(
           existingPay[0].service_fee_cents ?? 0,
         );
+        await stampPaymentFeeSnapshot(pool, existingUuid, breakdown, feeContext);
 
         // Revive failed/canceled rows so the same browser idempotency key can retry.
         if (existingStatus === "failed" || existingStatus === "canceled") {
@@ -8383,9 +10210,9 @@ function registerMarketplaceRoutes(app: express.Express) {
             : null;
           if (priorPiId && stripeClientForSimulation(isSimulation)) {
             try {
-              await stripeClientForSimulation(isSimulation)!.paymentIntents.cancel(
-                priorPiId,
-              );
+              await stripeClientForSimulation(
+                isSimulation,
+              )!.paymentIntents.cancel(priorPiId);
             } catch (err) {
               console.error("[checkout] cancel orphan PI on free resume:", err);
             }
@@ -8425,6 +10252,7 @@ function registerMarketplaceRoutes(app: express.Express) {
             listPriceCents,
             ...extrasCheckoutPayload,
             ...msiCheckoutFields,
+            ...v2CheckoutFields,
             ...(discountCode ? { discountCode, discountAmountCents } : {}),
           });
         }
@@ -8442,7 +10270,9 @@ function registerMarketplaceRoutes(app: express.Express) {
           !stripeClientForSimulation(isSimulation)
         ) {
           if (checkoutRail !== "mercadopago") {
-            return res.status(503).json({ error: "Payment service unavailable" });
+            return res
+              .status(503)
+              .json(apiErrorJson(req, "payment_unavailable"));
           }
         }
 
@@ -8459,6 +10289,7 @@ function registerMarketplaceRoutes(app: express.Express) {
             fieldValues,
             ...extrasCheckoutPayload,
             ...msiCheckoutFields,
+            ...v2CheckoutFields,
           });
         }
 
@@ -8469,7 +10300,7 @@ function registerMarketplaceRoutes(app: express.Express) {
           { paymentPublicUuid: existingUuid },
         );
         return res.status(503).json({
-          error: "Could not initialize payment. Please try again.",
+          ...apiErrorJson(req, "payment_init_failed"),
           code: "payment_setup_failed",
         });
       }
@@ -8519,6 +10350,7 @@ function registerMarketplaceRoutes(app: express.Express) {
           listPriceCents,
           ...extrasCheckoutPayload,
           ...msiCheckoutFields,
+            ...v2CheckoutFields,
           ...(discountCode ? { discountCode, discountAmountCents } : {}),
         });
       }
@@ -8537,12 +10369,12 @@ function registerMarketplaceRoutes(app: express.Express) {
           !stripeClientForSimulation(isSimulation))
       ) {
         checkoutTrace("stripe-unavailable");
-        return res.status(503).json({ error: "Payment service unavailable" });
+        return res.status(503).json(apiErrorJson(req, "payment_unavailable"));
       }
 
       if (checkoutRail === "mercadopago" && !isMercadoPagoConfigured()) {
         return res.status(503).json({
-          error: "Mercado Pago is not configured",
+          ...apiErrorJson(req, "mercado_pago_not_configured"),
           code: "mp_not_configured",
         });
       }
@@ -8617,6 +10449,7 @@ function registerMarketplaceRoutes(app: express.Express) {
           ],
         );
         paymentId = payResult.insertId;
+        await stampPaymentFeeSnapshot(pool, payUuid, breakdown, feeContext);
       } catch (err) {
         if (!isMysqlDuplicateEntry(err)) throw err;
         checkoutTrace("payment-insert-duplicate", { idempotencyKey });
@@ -8660,11 +10493,12 @@ function registerMarketplaceRoutes(app: express.Express) {
               fieldValues,
               ...extrasCheckoutPayload,
               ...msiCheckoutFields,
+            ...v2CheckoutFields,
             });
           }
         }
         return res.status(503).json({
-          error: "Could not initialize payment. Please try again.",
+          ...apiErrorJson(req, "payment_init_failed"),
           code: "payment_setup_failed",
         });
       }
@@ -8677,7 +10511,14 @@ function registerMarketplaceRoutes(app: express.Express) {
             organizerId: event.organizer_id as number,
             title: String(event.title),
             amountCents: totalCents,
-            marketplaceFeeCents: serviceFeeCents,
+            marketplaceFeeCents:
+              breakdown.feeModel === "v2" ? mpMarketplaceFeeCents({
+                tribooFeeCents: breakdown.tribooFeeCents ?? 0,
+                tribooFeeIvaCents: breakdown.tribooFeeIvaCents ?? 0,
+              }) : serviceFeeCents,
+            excludedPaymentTypes: feeContext
+              ? mpExcludedPaymentTypes(singleFeeSetup.enabledPaymentMethods)
+              : undefined,
             externalReference: payUuid,
             payerEmail: athleteEmail,
           });
@@ -8704,16 +10545,20 @@ function registerMarketplaceRoutes(app: express.Express) {
             organizerFiscalNetCents: breakdown.organizerFiscalNetCents,
             ...extrasCheckoutPayload,
             ...msiCheckoutFields,
+            ...v2CheckoutFields,
             ...(discountCode ? { discountCode, discountAmountCents } : {}),
           });
         } catch (err) {
           console.error("[mp] preference create failed", err);
           await pool.query(
             `UPDATE payments SET status = 'failed', failure_message = ? WHERE id = ?`,
-            [err instanceof Error ? err.message : "MP preference failed", paymentId],
+            [
+              err instanceof Error ? err.message : "MP preference failed",
+              paymentId,
+            ],
           );
           return res.status(502).json({
-            error: "Could not start Mercado Pago checkout",
+            ...apiErrorJson(req, "mercado_pago_init_failed"),
             code: "payment_setup_failed",
           });
         }
@@ -8746,6 +10591,7 @@ function registerMarketplaceRoutes(app: express.Express) {
         eventTitle: String(event.title),
         customerId: stripeCustomerId,
         ...(msiAvailableAtCheckout ? { msiPlanMonths: null } : {}),
+        paymentMethod: feeContext?.method ?? null,
       });
 
       if (totalCents > 0 && connectDestinationAccountId && !isSimulation) {
@@ -8763,6 +10609,11 @@ function registerMarketplaceRoutes(app: express.Express) {
       });
       let pi: Stripe.PaymentIntent;
       try {
+        piParams = await ensureCustomerForBankTransfer(
+          stripeClientForSimulation(isSimulation)!,
+          piParams,
+          athleteId,
+        );
         pi = await stripeClientForSimulation(
           isSimulation,
         )!.paymentIntents.create(piParams, {
@@ -8780,7 +10631,7 @@ function registerMarketplaceRoutes(app: express.Express) {
           [message.slice(0, 500), paymentId],
         );
         return res.status(503).json({
-          error: "Could not initialize payment. Please try again.",
+          ...apiErrorJson(req, "payment_init_failed"),
           code: "payment_setup_failed",
         });
       }
@@ -8812,6 +10663,7 @@ function registerMarketplaceRoutes(app: express.Express) {
         organizerFiscalNetCents: breakdown.organizerFiscalNetCents,
         ...extrasCheckoutPayload,
         ...msiCheckoutFields,
+            ...v2CheckoutFields,
         ...(discountCode ? { discountCode, discountAmountCents } : {}),
       });
     }),
@@ -8823,10 +10675,17 @@ function registerMarketplaceRoutes(app: express.Express) {
     asyncHandler(async (req: AuthedRequest, res) => {
       const slug = String(req.params.slug);
       const athleteId = req.auth!.id;
-      const paymentPublicUuid = String(req.body?.paymentPublicUuid || "").trim();
+      const paymentPublicUuid = String(
+        req.body?.paymentPublicUuid || "",
+      ).trim();
       const rawPlan = req.body?.planMonths;
       let planMonths: MsiPlanMonths | null = null;
-      if (rawPlan !== null && rawPlan !== undefined && rawPlan !== "" && rawPlan !== 0) {
+      if (
+        rawPlan !== null &&
+        rawPlan !== undefined &&
+        rawPlan !== "" &&
+        rawPlan !== 0
+      ) {
         const n = Number(rawPlan);
         if (!isMsiPlanMonths(n)) {
           return res.status(400).json({
@@ -8838,7 +10697,9 @@ function registerMarketplaceRoutes(app: express.Express) {
       }
 
       if (!paymentPublicUuid) {
-        return res.status(400).json({ error: "paymentPublicUuid required" });
+        return res
+          .status(400)
+          .json(apiErrorJson(req, "payment_public_uuid_required"));
       }
 
       const [payRows] = await pool.query<RowDataPacket[]>(
@@ -8857,21 +10718,21 @@ function registerMarketplaceRoutes(app: express.Express) {
         [paymentPublicUuid, athleteId],
       );
       if (payRows.length === 0) {
-        return res.status(404).json({ error: "Payment not found" });
+        return res.status(404).json(apiErrorJson(req, "payment_not_found"));
       }
       const pay = payRows[0];
       if (String(pay.event_slug) !== slug) {
-        return res.status(404).json({ error: "Payment not found" });
+        return res.status(404).json(apiErrorJson(req, "payment_not_found"));
       }
       if (!["pending", "processing"].includes(String(pay.status))) {
         return res.status(409).json({
-          error: "Payment is no longer editable",
+          ...apiErrorJson(req, "payment_not_editable"),
           code: "payment_not_editable",
         });
       }
       if (String(pay.provider) !== "stripe") {
         return res.status(400).json({
-          error: "MSI is only available for Stripe checkout",
+          ...apiErrorJson(req, "msi_stripe_only"),
           code: "msi_stripe_only",
         });
       }
@@ -8882,11 +10743,13 @@ function registerMarketplaceRoutes(app: express.Express) {
           : pay.metadata_json,
       );
       if (!meta) {
-        return res.status(400).json({ error: "Invalid payment metadata" });
+        return res
+          .status(400)
+          .json(apiErrorJson(req, "invalid_payment_metadata"));
       }
       if ((meta as { orderMode?: string }).orderMode === "group") {
         return res.status(400).json({
-          error: "MSI is not available for group checkout yet",
+          ...apiErrorJson(req, "msi_group_not_available"),
           code: "msi_group_unsupported",
         });
       }
@@ -8913,36 +10776,47 @@ function registerMarketplaceRoutes(app: express.Express) {
           ),
       );
 
+      if (meta.paymentMethod && meta.paymentMethod !== "card") {
+        return res.status(400).json({
+          ...apiErrorJson(req, "msi_not_available"),
+          code: "msi_unavailable",
+        });
+      }
       const baseBreakdown = computeCheckoutBreakdown({
         listPriceCents,
         serviceFeePercent: baseServiceFeePercent,
         feePresentation,
+        feeContext: await feeContextFromCheckoutMeta(meta, "stripe", "card"),
+        tribooTotalOverrideCents: lockedTribooTotalCents(meta),
       });
       const msiAvailable = resolveCheckoutMsiAvailable({
-        eventMsiEnabled:
-          meta.msiEnabled === true || eventRowMsiEnabled(pay),
+        eventMsiEnabled: meta.msiEnabled === true || eventRowMsiEnabled(pay),
         provider: "stripe",
         baseAthleteTotalCents: baseBreakdown.athleteTotalCents,
       });
       if (!msiAvailable) {
         return res.status(400).json({
-          error: "MSI is not available for this checkout",
+          ...apiErrorJson(req, "msi_not_available"),
           code: "msi_unavailable",
         });
       }
 
+      const msiFeeContext = await feeContextFromCheckoutMeta(meta, "stripe", "card");
       const nextBreakdown = computeCheckoutBreakdownForMsiPlan({
         listPriceCents,
         baseServiceFeePercent,
         feePresentation,
         planMonths,
+        feeContext: msiFeeContext,
+        tribooTotalOverrideCents: lockedTribooTotalCents(meta),
       });
       const breakdownError = validateCheckoutBreakdown(nextBreakdown);
       if (breakdownError) {
         return res.status(400).json({ error: breakdownError });
       }
 
-      const registrationAmountCents = nextBreakdown.stripeOrganizerTransferCents;
+      const registrationAmountCents =
+        nextBreakdown.stripeOrganizerTransferCents;
       const serviceFeeCents = nextBreakdown.serviceFeeCents;
       const totalCents = nextBreakdown.athleteTotalCents;
       const isSimulation = Number(pay.is_simulation) === 1;
@@ -8972,6 +10846,7 @@ function registerMarketplaceRoutes(app: express.Express) {
           athleteId,
         ],
       );
+      await stampPaymentFeeSnapshot(pool, paymentPublicUuid, nextBreakdown, msiFeeContext);
 
       const piId = pay.stripe_payment_intent_id
         ? String(pay.stripe_payment_intent_id)
@@ -8991,9 +10866,12 @@ function registerMarketplaceRoutes(app: express.Express) {
           }
           await stripe.paymentIntents.update(piId, updateParams);
         } catch (err) {
-          console.error("[checkout] MSI plan PaymentIntent update failed:", err);
+          console.error(
+            "[checkout] MSI plan PaymentIntent update failed:",
+            err,
+          );
           return res.status(502).json({
-            error: "Could not update installment plan. Please try again.",
+            ...apiErrorJson(req, "installment_update_failed"),
             code: "msi_plan_update_failed",
           });
         }
@@ -9010,6 +10888,169 @@ function registerMarketplaceRoutes(app: express.Express) {
         });
       }
       return res.json(resumed);
+    }),
+  );
+
+  app.post(
+    "/api/events/:slug/register/checkout/payment-method",
+    requireAthlete,
+    asyncHandler(async (req: AuthedRequest, res) => {
+      const slug = String(req.params.slug);
+      const athleteId = req.auth!.id;
+      const paymentPublicUuid = String(req.body?.paymentPublicUuid || "").trim();
+      const paymentMethod = req.body?.paymentMethod;
+      if (!paymentPublicUuid) {
+        return res.status(400).json(apiErrorJson(req, "payment_public_uuid_required"));
+      }
+      if (!isPaymentMethodKey(paymentMethod)) {
+        return res.status(400).json({
+          ...apiErrorJson(req, "payment_method_not_available"),
+          code: "invalid_payment_method",
+        });
+      }
+
+      const [payRows] = await pool.query<RowDataPacket[]>(
+        `SELECT p.id, p.public_uuid, p.status, p.provider, p.stripe_payment_intent_id,
+                p.metadata_json, p.is_simulation, e.slug AS event_slug
+         FROM payments p
+         JOIN events e ON e.id = p.event_id
+         WHERE p.public_uuid = ? AND p.athlete_id = ? AND p.registration_id IS NULL
+         LIMIT 1`,
+        [paymentPublicUuid, athleteId],
+      );
+      const pay = payRows[0];
+      if (!pay || String(pay.event_slug) !== slug) {
+        return res.status(404).json(apiErrorJson(req, "payment_not_found"));
+      }
+      if (!["pending", "processing"].includes(String(pay.status))) {
+        return res.status(409).json({
+          ...apiErrorJson(req, "payment_not_editable"),
+          code: "payment_not_editable",
+        });
+      }
+      if (String(pay.provider) !== "stripe") {
+        return res.status(400).json({
+          ...apiErrorJson(req, "payment_method_not_available"),
+          code: "payment_method_stripe_only",
+        });
+      }
+      const meta = parseCheckoutPaymentMetadata(
+        typeof pay.metadata_json === "string"
+          ? JSON.parse(pay.metadata_json as string)
+          : pay.metadata_json,
+      );
+      if (!meta || !meta.feePlanId || !meta.breakdown) {
+        return res.status(400).json({
+          ...apiErrorJson(req, "payment_method_not_available"),
+          code: "payment_method_legacy_event",
+        });
+      }
+      const enabled = meta.enabledPaymentMethods ?? ["card"];
+      if (!enabled.includes(paymentMethod)) {
+        return res.status(400).json({
+          ...apiErrorJson(req, "payment_method_not_available"),
+          code: "payment_method_disabled",
+        });
+      }
+
+      if ((meta.paymentMethod ?? "card") !== paymentMethod) {
+        const isSim = Number(pay.is_simulation) === 1;
+        const stripe = stripeClientForSimulation(isSim);
+        const piId = pay.stripe_payment_intent_id ? String(pay.stripe_payment_intent_id) : "";
+        if (piId && stripe) {
+          const pi = await stripe.paymentIntents.retrieve(piId);
+          // A voucher / transfer reference was already issued — do not swap under the athlete.
+          if (pi.status === "processing" || pi.status === "succeeded" ||
+            (pi.status === "requires_action" && pi.next_action?.type !== "use_stripe_sdk")) {
+            return res.status(409).json({
+              ...apiErrorJson(req, "payment_not_editable"),
+              code: "payment_method_locked",
+            });
+          }
+          if (pi.status !== "canceled") {
+            await stripe.paymentIntents.cancel(piId);
+          }
+        }
+
+        const feeContext = await feeContextFromCheckoutMeta(meta, "stripe", paymentMethod);
+        const feePresentation: FeePresentation =
+          meta.feePresentation === "absorb_all" ? "absorb_all" : "pass_through";
+        const next = computeCheckoutBreakdown({
+          listPriceCents: Number(meta.breakdown.listPriceCents),
+          serviceFeePercent: Number(meta.baseServiceFeePercent ?? 0),
+          feePresentation,
+          feeContext,
+          tribooTotalOverrideCents: lockedTribooTotalCents(meta),
+        });
+        const breakdownError = validateCheckoutBreakdown(next);
+        if (breakdownError) {
+          return res.status(400).json({ error: breakdownError });
+        }
+        if (!methodAllowedForAmount(paymentMethod, next.athleteTotalCents)) {
+          return res.status(400).json({
+            ...apiErrorJson(req, "payment_method_not_available"),
+            code: "payment_method_amount_limit",
+          });
+        }
+        const nextMeta = {
+          ...meta,
+          breakdown: breakdownToSnapshot(next),
+          paymentMethod,
+          msiPlanMonths: null,
+          piAttempt: (meta.piAttempt ?? 0) + 1,
+        };
+        await pool.query<ResultSetHeader>(
+          `UPDATE payments SET metadata_json = ?, amount_cents = ?,
+             registration_amount_cents = ?, service_fee_cents = ?,
+             stripe_payment_intent_id = NULL, status = 'pending'
+           WHERE public_uuid = ? AND athlete_id = ? AND registration_id IS NULL`,
+          [
+            JSON.stringify(nextMeta),
+            next.athleteTotalCents,
+            next.stripeOrganizerTransferCents,
+            next.serviceFeeCents,
+            paymentPublicUuid,
+            athleteId,
+          ],
+        );
+        await stampPaymentFeeSnapshot(pool, paymentPublicUuid, next, feeContext);
+        await pool.query(
+          `DELETE h FROM payment_capacity_holds h JOIN payments p ON p.id = h.payment_id
+           WHERE p.public_uuid = ?`,
+          [paymentPublicUuid],
+        );
+      }
+
+      const resumed = await buildCheckoutResponseForPayment(paymentPublicUuid, athleteId);
+      if (!resumed) {
+        return res.status(503).json({
+          ...apiErrorJson(req, "payment_init_failed"),
+          code: "payment_setup_failed",
+        });
+      }
+      return res.json(resumed);
+    }),
+  );
+
+  /** Client reports the OXXO voucher / SPEI CLABE was issued — verified with Stripe, then holds the spot. */
+  app.post(
+    "/api/events/:slug/register/checkout/async-issued",
+    requireAthlete,
+    asyncHandler(async (req: AuthedRequest, res) => {
+      const athleteId = req.auth!.id;
+      const paymentPublicUuid = String(req.body?.paymentPublicUuid || "").trim();
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT p.is_simulation, e.slug FROM payments p JOIN events e ON e.id = p.event_id
+         WHERE p.public_uuid = ? AND p.athlete_id = ? AND p.registration_id IS NULL LIMIT 1`,
+        [paymentPublicUuid, athleteId],
+      );
+      if (!rows[0] || String(rows[0].slug) !== String(req.params.slug)) {
+        return res.status(404).json(apiErrorJson(req, "payment_not_found"));
+      }
+      const stripe = stripeClientForSimulation(Number(rows[0].is_simulation) === 1);
+      if (!stripe) return res.status(503).json(apiErrorJson(req, "payment_unavailable"));
+      const held = await holdCapacityForIssuedAsyncPayment(stripe, paymentPublicUuid);
+      res.json({ ok: true, held });
     }),
   );
 
@@ -9038,7 +11079,7 @@ function registerMarketplaceRoutes(app: express.Express) {
         [paymentPublicUuid, athleteId],
       );
       if (!pay || String(pay.slug) !== slug) {
-        return res.status(404).json({ error: "Payment not found" });
+        return res.status(404).json(apiErrorJson(req, "payment_not_found"));
       }
       if (pay.registration_id) {
         const confirmed = await confirmRegistrationPayment(
@@ -9055,7 +11096,11 @@ function registerMarketplaceRoutes(app: express.Express) {
           pool,
           organizerId: Number(pay.organizer_id),
           amountCents: Number(pay.amount_cents),
-          applicationFeeCents: Number(pay.service_fee_cents),
+          // v2: processor fee is charged to the seller by MP, so Triboo only takes fee + IVA.
+          applicationFeeCents:
+            pay.fee_plan_id != null && pay.triboo_fee_cents != null
+              ? Number(pay.triboo_fee_cents) + Number(pay.triboo_fee_iva_cents ?? 0)
+              : Number(pay.service_fee_cents),
           token,
           paymentMethodId,
           installments,
@@ -9128,7 +11173,7 @@ function registerMarketplaceRoutes(app: express.Express) {
         simToken || null,
       );
       if (!loadedResume) {
-        return res.status(404).json({ error: "Event not found" });
+        return res.status(404).json(apiErrorJson(req, "event_not_found"));
       }
       const eventId = loadedResume.row.id as number;
 
@@ -9149,7 +11194,7 @@ function registerMarketplaceRoutes(app: express.Express) {
           : [idempotencyKey, athleteId, eventId],
       );
       if (payRows.length === 0) {
-        return res.status(404).json({ error: "Checkout session not found" });
+        return res.status(404).json(apiErrorJson(req, "checkout_not_found"));
       }
       const pay = payRows[0];
       const payUuid = pay.public_uuid as string;
@@ -9207,11 +11252,14 @@ function registerMarketplaceRoutes(app: express.Express) {
 
       if (pay.provider === "mock" && Number(pay.amount_cents) === 0) {
         // Do not auto-finalize $0 — athlete must explicitly confirm in the wizard.
-        const resumedFree = await buildCheckoutResponseForPayment(payUuid, athleteId);
+        const resumedFree = await buildCheckoutResponseForPayment(
+          payUuid,
+          athleteId,
+        );
         if (!resumedFree) {
           return res.status(410).json({
             status: "expired",
-            error: "Checkout session expired — please start again",
+            ...apiErrorJson(req, "checkout_expired"),
           });
         }
         return res.json({ status: "checkout", checkout: resumedFree });
@@ -9264,7 +11312,7 @@ function registerMarketplaceRoutes(app: express.Express) {
       if (!resumed) {
         return res.status(410).json({
           status: "expired",
-          error: "Checkout session expired — please start again",
+          ...apiErrorJson(req, "checkout_expired"),
         });
       }
 
@@ -9287,7 +11335,9 @@ function registerMarketplaceRoutes(app: express.Express) {
         : undefined;
 
       if (!paymentPublicUuid) {
-        return res.status(400).json({ error: "paymentPublicUuid required" });
+        return res
+          .status(400)
+          .json(apiErrorJson(req, "payment_public_uuid_required"));
       }
 
       const [payProbe] = await pool.query<RowDataPacket[]>(
@@ -9302,7 +11352,7 @@ function registerMarketplaceRoutes(app: express.Express) {
       const probeIsSim = Number(payProbe[0]?.is_simulation) === 1;
 
       if (!isZeroMock && !isStripeReadyForSimulation(probeIsSim)) {
-        return res.status(503).json({ error: "Payment service unavailable" });
+        return res.status(503).json(apiErrorJson(req, "payment_unavailable"));
       }
 
       const result = await confirmRegistrationPayment(
@@ -9313,9 +11363,17 @@ function registerMarketplaceRoutes(app: express.Express) {
       );
 
       if (!result.success || (!result.registration && !result.order)) {
+        const errCode =
+          result.code && result.code in API_ERROR_I18N_KEYS
+            ? (result.code as ApiErrorCode)
+            : null;
         return res.status(402).json({
           success: false,
-          error: result.error || "Payment failed",
+          error: errCode
+            ? apiErrorMessage(resolveRequestLocale(req), errCode)
+            : result.error ||
+              apiErrorMessage(resolveRequestLocale(req), "generic"),
+          ...(errCode ? { code: errCode } : {}),
           ...(result.requiresAction
             ? { requiresAction: true, clientSecret: result.clientSecret }
             : {}),
@@ -9361,7 +11419,7 @@ const ATHLETE_GENDER_VALUES = new Set([
 const ATHLETE_SHIRT_SIZE_VALUES = new Set(["XS", "S", "M", "L", "XL", "XXL"]);
 
 function parseAthleteProfileUpdate(body: Record<string, unknown>):
-  | { error: string }
+  | { error: string; code: ApiErrorCode }
   | {
       data: {
         first_name: string;
@@ -9379,10 +11437,16 @@ function parseAthleteProfileUpdate(body: Record<string, unknown>):
   const first_name = String(body.first_name ?? "").trim();
   const last_name = String(body.last_name ?? "").trim();
   if (!first_name || first_name.length > 100) {
-    return { error: "first_name required (max 100 characters)" };
+    return {
+      error: "first_name required (max 100 characters)",
+      code: "first_name_required" as const,
+    };
   }
   if (!last_name || last_name.length > 100) {
-    return { error: "last_name required (max 100 characters)" };
+    return {
+      error: "last_name required (max 100 characters)",
+      code: "last_name_required" as const,
+    };
   }
 
   const phoneRaw = body.phone;
@@ -9391,7 +11455,10 @@ function parseAthleteProfileUpdate(body: Record<string, unknown>):
       ? null
       : String(phoneRaw).trim();
   if (phone && phone.length > 20) {
-    return { error: "phone max 20 characters" };
+    return {
+      error: "phone max 20 characters",
+      code: "phone_too_long" as const,
+    };
   }
 
   const dobRaw = body.date_of_birth;
@@ -9400,7 +11467,10 @@ function parseAthleteProfileUpdate(body: Record<string, unknown>):
       ? null
       : String(dobRaw).trim();
   if (date_of_birth && !/^\d{4}-\d{2}-\d{2}$/.test(date_of_birth)) {
-    return { error: "date_of_birth must be YYYY-MM-DD" };
+    return {
+      error: "date_of_birth must be YYYY-MM-DD",
+      code: "date_of_birth_invalid" as const,
+    };
   }
 
   const genderRaw = body.gender;
@@ -9409,7 +11479,7 @@ function parseAthleteProfileUpdate(body: Record<string, unknown>):
       ? null
       : String(genderRaw);
   if (gender && !ATHLETE_GENDER_VALUES.has(gender)) {
-    return { error: "invalid gender" };
+    return { error: "invalid gender", code: "invalid_gender" as const };
   }
 
   const shirtRaw = body.shirt_size;
@@ -9418,7 +11488,7 @@ function parseAthleteProfileUpdate(body: Record<string, unknown>):
       ? null
       : String(shirtRaw);
   if (shirt_size && !ATHLETE_SHIRT_SIZE_VALUES.has(shirt_size)) {
-    return { error: "invalid shirt_size" };
+    return { error: "invalid shirt_size", code: "invalid_shirt_size" as const };
   }
 
   const country = String(body.country ?? "MX")
@@ -9426,7 +11496,7 @@ function parseAthleteProfileUpdate(body: Record<string, unknown>):
     .toUpperCase()
     .slice(0, 2);
   if (!country) {
-    return { error: "country required" };
+    return { error: "country required", code: "country_required" as const };
   }
 
   const cityRaw = body.city;
@@ -9435,7 +11505,7 @@ function parseAthleteProfileUpdate(body: Record<string, unknown>):
       ? null
       : String(cityRaw).trim();
   if (city && city.length > 100) {
-    return { error: "city max 100 characters" };
+    return { error: "city max 100 characters", code: "city_too_long" as const };
   }
 
   const ecNameRaw = body.emergency_contact_name;
@@ -9444,7 +11514,10 @@ function parseAthleteProfileUpdate(body: Record<string, unknown>):
       ? null
       : String(ecNameRaw).trim();
   if (emergency_contact_name && emergency_contact_name.length > 200) {
-    return { error: "emergency_contact_name max 200 characters" };
+    return {
+      error: "emergency_contact_name max 200 characters",
+      code: "emergency_contact_name_too_long" as const,
+    };
   }
 
   const ecPhoneRaw = body.emergency_contact_phone;
@@ -9453,7 +11526,10 @@ function parseAthleteProfileUpdate(body: Record<string, unknown>):
       ? null
       : String(ecPhoneRaw).trim();
   if (emergency_contact_phone && emergency_contact_phone.length > 20) {
-    return { error: "emergency_contact_phone max 20 characters" };
+    return {
+      error: "emergency_contact_phone max 20 characters",
+      code: "emergency_contact_phone_too_long" as const,
+    };
   }
 
   return {
@@ -9474,25 +11550,34 @@ function parseAthleteProfileUpdate(body: Record<string, unknown>):
 
 function parseAvatarDataUrl(
   image: unknown,
-): { error: string } | { dataUrl: string } {
+): { error: string; code: ApiErrorCode } | { dataUrl: string } {
   const raw = String(image ?? "").trim();
   if (!raw.startsWith("data:image/")) {
-    return { error: "image must be a data URL (jpeg, png, or webp)" };
+    return {
+      error: "image must be a data URL (jpeg, png, or webp)",
+      code: "invalid_avatar_data_url",
+    };
   }
 
   const match = raw.match(
     /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/,
   );
   if (!match) {
-    return { error: "invalid image format (jpeg, png, webp only)" };
+    return {
+      error: "invalid image format (jpeg, png, webp only)",
+      code: "invalid_avatar_format",
+    };
   }
 
   const buffer = Buffer.from(match[2], "base64");
   if (buffer.length > 180 * 1024) {
-    return { error: "image too large (max 180KB)" };
+    return { error: "image too large (max 180KB)", code: "avatar_too_large" };
   }
   if (raw.length > 500_000) {
-    return { error: "image payload too large" };
+    return {
+      error: "image payload too large",
+      code: "avatar_payload_too_large",
+    };
   }
 
   return { dataUrl: raw };
@@ -9500,7 +11585,7 @@ function parseAvatarDataUrl(
 
 function parseStaffProfileUpdate(
   body: Record<string, unknown>,
-): { error: string } | { updates: string[]; params: (string | null)[] } {
+): { error: string; code?: ApiErrorCode } | { updates: string[]; params: (string | null)[] } {
   const updates: string[] = [];
   const params: (string | null)[] = [];
 
@@ -9521,13 +11606,18 @@ function parseStaffProfileUpdate(
     updates.push("phone = ?");
     params.push(phoneRaw ? phoneRaw.slice(0, 20) : null);
   }
-  if (body.preferred_language !== undefined) {
-    updates.push("preferred_language = ?");
-    params.push(normalizeLocale(String(body.preferred_language)));
-  }
-  if (body.preferred_theme !== undefined) {
-    updates.push("preferred_theme = ?");
-    params.push(normalizeTheme(String(body.preferred_theme)));
+  if (body.preferred_language !== undefined || body.preferred_theme !== undefined) {
+    // Same strict rules as PATCH …/preferences: never coerce an invalid value to a default.
+    const prefs = parsePreferencesPatch(body);
+    if ("error" in prefs) return { error: prefs.error, code: prefs.error };
+    if (prefs.locale) {
+      updates.push("preferred_language = ?");
+      params.push(prefs.locale);
+    }
+    if (prefs.theme) {
+      updates.push("preferred_theme = ?");
+      params.push(prefs.theme);
+    }
   }
 
   if (updates.length === 0) {
@@ -9549,7 +11639,7 @@ function registerAthleteRoutes(app: express.Express) {
         [req.auth!.id],
       );
       if (rows.length === 0) {
-        return res.status(404).json({ error: "Athlete not found" });
+        return res.status(404).json(apiErrorJson(req, "athlete_not_found"));
       }
       res.json({ athlete: serializeAthleteRow(rows[0]) });
     },
@@ -9563,7 +11653,7 @@ function registerAthleteRoutes(app: express.Express) {
         (req.body ?? {}) as Record<string, unknown>,
       );
       if ("error" in parsed) {
-        return res.status(400).json({ error: parsed.error });
+        return res.status(400).json(apiErrorJson(req, parsed.code));
       }
 
       const { data } = parsed;
@@ -9575,7 +11665,7 @@ function registerAthleteRoutes(app: express.Express) {
           [data.phone, req.auth!.id],
         );
         if (phoneRows.length > 0) {
-          return res.status(409).json({ error: "Phone number already in use" });
+          return res.status(409).json(apiErrorJson(req, "phone_in_use"));
         }
       }
 
@@ -9608,7 +11698,7 @@ function registerAthleteRoutes(app: express.Express) {
         [req.auth!.id],
       );
       if (rows.length === 0) {
-        return res.status(404).json({ error: "Athlete not found" });
+        return res.status(404).json(apiErrorJson(req, "athlete_not_found"));
       }
       res.json({ ok: true, athlete: serializeAthleteRow(rows[0]) });
     },
@@ -9618,19 +11708,11 @@ function registerAthleteRoutes(app: express.Express) {
     "/api/athlete/preferences",
     requireAthlete,
     async (req: AuthedRequest, res) => {
-      const locale =
-        req.body?.preferred_language !== undefined
-          ? normalizeLocale(String(req.body.preferred_language))
-          : null;
-      const theme =
-        req.body?.preferred_theme !== undefined
-          ? normalizeTheme(String(req.body.preferred_theme))
-          : null;
-      if (!locale && !theme) {
-        return res.status(400).json({
-          error: "preferred_language and/or preferred_theme required",
-        });
+      const parsed = parsePreferencesPatch(req.body);
+      if ("error" in parsed) {
+        return res.status(400).json(apiErrorJson(req, parsed.error));
       }
+      const { locale, theme } = parsed;
       const updates: string[] = [];
       const params: string[] = [];
       if (locale) {
@@ -9815,11 +11897,15 @@ function registerAthleteRoutes(app: express.Express) {
         [publicUuid, req.auth!.id],
       );
       if (regRows.length === 0) {
-        return res.status(404).json({ error: "Registration not found" });
+        return res
+          .status(404)
+          .json(apiErrorJson(req, "registration_not_found"));
       }
       const reg = regRows[0];
       if (reg.status !== "confirmed") {
-        return res.status(400).json({ error: "Registration is not confirmed" });
+        return res
+          .status(400)
+          .json(apiErrorJson(req, "registration_not_confirmed"));
       }
       if (!Boolean(reg.requires_waiver)) {
         return res.json({
@@ -9829,11 +11915,11 @@ function registerAthleteRoutes(app: express.Express) {
         });
       }
 
-      const waivers = await fetchActiveEventWaiversPublic(
-        pool,
-        reg.event_id as number,
-      );
       const waiverStatus = await getRegistrationWaiverStatus(
+        pool,
+        reg.id as number,
+      );
+      const waivers = await fetchApplicableWaiversForRegistration(
         pool,
         reg.id as number,
       );
@@ -9853,18 +11939,28 @@ function registerAthleteRoutes(app: express.Express) {
       const publicUuid = String(req.params.publicUuid).trim();
       const signatures = parseWaiverSignatures(req.body);
       if (!signatures) {
-        return res.status(400).json({ error: "Waiver acceptance required" });
+        return res.status(400).json(apiErrorJson(req, "waiver_required"));
       }
 
       const [regRows] = await pool.query<RowDataPacket[]>(
-        `SELECT r.id, r.event_id, r.status, e.requires_waiver
+        `SELECT r.id, r.event_id, r.event_category_id, r.status, r.registration_number,
+                e.requires_waiver, e.start_date, e.title AS event_title,
+                a.date_of_birth, a.email AS athlete_email, a.first_name AS athlete_first_name,
+                a.last_name AS athlete_last_name, a.preferred_language,
+                ec.name AS category_name,
+                o.name AS organizer_name
          FROM registrations r
          JOIN events e ON e.id = r.event_id AND e.deleted_at IS NULL
+         JOIN athletes a ON a.id = r.athlete_id AND a.deleted_at IS NULL
+         JOIN event_categories ec ON ec.id = r.event_category_id
+         JOIN organizers o ON o.id = e.organizer_id
          WHERE r.public_uuid = ? AND r.athlete_id = ? AND r.deleted_at IS NULL LIMIT 1`,
         [publicUuid, req.auth!.id],
       );
       if (regRows.length === 0) {
-        return res.status(404).json({ error: "Registration not found" });
+        return res
+          .status(404)
+          .json(apiErrorJson(req, "registration_not_found"));
       }
       const reg = regRows[0];
 
@@ -9872,6 +11968,11 @@ function registerAthleteRoutes(app: express.Express) {
         pool,
         reg.event_id as number,
         signatures,
+        {
+          categoryId: Number(reg.event_category_id),
+          dateOfBirth: reg.date_of_birth ?? null,
+          eventStartDate: reg.start_date ?? null,
+        },
       );
       if ("error" in validation) {
         return res.status(400).json({ error: validation.error });
@@ -9891,7 +11992,82 @@ function registerAthleteRoutes(app: express.Express) {
         return res.status(400).json({ error: result.error });
       }
 
-      res.json({ ok: true });
+      const locale = resolveLocale(
+        reg.preferred_language as string | undefined,
+      );
+      const athleteFullName = [reg.athlete_first_name, reg.athlete_last_name]
+        .map((p) => String(p ?? "").trim())
+        .filter(Boolean)
+        .join(" ");
+      let stamped: Awaited<
+        ReturnType<typeof stampRegistrationWaiverAcceptancePdfs>
+      > = [];
+      try {
+        stamped = await stampRegistrationWaiverAcceptancePdfs(
+          pool,
+          reg.id as number,
+          {
+            locale: locale === "en" ? "en" : "es",
+            athleteFullName:
+              athleteFullName || String(reg.athlete_first_name || "Athlete"),
+            eventTitle: String(reg.event_title),
+            categoryName: String(reg.category_name),
+            registrationNumber: String(reg.registration_number),
+            organizerName: reg.organizer_name
+              ? String(reg.organizer_name)
+              : null,
+            clientIp: req.ip?.slice(0, 45) ?? null,
+          },
+        );
+      } catch (err) {
+        console.error("[waiver:resign-stamp]", { registrationId: reg.id, err });
+      }
+
+      const athleteEmail = String(reg.athlete_email ?? "").trim();
+      if (athleteEmail && stamped.length > 0) {
+        try {
+          const [titleRows] = await pool.query<RowDataPacket[]>(
+            `SELECT ew.title
+             FROM registration_waiver_signatures rws
+             JOIN event_waivers ew ON ew.id = rws.waiver_id
+             WHERE rws.registration_id = ?
+               AND (rws.signature_data IS NULL OR rws.signature_data NOT LIKE 'WAIVED_BY_STAFF%')
+             ORDER BY ew.sort_order ASC, ew.id ASC`,
+            [reg.id],
+          );
+          const mail = buildWaiverAcceptanceUpdatedEmail({
+            locale,
+            firstName: String(reg.athlete_first_name || "Atleta"),
+            eventTitle: String(reg.event_title),
+            categoryName: String(reg.category_name),
+            registrationNumber: String(reg.registration_number),
+            appUrl: APP_URL,
+            acceptedWaiverTitles: titleRows.map((w) => String(w.title)),
+            waiverAcceptanceAttached: true,
+            organizerName: reg.organizer_name
+              ? String(reg.organizer_name)
+              : null,
+          });
+          await sendEmail({
+            to: athleteEmail,
+            subject: mail.subject,
+            html: mail.html,
+            text: mail.text,
+            attachments: stamped.map((s) => ({
+              filename: s.filename,
+              content: s.bytes,
+              contentType: "application/pdf",
+            })),
+          });
+        } catch (err) {
+          console.error("[waiver:resign-email]", {
+            registrationId: reg.id,
+            err,
+          });
+        }
+      }
+
+      res.json({ ok: true, acceptancePdfsAttached: stamped.length });
     },
   );
 
@@ -9951,6 +12127,9 @@ function registerAthleteRoutes(app: express.Express) {
         `SELECT w.id, w.event_id, w.event_category_id, w.status, w.position,
                 w.offered_at, w.offer_expires_at, w.created_at,
                 e.title AS event_title, e.slug AS event_slug,
+                -- The athlete joined through this link; simulations have no public page.
+                CASE WHEN COALESCE(e.is_simulation, 0) = 1 THEN e.simulation_access_token END
+                  AS simulation_access_token,
                 ec.name AS category_name,
                 (w.status = 'offered' AND (w.offer_expires_at IS NULL OR w.offer_expires_at > NOW())) AS can_claim
          FROM waitlist_entries w
@@ -9981,10 +12160,14 @@ function registerAthleteRoutes(app: express.Express) {
       const fromAthleteId = req.auth!.id;
 
       if (!publicUuid) {
-        return res.status(400).json({ error: "Registration id required" });
+        return res
+          .status(400)
+          .json(apiErrorJson(req, "registration_id_required"));
       }
       if (!recipientEmail || !recipientEmail.includes("@")) {
-        return res.status(400).json({ error: "Valid recipientEmail required" });
+        return res
+          .status(400)
+          .json(apiErrorJson(req, "valid_recipient_email_required"));
       }
 
       const [regRows] = await pool.query<RowDataPacket[]>(
@@ -9996,22 +12179,22 @@ function registerAthleteRoutes(app: express.Express) {
         [publicUuid],
       );
       if (regRows.length === 0) {
-        return res.status(404).json({ error: "Registration not found" });
+        return res
+          .status(404)
+          .json(apiErrorJson(req, "registration_not_found"));
       }
       const reg = regRows[0];
 
       if (Number(reg.athlete_id) !== fromAthleteId) {
-        return res.status(403).json({ error: "Not your registration" });
+        return res.status(403).json(apiErrorJson(req, "not_your_registration"));
       }
       if (reg.status !== "confirmed") {
         return res
           .status(400)
-          .json({ error: "Only confirmed registrations can be transferred" });
+          .json(apiErrorJson(req, "registration_not_confirmed"));
       }
       if (!Boolean(reg.allows_transfers)) {
-        return res
-          .status(400)
-          .json({ error: "Transfers are not allowed for this event" });
+        return res.status(400).json(apiErrorJson(req, "transfers_not_allowed"));
       }
 
       const [toRows] = await pool.query<RowDataPacket[]>(
@@ -10020,11 +12203,15 @@ function registerAthleteRoutes(app: express.Express) {
         [recipientEmail],
       );
       if (toRows.length === 0) {
-        return res.status(404).json({ error: "Recipient athlete not found" });
+        return res
+          .status(404)
+          .json(apiErrorJson(req, "recipient_athlete_not_found"));
       }
       const toAthleteId = Number(toRows[0].id);
       if (toAthleteId === fromAthleteId) {
-        return res.status(400).json({ error: "Cannot transfer to yourself" });
+        return res
+          .status(400)
+          .json(apiErrorJson(req, "cannot_transfer_to_self"));
       }
 
       const [dupReg] = await pool.query<RowDataPacket[]>(
@@ -10036,7 +12223,7 @@ function registerAthleteRoutes(app: express.Express) {
       if (dupReg.length > 0) {
         return res
           .status(409)
-          .json({ error: "Recipient is already registered for this event" });
+          .json(apiErrorJson(req, "recipient_already_registered"));
       }
 
       const transferFeeCents = Number(reg.transfer_fee_cents ?? 0);
@@ -10114,7 +12301,7 @@ function registerAthleteRoutes(app: express.Express) {
     async (req: AuthedRequest, res) => {
       const resultId = Number(req.params.resultId);
       if (!Number.isFinite(resultId)) {
-        return res.status(400).json({ error: "Invalid result id" });
+        return res.status(400).json(apiErrorJson(req, "invalid_result_id"));
       }
 
       const [resultRows] = await pool.query<RowDataPacket[]>(
@@ -10126,7 +12313,7 @@ function registerAthleteRoutes(app: express.Express) {
         [resultId, req.auth!.id],
       );
       if (resultRows.length === 0) {
-        return res.status(404).json({ error: "Result not found" });
+        return res.status(404).json(apiErrorJson(req, "result_not_found"));
       }
       const result = resultRows[0];
 
@@ -10182,7 +12369,7 @@ function registerAthleteRoutes(app: express.Express) {
     async (req: AuthedRequest, res) => {
       const parsed = parseAvatarDataUrl(req.body?.image);
       if ("error" in parsed) {
-        return res.status(400).json({ error: parsed.error });
+        return res.status(400).json(apiErrorJson(req, parsed.code));
       }
 
       await pool.query<ResultSetHeader>(
@@ -10211,7 +12398,7 @@ function registerAthleteRoutes(app: express.Express) {
     requireAthlete,
     async (req: AuthedRequest, res) => {
       if (!isStripeConfigured() || !getStripeClient()) {
-        return res.status(503).json({ error: "Payment service unavailable" });
+        return res.status(503).json(apiErrorJson(req, "payment_unavailable"));
       }
 
       const customerId = await ensureStripeCustomer(req.auth!.id);
@@ -10232,7 +12419,7 @@ function registerAthleteRoutes(app: express.Express) {
     requireAthlete,
     async (req: AuthedRequest, res) => {
       if (!isStripeConfigured() || !getStripeClient()) {
-        return res.status(503).json({ error: "Payment service unavailable" });
+        return res.status(503).json(apiErrorJson(req, "payment_unavailable"));
       }
 
       const customerId = await ensureStripeCustomer(req.auth!.id);
@@ -10265,7 +12452,7 @@ function registerAthleteRoutes(app: express.Express) {
         return res.status(400).json({ error: "setupIntentId required" });
       }
       if (!isStripeConfigured() || !getStripeClient()) {
-        return res.status(503).json({ error: "Stripe not configured" });
+        return res.status(503).json(apiErrorJson(req, "stripe_not_configured"));
       }
 
       const customerId = await ensureStripeCustomer(req.auth!.id);
@@ -10278,7 +12465,7 @@ function registerAthleteRoutes(app: express.Express) {
       const setupIntent =
         await getStripeClient()!.setupIntents.retrieve(setupIntentId);
       if (setupIntent.status !== "succeeded") {
-        return res.status(400).json({ error: "Setup not completed" });
+        return res.status(400).json(apiErrorJson(req, "setup_not_completed"));
       }
       if (setupIntent.customer !== customerId) {
         return res.status(403).json({ error: "Invalid setup intent" });
@@ -10322,7 +12509,7 @@ function registerAthleteRoutes(app: express.Express) {
         return res.status(400).json({ error: "paymentMethodId required" });
       }
       if (!isStripeConfigured() || !getStripeClient()) {
-        return res.status(503).json({ error: "Stripe not configured" });
+        return res.status(503).json(apiErrorJson(req, "stripe_not_configured"));
       }
 
       const customerId = await ensureStripeCustomer(req.auth!.id);
@@ -10358,7 +12545,7 @@ function registerAthleteRoutes(app: express.Express) {
         return res.status(400).json({ error: "paymentMethodId required" });
       }
       if (!isStripeConfigured() || !getStripeClient()) {
-        return res.status(503).json({ error: "Stripe not configured" });
+        return res.status(503).json(apiErrorJson(req, "stripe_not_configured"));
       }
 
       const customerId = await ensureStripeCustomer(req.auth!.id);
@@ -10393,7 +12580,9 @@ function registerOrganizerRoutes(app: express.Express) {
     async (req: AuthedRequest, res) => {
       const organizerId = req.auth!.organizerId;
       if (!organizerId) {
-        return res.status(403).json({ error: "Organizer context missing" });
+        return res
+          .status(403)
+          .json(apiErrorJson(req, "organizer_context_missing"));
       }
       const result = await listOrganizerMemberEventsPaginated(
         pool,
@@ -10424,7 +12613,9 @@ function registerOrganizerRoutes(app: express.Express) {
     async (req: AuthedRequest, res) => {
       const organizerId = req.auth!.organizerId;
       if (!organizerId) {
-        return res.status(403).json({ error: "Organizer context missing" });
+        return res
+          .status(403)
+          .json(apiErrorJson(req, "organizer_context_missing"));
       }
 
       const eventIdRaw = req.query.eventId;
@@ -10454,19 +12645,11 @@ function registerOrganizerRoutes(app: express.Express) {
     "/api/organizer/preferences",
     requireOrganizer,
     async (req: AuthedRequest, res) => {
-      const locale =
-        req.body?.preferred_language !== undefined
-          ? normalizeLocale(String(req.body.preferred_language))
-          : null;
-      const theme =
-        req.body?.preferred_theme !== undefined
-          ? normalizeTheme(String(req.body.preferred_theme))
-          : null;
-      if (!locale && !theme) {
-        return res.status(400).json({
-          error: "preferred_language and/or preferred_theme required",
-        });
+      const parsed = parsePreferencesPatch(req.body);
+      if ("error" in parsed) {
+        return res.status(400).json(apiErrorJson(req, parsed.error));
       }
+      const { locale, theme } = parsed;
       const updates: string[] = [];
       const params: string[] = [];
       if (locale) {
@@ -10496,11 +12679,13 @@ function registerOrganizerRoutes(app: express.Express) {
     async (req: AuthedRequest, res) => {
       const organizerId = req.auth!.organizerId;
       if (!organizerId) {
-        return res.status(403).json({ error: "Organizer context missing" });
+        return res
+          .status(403)
+          .json(apiErrorJson(req, "organizer_context_missing"));
       }
       const eventId = Number(req.params.eventId);
       if (!Number.isFinite(eventId)) {
-        return res.status(400).json({ error: "Invalid event id" });
+        return res.status(400).json(apiErrorJson(req, "invalid_event_id"));
       }
 
       if (
@@ -10511,7 +12696,7 @@ function registerOrganizerRoutes(app: express.Express) {
           eventId,
         ))
       ) {
-        return res.status(404).json({ error: "Event not found" });
+        return res.status(404).json(apiErrorJson(req, "event_not_found"));
       }
 
       const [sponsors] = await pool.query<RowDataPacket[]>(
@@ -10531,11 +12716,13 @@ function registerOrganizerRoutes(app: express.Express) {
     async (req: AuthedRequest, res) => {
       const organizerId = req.auth!.organizerId;
       if (!organizerId) {
-        return res.status(403).json({ error: "Organizer context missing" });
+        return res
+          .status(403)
+          .json(apiErrorJson(req, "organizer_context_missing"));
       }
       const eventId = Number(req.params.eventId);
       if (!Number.isFinite(eventId)) {
-        return res.status(400).json({ error: "Invalid event id" });
+        return res.status(400).json(apiErrorJson(req, "invalid_event_id"));
       }
 
       if (
@@ -10546,7 +12733,7 @@ function registerOrganizerRoutes(app: express.Express) {
           eventId,
         ))
       ) {
-        return res.status(404).json({ error: "Event not found" });
+        return res.status(404).json(apiErrorJson(req, "event_not_found"));
       }
       const memberRole = await getOrganizerMemberRole(
         pool,
@@ -10556,7 +12743,7 @@ function registerOrganizerRoutes(app: express.Express) {
       if (!memberRole || !canOrganizerEditEvents(memberRole)) {
         return res
           .status(403)
-          .json({ error: "Insufficient permissions to edit events" });
+          .json(apiErrorJson(req, "insufficient_permissions"));
       }
 
       const raw = req.body?.sponsors;
@@ -10578,10 +12765,8 @@ function registerOrganizerRoutes(app: express.Express) {
           const tier = String(s.tier ?? "partner");
           return {
             name: name.slice(0, 200),
-            logo_url: s.logo_url ? String(s.logo_url).slice(0, 500) : null,
-            website_url: s.website_url
-              ? String(s.website_url).slice(0, 500)
-              : null,
+            logo_url: sponsorHttpUrlOrNull(s.logo_url),
+            website_url: sponsorHttpUrlOrNull(s.website_url),
             tier: validTiers.has(tier) ? tier : "partner",
             sort_order: Number.isFinite(Number(s.sort_order))
               ? Number(s.sort_order)
@@ -10803,19 +12988,11 @@ function registerAdminRoutes(app: express.Express) {
     "/api/admin/preferences",
     requireAdmin,
     async (req: AuthedRequest, res) => {
-      const locale =
-        req.body?.preferred_language !== undefined
-          ? normalizeLocale(String(req.body.preferred_language))
-          : null;
-      const theme =
-        req.body?.preferred_theme !== undefined
-          ? normalizeTheme(String(req.body.preferred_theme))
-          : null;
-      if (!locale && !theme) {
-        return res.status(400).json({
-          error: "preferred_language and/or preferred_theme required",
-        });
+      const parsed = parsePreferencesPatch(req.body);
+      if ("error" in parsed) {
+        return res.status(400).json(apiErrorJson(req, parsed.error));
       }
+      const { locale, theme } = parsed;
       const updates: string[] = [];
       const params: string[] = [];
       if (locale) {
@@ -10845,14 +13022,14 @@ function registerAdminRoutes(app: express.Express) {
     async (req, res) => {
       const eventId = Number(req.params.eventId);
       if (!Number.isFinite(eventId)) {
-        return res.status(400).json({ error: "Invalid event id" });
+        return res.status(400).json(apiErrorJson(req, "invalid_event_id"));
       }
       const [eventRows] = await pool.query<RowDataPacket[]>(
         "SELECT id FROM events WHERE id = ? AND deleted_at IS NULL LIMIT 1",
         [eventId],
       );
       if (eventRows.length === 0) {
-        return res.status(404).json({ error: "Event not found" });
+        return res.status(404).json(apiErrorJson(req, "event_not_found"));
       }
       const [sponsors] = await pool.query<RowDataPacket[]>(
         `SELECT id, name, logo_url, website_url, tier, sort_order
@@ -10871,14 +13048,14 @@ function registerAdminRoutes(app: express.Express) {
     async (req, res) => {
       const eventId = Number(req.params.eventId);
       if (!Number.isFinite(eventId)) {
-        return res.status(400).json({ error: "Invalid event id" });
+        return res.status(400).json(apiErrorJson(req, "invalid_event_id"));
       }
       const [eventRows] = await pool.query<RowDataPacket[]>(
         "SELECT id FROM events WHERE id = ? AND deleted_at IS NULL LIMIT 1",
         [eventId],
       );
       if (eventRows.length === 0) {
-        return res.status(404).json({ error: "Event not found" });
+        return res.status(404).json(apiErrorJson(req, "event_not_found"));
       }
       const raw = req.body?.sponsors;
       if (!Array.isArray(raw)) {
@@ -10898,10 +13075,8 @@ function registerAdminRoutes(app: express.Express) {
           const tier = String(s.tier ?? "partner");
           return {
             name: name.slice(0, 200),
-            logo_url: s.logo_url ? String(s.logo_url).slice(0, 500) : null,
-            website_url: s.website_url
-              ? String(s.website_url).slice(0, 500)
-              : null,
+            logo_url: sponsorHttpUrlOrNull(s.logo_url),
+            website_url: sponsorHttpUrlOrNull(s.website_url),
             tier: validTiers.has(tier) ? tier : "partner",
             sort_order: Number.isFinite(Number(s.sort_order))
               ? Number(s.sort_order)
@@ -10990,20 +13165,47 @@ async function handleStripeWebhook(req: Request, res: Response) {
       if (paymentUuid) {
         await finalizeRegistrationAfterPayment(paymentUuid, pi);
       }
-    } else if (event.type === "payment_intent.payment_failed") {
+    } else if (
+      event.type === "payment_intent.payment_failed" ||
+      event.type === "payment_intent.canceled"
+    ) {
       const pi = event.data.object as Stripe.PaymentIntent;
       const paymentUuid = pi.metadata?.payment_public_uuid;
       if (paymentUuid) {
+        // Match the PI too: after a payment-method switch the old PI's late events must not
+        // fail the new pending checkout. Canceled = e.g. expired OXXO voucher.
+        const canceled = event.type === "payment_intent.canceled";
+        await pool.query(
+          `DELETE h FROM payment_capacity_holds h JOIN payments p ON p.id = h.payment_id
+           WHERE p.public_uuid = ? AND p.stripe_payment_intent_id = ?`,
+          [paymentUuid, pi.id],
+        );
         await pool.query<ResultSetHeader>(
           `UPDATE payments SET status = 'failed',
              failure_code = ?, failure_message = ?
-           WHERE public_uuid = ? AND status IN ('pending', 'processing')`,
+           WHERE public_uuid = ? AND status IN ('pending', 'processing')
+             AND stripe_payment_intent_id = ?`,
           [
-            pi.last_payment_error?.code ?? "payment_failed",
-            (pi.last_payment_error?.message ?? "Payment failed").slice(0, 500),
+            canceled
+              ? `canceled_${pi.cancellation_reason ?? "unknown"}`
+              : (pi.last_payment_error?.code ?? "payment_failed"),
+            (canceled
+              ? "Payment was not completed before it expired"
+              : (pi.last_payment_error?.message ?? "Payment failed")
+            ).slice(0, 500),
             paymentUuid,
+            pi.id,
           ],
         );
+      }
+    } else if (event.type === "payment_intent.requires_action") {
+      // Backup for the client-side "voucher issued" call (OXXO / SPEI spot hold).
+      const pi = event.data.object as Stripe.PaymentIntent;
+      const paymentUuid = pi.metadata?.payment_public_uuid;
+      const isSimEvent = pi.metadata?.is_simulation === "1";
+      const stripeForHold = stripeClientForSimulation(isSimEvent);
+      if (paymentUuid && stripeForHold) {
+        await holdCapacityForIssuedAsyncPayment(stripeForHold, paymentUuid);
       }
     } else if (event.type === "account.updated") {
       const account = event.data.object as Stripe.Account;

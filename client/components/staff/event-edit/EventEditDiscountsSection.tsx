@@ -20,6 +20,7 @@ import {
   EMPTY_DISCOUNT_DRAFT,
 } from "@/utils/eventEditDraftSchemas";
 import type { StaffDiscountCodeInput, StaffDiscountCodeRow } from "@shared/api";
+import { formatMoneyCents } from "@/utils/eventFormat";
 
 export type EventEditDiscountsTranslate = (
   key: string,
@@ -228,7 +229,7 @@ export default function EventEditDiscountsSection({
                 <p className="text-[11px] text-muted-foreground">
                   {dc.discount_type === "percent"
                     ? `${dc.discount_value}%`
-                    : `$${(dc.discount_value / 100).toLocaleString(numLocale)} MXN`}
+                    : `$${formatMoneyCents(dc.discount_value, numLocale)} MXN`}
                   {" · "}
                   {t("staffPortal.eventEdit.discountUses", {
                     used: dc.used_count,

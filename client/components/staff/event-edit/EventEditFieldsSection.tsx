@@ -1,5 +1,5 @@
 import { useFormik, getIn } from "formik";
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 import StaffCategoryScopePicker from "@/components/staff/StaffCategoryScopePicker";
 import StaffRegistrationFieldsGuide from "@/components/staff/StaffRegistrationFieldsGuide";
 import StaffSetupDependencyEmpty from "@/components/staff/StaffSetupDependencyEmpty";
@@ -14,6 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useFormikDirtyReport } from "@/hooks/use-formik-dirty-report";
 import { cn } from "@/lib/utils";
 import {
   builtinOverlapSeverity,
@@ -82,17 +83,11 @@ export default function EventEditFieldsSection({
   const fields = formik.values.fields as EventRegistrationFieldInput[];
 
   const fieldsDirty = useMemo(
-    () => formik.dirty || stableJson(fields) !== stableJson(initialFields),
-    [formik.dirty, fields, initialFields],
+    () => stableJson(fields) !== stableJson(initialFields),
+    [fields, initialFields],
   );
 
-  useEffect(() => {
-    onDirtyChange?.(fieldsDirty);
-  }, [onDirtyChange, fieldsDirty]);
-
-  useEffect(() => {
-    return () => onDirtyChange?.(false);
-  }, [onDirtyChange]);
+  useFormikDirtyReport(fieldsDirty, onDirtyChange);
 
   const setFields = (next: EventRegistrationFieldInput[]) => {
     void formik.setFieldValue("fields", next);

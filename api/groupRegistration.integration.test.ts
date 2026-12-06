@@ -86,6 +86,39 @@ describe("HTTP smoke: group registration checkout & claim", () => {
     expect(res.body.code).toBe("duplicate_participant");
   });
 
+  it.each([
+    ["missing", ""],
+    ["legacy prefer_not_to_say", "prefer_not_to_say"],
+    ["legacy other", "other"],
+  ])("rejects a guest without male/female gender (%s)", async (_label, gender) => {
+    const { app, authHeader } = await mountRegistrationScenario(seeds.groupFreeOpen());
+
+    const res = await request(app)
+      .post(`/api/events/${SCENARIO.slug}/register/checkout`)
+      .set("Authorization", authHeader)
+      .send({
+        idempotencyKey: `grp-guest-gender-${gender || "empty"}`,
+        lineItems: [
+          {
+            lineId: "g1",
+            participantType: "guest",
+            categoryId: SCENARIO.categoryId,
+            fieldValues: {},
+            guest: {
+              firstName: "Ana",
+              lastName: "Prueba",
+              email: "ana.gender@test.local",
+              dateOfBirth: "1995-05-10",
+              gender,
+            },
+          },
+        ],
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/gender/i);
+  });
+
   it("rejects orders above max_registrations_per_order", async () => {
     const { app, authHeader } = await mountRegistrationScenario(seeds.groupFreeMaxTwo());
 
@@ -321,6 +354,80 @@ describe("HTTP smoke: group registration checkout & claim", () => {
     expect(confirm.status).toBe(200);
     expect(confirm.body.success).toBe(true);
     expect(db.fieldValues.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("age/gender-restricted categories accept eligible guests when start_date is a Date row", async () => {
+    const { app, authHeader } = await mountRegistrationScenario({
+      ...seeds.groupFreeOpen(),
+      event: { start_date: new Date("2030-12-12T13:00:00Z") },
+      category: { price_cents: 0, capacity: 100, min_age: 14, max_age: 80, gender_restriction: "female" },
+    });
+
+    const checkout = await request(app)
+      .post(`/api/events/${SCENARIO.slug}/register/checkout`)
+      .set("Authorization", authHeader)
+      .send({ idempotencyKey: "grp-date-row-eligible", lineItems: [guestLine] });
+
+    expect(checkout.status).toBe(200);
+  });
+
+  it("still rejects an under-age guest for an age-restricted category with a Date start_date", async () => {
+    const { app, authHeader } = await mountRegistrationScenario({
+      ...seeds.groupFreeOpen(),
+      event: { start_date: new Date("2030-12-12T13:00:00Z") },
+      category: { price_cents: 0, capacity: 100, min_age: 18, max_age: 80 },
+    });
+
+    const checkout = await request(app)
+      .post(`/api/events/${SCENARIO.slug}/register/checkout`)
+      .set("Authorization", authHeader)
+      .send({
+        idempotencyKey: "grp-date-row-underage",
+        lineItems: [
+          {
+            ...guestLine,
+            guest: { ...guestLine.guest, dateOfBirth: "2020-01-15" },
+            guardianRelationship: "Parent",
+          },
+        ],
+      });
+
+    expect(checkout.status).toBe(403);
+    expect(checkout.body.code).toBe("participant_not_eligible");
+    expect(checkout.body.participant).toBe("Family Guest");
+  });
+
+  it.each([
+    [true, "waitlist_available"],
+    [false, "category_sold_out"],
+  ])("sold-out category (waitlist=%s) returns 409 %s with the category name", async (waitlist, code) => {
+    const { app, authHeader } = await mountRegistrationScenario({
+      ...seeds.groupFreeOpen(),
+      category: { price_cents: 0, capacity: 1, waitlist_enabled: waitlist, name: "Cupo QA" },
+      confirmedRegistrationCount: 1,
+    });
+
+    const checkout = await request(app)
+      .post(`/api/events/${SCENARIO.slug}/register/checkout`)
+      .set("Authorization", authHeader)
+      .send({ idempotencyKey: `grp-sold-out-${code}`, lineItems: [guestLine] });
+
+    expect(checkout.status).toBe(409);
+    expect(checkout.body.code).toBe(code);
+    expect(checkout.body.category).toBe("Cupo QA");
+  });
+
+  it("rejects a guest with a malformed email", async () => {
+    const { app, authHeader } = await mountRegistrationScenario(seeds.groupFreeOpen());
+    const res = await request(app)
+      .post(`/api/events/${SCENARIO.slug}/register/checkout`)
+      .set("Authorization", authHeader)
+      .send({
+        idempotencyKey: "grp-bad-email",
+        lineItems: [{ ...guestLine, guest: { ...guestLine.guest, email: "sin-arroba" } }],
+      });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("invalid_participant_email");
   });
 
   it("minor guest gets no claim token (managed by purchaser)", async () => {

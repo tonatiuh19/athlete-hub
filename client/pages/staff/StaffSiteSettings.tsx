@@ -7,6 +7,7 @@ import { ExternalLink, Globe, Loader2, Mail, Save } from "lucide-react";
 import MetaHelmet from "@/components/MetaHelmet";
 import PortalErrorAlert from "@/components/athlete/PortalErrorAlert";
 import StaffPageHeader from "@/components/staff/StaffPageHeader";
+import StaffFeePlansPanel from "@/components/staff/StaffFeePlansPanel";
 import { StaffPageSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -530,6 +531,8 @@ export default function StaffSiteSettings() {
           </div>
         </form>
       )}
+
+      <StaffFeePlansPanel />
     </div>
   );
 }

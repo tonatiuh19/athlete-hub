@@ -9,6 +9,12 @@ import {
   type ClerkOAuthStrategy,
 } from "@/config/clerkOAuthProviders";
 import { getAthleteToken, isClerkEnabled } from "@/lib/api";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import {
+  persistGroupRegistrationBeforeOAuth,
+  persistRegistrationBeforeOAuth,
+  shouldSkipClerkSilentResume,
+} from "@/utils/registrationSessionStorage";
 import {
   clerkOAuthRoutingSnapshot,
   clerkOAuthStartParams,
@@ -24,7 +30,6 @@ import { logger } from "@/utils/logger";
 import { stashSsoReturnTo } from "@/utils/ssoReturnStorage";
 import { clearAthleteIntentionalLogout } from "@/utils/athleteSessionLogout";
 import { markSsoOAuthStarted, ssoTrace, installSsoNavigationProbe } from "@/utils/ssoTrace";
-import { useAppDispatch } from "@/store/hooks";
 import { useTranslation } from "react-i18next";
 import ClerkLoadedGate from "@/components/auth/ClerkLoadedGate";
 
@@ -108,6 +113,18 @@ function ClerkOAuthButtonsInner({
   const [loading, setLoading] = useState<ClerkOAuthProviderId | null>(null);
   const [resumeError, setResumeError] = useState<string | null>(null);
   const providers = getClerkOAuthProviders();
+  const {
+    open: registrationOpen,
+    eventSlug: registrationEventSlug,
+    category: registrationCategory,
+    step: registrationStep,
+    simulationToken: registrationSimulationToken,
+  } = useAppSelector((s) => s.registrationCheckout);
+  const {
+    open: groupRegistrationOpen,
+    eventSlug: groupEventSlug,
+    simulationToken: groupSimulationToken,
+  } = useAppSelector((s) => s.groupRegistration);
 
   if (!isLoaded || providers.length === 0) return null;
 
@@ -132,7 +149,10 @@ function ClerkOAuthButtonsInner({
     const path = clerkResumePath(resumed);
     if (!path) return false;
     navigate(path, { replace: true });
-    onSuccess?.();
+    // Event registration resume reopens via RegistrationPaymentReturnHandler — skip onSuccess.
+    if (!path.startsWith("/events/")) {
+      onSuccess?.();
+    }
     return true;
   };
 
@@ -144,9 +164,28 @@ function ClerkOAuthButtonsInner({
     setLoading(provider.id);
     setResumeError(null);
     const startParams = clerkOAuthStartParams();
+    const skipSilentResume = shouldSkipClerkSilentResume({
+      registrationOpen,
+      groupRegistrationOpen,
+      eventSlug: registrationEventSlug ?? groupEventSlug,
+      categoryId: registrationCategory?.id,
+    });
     try {
       const resolvedReturnTo =
         returnTo ?? `${window.location.pathname}${window.location.search}`;
+      if (registrationOpen && registrationEventSlug && registrationCategory?.id != null) {
+        persistRegistrationBeforeOAuth({
+          eventSlug: registrationEventSlug,
+          categoryId: registrationCategory.id,
+          step: registrationStep === "result" ? "auth" : registrationStep,
+          simulationToken: registrationSimulationToken,
+        });
+      } else if (groupRegistrationOpen && groupEventSlug) {
+        persistGroupRegistrationBeforeOAuth({
+          eventSlug: groupEventSlug,
+          simulationToken: groupSimulationToken,
+        });
+      }
       stashSsoReturnTo(resolvedReturnTo);
       clearAthleteIntentionalLogout();
       markSsoOAuthStarted();
@@ -158,9 +197,14 @@ function ClerkOAuthButtonsInner({
         strategy,
         ...oauthRouting,
         returnTo: resolvedReturnTo,
+        registrationOpen,
+        groupRegistrationOpen,
+        skipSilentResume,
       });
 
-      if (await tryResumeExistingClerkSession(resolvedReturnTo)) {
+      // Registration wizard: never silent-resume. Syncing a Triboo JWT here advances
+      // the wizard (auth → next step) before Google redirect, which flashes the next form.
+      if (!skipSilentResume && (await tryResumeExistingClerkSession(resolvedReturnTo))) {
         return;
       }
 
@@ -168,14 +212,21 @@ function ClerkOAuthButtonsInner({
         strategy,
         ...startParams,
       });
-      onSuccess?.();
+      // Do not call onSuccess — full-page redirect; RegistrationPaymentReturnHandler reopens the wizard.
     } catch (err) {
       if (isClerkAlreadySignedInError(err)) {
-        ssoTrace("oauth:already-signed-in-resume", { provider: provider.id });
+        ssoTrace("oauth:already-signed-in-resume", {
+          provider: provider.id,
+          skipSilentResume,
+        });
         const resolvedReturnTo =
           returnTo ?? `${window.location.pathname}${window.location.search}`;
-        await clearClerkSessionAfterFailedResume(clerk, "already_signed_in");
-        if (await tryResumeExistingClerkSession(resolvedReturnTo)) {
+        await clearClerkSessionAfterFailedResume(
+          clerk,
+          skipSilentResume ? "already_signed_in_registration" : "already_signed_in",
+        );
+        // Registration: force Google redirect — do not sync Triboo JWT mid-flow.
+        if (!skipSilentResume && (await tryResumeExistingClerkSession(resolvedReturnTo))) {
           return;
         }
         try {
@@ -183,7 +234,6 @@ function ClerkOAuthButtonsInner({
             strategy,
             ...startParams,
           });
-          onSuccess?.();
           return;
         } catch (retryErr) {
           ssoTrace("oauth:retry-after-signout:error", {

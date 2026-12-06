@@ -10,6 +10,7 @@ export type MemoryAthlete = {
   gender: string | null;
   deleted_at: string | null;
   status: string;
+  preferred_language?: string;
 };
 
 export type MemoryRegistration = {
@@ -51,6 +52,15 @@ export class GroupRegistrationMemoryPool {
   readonly requiresWaiver: boolean;
   readonly maxPerOrder: number;
   readonly waivers: Array<{ id: number; title: string; version: number }>;
+  readonly waiverSignatures: Array<{
+    registration_id: number;
+    waiver_id: number;
+    waiver_version_at_sign: number;
+    ip_address: string | null;
+    signature_data: string | null;
+    signed_at: string;
+    acceptance_pdf_url: string | null;
+  }> = [];
 
   category: {
     id: number;
@@ -163,6 +173,10 @@ export class GroupRegistrationMemoryPool {
   ): Promise<[unknown, unknown]> {
     const q = normalizeSql(sql);
 
+    // OXXO / SPEI spot holds (server/capacityHolds.ts): none in these scenarios.
+    if (q.includes("from payment_capacity_holds")) {
+      return [[{ held: 0 }], []];
+    }
     if (q.includes("from event_categories") && q.includes("is_active = 1")) {
       return [
         [
@@ -178,6 +192,19 @@ export class GroupRegistrationMemoryPool {
     if (q.includes("from athletes where email = ?")) {
       const hit = this.athleteByEmail(String(params[0] ?? ""));
       return [hit ? [{ ...hit }] : [], []];
+    }
+
+    if (
+      q.includes("select preferred_language from athletes") &&
+      q.includes("where id = ?")
+    ) {
+      const hit = this.athletes.get(Number(params[0]));
+      return [
+        hit && !hit.deleted_at
+          ? [{ preferred_language: (hit as MemoryAthlete & { preferred_language?: string }).preferred_language ?? "es" }]
+          : [],
+        [],
+      ];
     }
 
     if (
@@ -198,6 +225,7 @@ export class GroupRegistrationMemoryPool {
         last_name: String(params[3]),
         date_of_birth: String(params[4]),
         gender: String(params[5]),
+        preferred_language: params[6] != null ? String(params[6]) : "es",
         deleted_at: null,
         status: "active",
       };
@@ -280,11 +308,87 @@ export class GroupRegistrationMemoryPool {
           content_html: "<p>waiver</p>",
           pdf_url: null,
           content_type: "html",
+          audience: "all",
+          category_ids: null,
           version: w.version,
           sort_order: 0,
         })),
         [],
       ];
+    }
+
+    if (q.includes("select version from event_waivers where id")) {
+      const waiverId = Number(params[0]);
+      const w = this.waivers.find((x) => x.id === waiverId);
+      return [w ? [{ version: w.version }] : [], []];
+    }
+
+    if (q.includes("insert into registration_waiver_signatures")) {
+      const registrationId = Number(params[0]);
+      const waiverId = Number(params[1]);
+      const existing = this.waiverSignatures.find(
+        (s) => s.registration_id === registrationId && s.waiver_id === waiverId,
+      );
+      const row = {
+        registration_id: registrationId,
+        waiver_id: waiverId,
+        waiver_version_at_sign: Number(params[2] ?? 1),
+        ip_address: params[3] != null ? String(params[3]) : null,
+        signature_data: params[6] != null ? String(params[6]) : null,
+        signed_at: new Date().toISOString(),
+        acceptance_pdf_url: null as string | null,
+      };
+      if (existing) Object.assign(existing, row);
+      else this.waiverSignatures.push(row);
+      return [header(1, 1), []];
+    }
+
+    if (
+      q.includes("from registration_waiver_signatures rws") &&
+      q.includes("join event_waivers ew")
+    ) {
+      const registrationId = Number(params[0]);
+      const rows = this.waiverSignatures
+        .filter((s) => s.registration_id === registrationId)
+        .filter(
+          (s) =>
+            s.signature_data == null ||
+            !String(s.signature_data).startsWith("WAIVED_BY_STAFF"),
+        )
+        .map((s) => {
+          const ew = this.waivers.find((w) => w.id === s.waiver_id);
+          return {
+            id: s.waiver_id,
+            waiver_id: s.waiver_id,
+            title: ew?.title ?? "Waiver",
+            waiver_title: ew?.title ?? "Waiver",
+            acceptance_pdf_url: s.acceptance_pdf_url,
+            waiver_version_at_sign: s.waiver_version_at_sign,
+            signed_at: s.signed_at,
+            ip_address: s.ip_address,
+            pdf_url: ew && "pdf_url" in ew ? ((ew as { pdf_url?: string | null }).pdf_url ?? null) : null,
+            version: ew?.version ?? s.waiver_version_at_sign,
+          };
+        });
+      return [rows, []];
+    }
+
+    if (
+      q.includes("update registration_waiver_signatures") &&
+      q.includes("acceptance_pdf_url")
+    ) {
+      const url = params[0] != null ? String(params[0]) : null;
+      const registrationId = Number(params[1]);
+      const waiverId = Number(params[2]);
+      const row = this.waiverSignatures.find(
+        (s) => s.registration_id === registrationId && s.waiver_id === waiverId,
+      );
+      if (row) row.acceptance_pdf_url = url;
+      return [header(0, row ? 1 : 0), []];
+    }
+
+    if (q.includes("update registrations set waiver_signed_at")) {
+      return [header(0, 1), []];
     }
 
     if (q.includes("from event_extras") || q.includes("event_extras")) {

@@ -1,8 +1,11 @@
 /**
  * Group / family multi-ticket registration checkout.
  */
+import { activeHoldsForCategory } from "./capacityHolds.js";
+import type { FeeContext } from "../shared/feePlans.js";
 import crypto from "crypto";
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
+import { normalizeLocale, DEFAULT_LOCALE, type AppLocale } from "../shared/i18n.js";
 import type Stripe from "stripe";
 import {
   applyDiscountToCheckout,
@@ -16,13 +19,14 @@ import { evaluateCategoryEligibility } from "../shared/categoryEligibility.js";
 import { validateRegistrationFieldAnswers } from "../shared/registrationFields.js";
 import {
   isMinorOnReferenceDate,
+  isPlausibleEmail,
   normalizeParticipantEmail,
   type GroupCheckoutLineItemInput,
   type GroupCheckoutLineItemResolved,
   type GroupGuestParticipant,
 } from "../shared/groupCheckout.js";
 import type { RegistrationCheckoutResponse } from "../shared/api.js";
-import { normalizeApiDateOnly } from "../shared/api.js";
+import { isSelectableAthleteGender, normalizeApiDateOnly } from "../shared/api.js";
 import { getRegistrationWindowError } from "../shared/eventLifecycle.js";
 import { CATEGORY_SOLD_COUNT_UNALIASED_SQL } from "./registrationCounts.js";
 import type { GroupCheckoutPaymentMetadata } from "./checkoutMetadata.js";
@@ -118,11 +122,12 @@ async function createGuestAthlete(
   conn: PoolConnection,
   guest: GroupGuestParticipant,
   isSimulation = false,
+  preferredLanguage: AppLocale = DEFAULT_LOCALE,
 ): Promise<number> {
   const [result] = await conn.query<ResultSetHeader>(
     `INSERT INTO athletes (
       public_uuid, email, first_name, last_name, date_of_birth, gender, preferred_language, status, is_simulation
-    ) VALUES (?,?,?,?,?,?, 'es', 'active', ?)`,
+    ) VALUES (?,?,?,?,?,?,?, 'active', ?)`,
     [
       newPublicUuid(),
       normalizeParticipantEmail(guest.email),
@@ -130,6 +135,7 @@ async function createGuestAthlete(
       guest.lastName.trim(),
       guest.dateOfBirth,
       guest.gender,
+      preferredLanguage,
       isSimulation ? 1 : 0,
     ],
   );
@@ -179,6 +185,9 @@ async function resolveLineParticipant(
   if (line.participantType === "account") {
     const email = normalizeParticipantEmail(String(line.accountEmail ?? ""));
     if (!email) return { status: 400, body: { error: "Account email required" } };
+    if (!isPlausibleEmail(email)) {
+      return { status: 400, body: { error: "Invalid participant email", code: "invalid_participant_email" } };
+    }
     const athlete = await findAthleteByEmail(conn, email);
     if (!athlete) {
       return {
@@ -208,8 +217,15 @@ async function resolveLineParticipant(
   if (!guest?.firstName?.trim() || !guest?.lastName?.trim() || !guest?.email?.trim()) {
     return { status: 400, body: { error: "Guest name and email required" } };
   }
+  // Guests get claim / confirmation emails — a malformed address silently loses them.
+  if (!isPlausibleEmail(guest.email)) {
+    return { status: 400, body: { error: "Invalid participant email", code: "invalid_participant_email" } };
+  }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(guest.dateOfBirth)) {
     return { status: 400, body: { error: "Guest date of birth required (YYYY-MM-DD)" } };
+  }
+  if (!isSelectableAthleteGender(guest.gender)) {
+    return { status: 400, body: { error: "Guest gender must be male or female" } };
   }
   const email = normalizeParticipantEmail(guest.email);
   const existing = await findAthleteByEmail(conn, email);
@@ -231,7 +247,12 @@ async function resolveLineParticipant(
       },
     };
   }
-  const athleteId = await createGuestAthlete(conn, guest, isSimulation);
+  const athleteId = await createGuestAthlete(
+    conn,
+    guest,
+    isSimulation,
+    await purchaserPreferredLocale(conn, purchaserAthleteId),
+  );
   return {
     athleteId,
     email,
@@ -240,11 +261,23 @@ async function resolveLineParticipant(
   };
 }
 
+async function purchaserPreferredLocale(
+  conn: PoolConnection,
+  purchaserAthleteId: number,
+): Promise<AppLocale> {
+  const [rows] = await conn.query<RowDataPacket[]>(
+    `SELECT preferred_language FROM athletes WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+    [purchaserAthleteId],
+  );
+  return normalizeLocale(rows[0]?.preferred_language as string | undefined);
+}
+
 export async function validateAndPriceGroupCheckout(
   pool: Pool,
   opts: {
     eventId: number;
-    eventStartDate: string;
+    /** Raw `events.start_date` (mysql2 returns DATETIME as Date). */
+    eventStartDate: string | Date;
     eventEndDate?: string | null;
     eventRegistrationOpensAt?: string | null;
     eventRegistrationClosesAt?: string | null;
@@ -252,6 +285,8 @@ export async function validateAndPriceGroupCheckout(
     maxPerOrder: number;
     feePercent: number;
     feePresentation: ReturnType<typeof resolveFeePresentation>;
+    /** v2 fee plan; participants is set per line (1) and per order (paid lines). */
+    feeContext?: FeeContext | null;
     requiresWaiver: boolean;
     lineItems: GroupCheckoutLineItemInput[];
     isSimulation?: boolean;
@@ -275,11 +310,17 @@ export async function validateAndPriceGroupCheckout(
         totalCents: number;
         registrationAmountCents: number;
         orderBreakdown: ReturnType<typeof breakdownToSnapshot>;
+        /** v2: participants charged the per-participant fixed fee. */
+        feeParticipants: number | null;
       };
     }
   | { ok: false; error: GroupRegistrationError }
 > {
   const items = opts.lineItems;
+  // Age / minor checks compare calendar dates. String(Date) ("Sat Dec 12 2026 …")
+  // made every age-restricted category ineligible and hid the guardian requirement.
+  const eventStartDateOnly =
+    normalizeApiDateOnly(opts.eventStartDate) ?? new Date().toISOString().slice(0, 10);
   if (!items?.length) {
     return { ok: false, error: { status: 400, body: { error: "At least one participant required" } } };
   }
@@ -380,14 +421,19 @@ export async function validateAndPriceGroupCheckout(
       const elig = evaluateCategoryEligibility(
         category,
         participant.profile,
-        opts.eventStartDate,
+        eventStartDateOnly,
       );
       if (!elig.eligible) {
         return {
           ok: false,
           error: {
             status: 403,
-            body: { error: `${participant.label}: not eligible for ${category.name}` },
+            body: {
+              error: `${participant.label}: not eligible for ${category.name}`,
+              code: "participant_not_eligible",
+              participant: participant.label,
+              category: String(category.name),
+            },
           },
         };
       }
@@ -395,7 +441,7 @@ export async function validateAndPriceGroupCheckout(
       if (
         isMinorOnReferenceDate(
           participant.profile.date_of_birth ?? "",
-          opts.eventStartDate,
+          eventStartDateOnly,
         ) &&
         !line.guardianRelationship?.trim()
       ) {
@@ -415,7 +461,16 @@ export async function validateAndPriceGroupCheckout(
         };
       }
       if (line.waiverSignatures?.length) {
-        const validation = await validateWaiverSignaturesForEvent(pool, opts.eventId, line.waiverSignatures);
+        const validation = await validateWaiverSignaturesForEvent(
+          pool,
+          opts.eventId,
+          line.waiverSignatures,
+          {
+            categoryId: line.categoryId,
+            dateOfBirth: participant.profile.date_of_birth ?? null,
+            eventStartDate: eventStartDateOnly,
+          },
+        );
         if ("error" in validation) {
           return { ok: false, error: { status: 400, body: { error: validation.error } } };
         }
@@ -433,6 +488,7 @@ export async function validateAndPriceGroupCheckout(
         extrasSubtotalCents: extrasResult.lines.reduce((s, l) => s + l.totalCents, 0),
         serviceFeePercent: opts.feePercent,
         feePresentation: opts.feePresentation,
+        feeContext: opts.feeContext ? { ...opts.feeContext, participants: 1 } : null,
       });
       const breakdownErr = validateCheckoutBreakdown(lineBreakdown);
       if (breakdownErr) return { ok: false, error: { status: 400, body: { error: breakdownErr } } };
@@ -441,15 +497,23 @@ export async function validateAndPriceGroupCheckout(
       categoryDemand.set(line.categoryId, demand);
       if (
         category.capacity != null &&
-        Number(category.sold_count) + demand > Number(category.capacity) &&
+        Number(category.sold_count) +
+          (await activeHoldsForCategory(pool, line.categoryId, opts.purchaserAthleteId)) +
+          demand >
+          Number(category.capacity) &&
         !line.waitlistEntryId
       ) {
-        const code = Boolean(category.waitlist_enabled) ? "waitlist_available" : undefined;
+        const code = Boolean(category.waitlist_enabled) ? "waitlist_available" : "category_sold_out";
         return {
           ok: false,
           error: {
             status: 409,
-            body: { error: `${category.name} is sold out`, code, categoryId: category.id },
+            body: {
+              error: `${category.name} is sold out`,
+              code,
+              categoryId: category.id,
+              category: String(category.name),
+            },
           },
         };
       }
@@ -471,10 +535,18 @@ export async function validateAndPriceGroupCheckout(
     }
 
     const subtotalCents = resolved.reduce((s, l) => s + l.listPriceCents, 0);
+    // MX$10 per participant applies to paid lines only (free registrations carry no fee).
+    const orderFeeContext: FeeContext | null = opts.feeContext
+      ? {
+          ...opts.feeContext,
+          participants: Math.max(1, resolved.filter((l) => l.listPriceCents > 0).length),
+        }
+      : null;
     let orderBreakdown = computeCheckoutBreakdown({
       listPriceCents: subtotalCents,
       serviceFeePercent: opts.feePercent,
       feePresentation: opts.feePresentation,
+      feeContext: orderFeeContext,
     });
     let discountAmountCents = 0;
     if (opts.discount) {
@@ -483,6 +555,7 @@ export async function validateAndPriceGroupCheckout(
           listPriceCents: subtotalCents,
           serviceFeePercent: opts.feePercent,
           feePresentation: opts.feePresentation,
+          feeContext: orderFeeContext,
           discount: {
             discount_type:
               opts.discount.discount_type === "fixed_cents" ? "fixed_cents" : "percent",
@@ -518,6 +591,7 @@ export async function validateAndPriceGroupCheckout(
         totalCents: orderBreakdown.athleteTotalCents,
         registrationAmountCents: orderBreakdown.stripeOrganizerTransferCents,
         orderBreakdown: breakdownToSnapshot(orderBreakdown),
+        feeParticipants: orderFeeContext?.participants ?? null,
       },
     };
   } finally {

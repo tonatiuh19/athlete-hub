@@ -8,6 +8,7 @@ import EventCardImage from "@/components/events/EventCardImage";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { fetchMarketplaceEvents } from "@/store/slices/athletePortalSlice";
 import { getNumberLocale } from "@/utils/dateLocale";
+import { formatMoneyCents } from "@/utils/eventFormat";
 
 export default function AthleteEvents() {
   const { t, i18n } = useTranslation();
@@ -83,7 +84,7 @@ export default function AthleteEvents() {
                   {ev.from_price_cents != null && (
                     <span className="text-sm font-bold text-primary">
                       {t("athletePortal.events.fromPrice", {
-                        price: (ev.from_price_cents / 100).toLocaleString(numLocale),
+                        price: formatMoneyCents(ev.from_price_cents, numLocale),
                       })}
                     </span>
                   )}

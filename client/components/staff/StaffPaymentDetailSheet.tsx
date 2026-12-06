@@ -23,6 +23,7 @@ import { getDateFnsLocale, getNumberLocale } from "@/utils/dateLocale";
 import { isStaffPaymentRefundable } from "@/utils/staffNav";
 import { eventConsoleOpsPath } from "@/utils/eventConsoleNav";
 import type { StaffRole } from "@shared/api";
+import { formatMoneyCents } from "@/utils/eventFormat";
 
 interface StaffPaymentDetailSheetProps {
   paymentId: number | null;
@@ -90,7 +91,7 @@ export default function StaffPaymentDetailSheet({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-2xl font-bold text-primary">
-                  ${(payment.amount_cents / 100).toLocaleString(numLocale)} {payment.currency}
+                  ${formatMoneyCents(payment.amount_cents, numLocale)} {payment.currency}
                 </p>
                 <p className="text-xs text-muted-foreground mt-1">
                   {format(new Date(payment.created_at), "d MMM yyyy, HH:mm", { locale: dateLocale })}
@@ -214,22 +215,22 @@ export default function StaffPaymentDetailSheet({
                   </>
                 ) : null}
                 <dt className="text-muted-foreground">{t("staffPortal.finance.serviceFee")}</dt>
-                <dd>${(payment.service_fee_cents / 100).toLocaleString(numLocale)}</dd>
+                <dd>${formatMoneyCents(payment.service_fee_cents, numLocale)}</dd>
                 <dt className="text-muted-foreground">{t("staffPortal.finance.organizerTransfer")}</dt>
                 <dd>
-                  ${(payment.registration_amount_cents / 100).toLocaleString(numLocale)}
+                  ${formatMoneyCents(payment.registration_amount_cents, numLocale)}
                 </dd>
                 {payment.checkout_breakdown ? (
                   <>
                     <dt className="text-muted-foreground">{t("staffPortal.finance.listPrice")}</dt>
                     <dd>
-                      ${(payment.checkout_breakdown.listPriceCents / 100).toLocaleString(numLocale)}
+                      ${formatMoneyCents(payment.checkout_breakdown.listPriceCents, numLocale)}
                     </dd>
                     {payment.fee_presentation === "absorb_all" ? (
                       <>
                         <dt className="text-muted-foreground">{t("staffPortal.finance.displayIva")}</dt>
                         <dd>
-                          ${(payment.checkout_breakdown.displayIvaCents / 100).toLocaleString(numLocale)}
+                          ${formatMoneyCents(payment.checkout_breakdown.displayIvaCents, numLocale)}
                         </dd>
                         <dt className="text-muted-foreground">{t("staffPortal.finance.fiscalNet")}</dt>
                         <dd>

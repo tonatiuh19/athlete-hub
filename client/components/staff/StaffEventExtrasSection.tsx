@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Gift, Loader2, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
 import EventAssetUpload from "@/components/staff/EventAssetUpload";
@@ -34,6 +34,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useFormikDirtyReport } from "@/hooks/use-formik-dirty-report";
 import { uploadEventAssetToCdn } from "@/lib/cdn-upload";
 import { normalizeCdnUploadUrl } from "@/lib/cdn-url";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
@@ -124,20 +125,15 @@ export default function StaffEventExtrasSection({
   const hasPendingImage = pendingImageRef.current != null;
 
   const extrasDirty =
-    (editingExtraId != null &&
+    pendingImageTick >= 0 &&
+    ((editingExtraId != null &&
       editingExtra != null &&
       isExtraEditDirty(extraDraft, editPriceMxn, editingExtra, hasPendingImage)) ||
-    isNewExtraDirty(newExtra, newPriceMxn, hasPendingImage);
+      isNewExtraDirty(newExtra, newPriceMxn, hasPendingImage));
 
   const bumpPendingImage = () => setPendingImageTick((n) => n + 1);
 
-  useEffect(() => {
-    onDirtyChange?.(extrasDirty);
-  }, [onDirtyChange, extrasDirty, pendingImageTick]);
-
-  useEffect(() => {
-    return () => onDirtyChange?.(false);
-  }, [onDirtyChange]);
+  useFormikDirtyReport(extrasDirty, onDirtyChange);
 
   const activeCategories = categories.filter((c) => c.is_active !== 0 && c.is_active !== false);
   const activeExtras = extras.filter((e) => e.is_active !== 0 && e.is_active !== false);

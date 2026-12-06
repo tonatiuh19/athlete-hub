@@ -34,4 +34,14 @@ describe("CDN public URL helpers", () => {
       "https://disruptinglabs.com/data/api/data/triboo-sport/x/y/main_image/z.jpg";
     expect(normalizeCdnUploadUrl(correct)).toBe(correct);
   });
+
+  it("builds public URLs for uploadFiles.php pdf paths", () => {
+    expect(
+      buildCdnPublicUrl(
+        "/data/triboo-sport/event_1_waiver/files/carta_abc.pdf",
+      ),
+    ).toBe(
+      "https://disruptinglabs.com/data/api/data/triboo-sport/event_1_waiver/files/carta_abc.pdf",
+    );
+  });
 });

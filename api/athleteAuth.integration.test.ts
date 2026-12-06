@@ -125,7 +125,7 @@ describe("HTTP smoke: athlete password auth", () => {
     expect(dup.status).toBe(409);
   });
 
-  it("login rejects wrong password and legacy account without password", async () => {
+  it("login rejects wrong password and sends OTP when password not set", async () => {
     const hash = await hashForDb(STRONG_PASSWORD);
     const { app } = await mountAthleteAuthScenario({ passwordHash: hash });
 
@@ -145,19 +145,27 @@ describe("HTTP smoke: athlete password auth", () => {
     await teardownAthleteAuthScenario();
 
     const { app: legacyApp } = await mountAthleteAuthScenario({ passwordHash: null });
-    const hooks = await import("./testHooks");
-    hooks.setTestResetCodeGenerator(() => "847291");
 
     const legacy = await request(legacyApp).post("/api/auth/athlete/login").send({
       email: AUTH_SCENARIO.email,
       password: "AnyPass1!",
     });
     expect(legacy.status).toBe(403);
-    expect(legacy.body.code).toBe("password_not_set");
+    expect(legacy.body.code).toBe("otp_required");
+    expect(legacy.body.requiresOtp).toBe(true);
 
     const emails = getCapturedTestEmails();
     expect(emails.length).toBeGreaterThan(0);
-    expect(emails[0].html).toContain("847291");
+    const code =
+      emails[emails.length - 1]?.text?.match(/\b(\d{6})\b/)?.[1] ??
+      emails[emails.length - 1]?.html?.match(/\b(\d{6})\b/)?.[1];
+    expect(code).toMatch(/^\d{6}$/);
+
+    const verified = await request(legacyApp)
+      .post("/api/auth/athlete/verify-otp")
+      .send({ email: AUTH_SCENARIO.email, code });
+    expect(verified.status).toBe(200);
+    expect(verified.body.token).toBeTruthy();
   });
 
   it("forgot-password always returns ok and sends OTP-style reset email", async () => {
@@ -258,19 +266,27 @@ describe("HTTP smoke: athlete auth — validation & edge cases", () => {
     const hash = await hashForDb(STRONG_PASSWORD);
     const { app } = await mountAthleteAuthScenario({ passwordHash: hash });
 
-    const unknown = await request(app).post("/api/auth/athlete/login").send({
-      email: "ghost@test.local",
-      password: STRONG_PASSWORD,
-    });
+    const unknown = await request(app)
+      .post("/api/auth/athlete/login")
+      .set("Accept-Language", "en")
+      .send({
+        email: "ghost@test.local",
+        password: STRONG_PASSWORD,
+      });
     expect(unknown.status).toBe(401);
-    expect(unknown.body.error).toBe("Invalid email or password");
+    expect(unknown.body.code).toBe("invalid_credentials");
+    expect(unknown.body.error).toMatch(/invalid email or password/i);
 
-    const wrong = await request(app).post("/api/auth/athlete/login").send({
-      email: AUTH_SCENARIO.email,
-      password: "WrongPass1!",
-    });
+    const wrong = await request(app)
+      .post("/api/auth/athlete/login")
+      .set("Accept-Language", "en")
+      .send({
+        email: AUTH_SCENARIO.email,
+        password: "WrongPass1!",
+      });
     expect(wrong.status).toBe(401);
-    expect(wrong.body.error).toBe("Invalid email or password");
+    expect(wrong.body.code).toBe("invalid_credentials");
+    expect(wrong.body.error).toBe(unknown.body.error);
   });
 
   it("login requires email and password", async () => {
@@ -383,7 +399,8 @@ describe("HTTP smoke: athlete auth — validation & edge cases", () => {
       password: STRONG_PASSWORD,
     });
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/invalid or expired/i);
+    expect(res.body.code).toBe("invalid_or_expired_reset_code");
+    expect(res.body.error).toMatch(/inválido o expirado|invalid or expired/i);
   });
 });
 
@@ -456,33 +473,33 @@ describe("HTTP smoke: athlete auth — onboarding & session journey", () => {
     expect(reuse.status).toBe(400);
   });
 
-  it("social-only user can set password via reset and then login with email", async () => {
+  it("social-only forgot-password does not email; login requires OAuth", async () => {
     const { app } = await mountAthleteAuthScenario({ passwordHash: null, hasSocial: true });
     const hooks = await import("./testHooks");
     hooks.setTestResetCodeGenerator(() => "334455");
 
-    await request(app)
+    const forgot = await request(app)
       .post("/api/auth/athlete/forgot-password")
       .send({ email: AUTH_SCENARIO.email });
+    expect(forgot.status).toBe(200);
+    expect(forgot.body.ok).toBe(true);
+
+    const emails = getCapturedTestEmails();
+    expect(emails).toHaveLength(0);
 
     const reset = await request(app).post("/api/auth/athlete/reset-password").send({
       email: AUTH_SCENARIO.email,
       code: "334455",
       password: STRONG_PASSWORD,
     });
-    expect(reset.status).toBe(200);
+    expect(reset.status).toBe(400);
 
     const login = await request(app).post("/api/auth/athlete/login").send({
       email: AUTH_SCENARIO.email,
-      password: STRONG_PASSWORD,
+      password: "AnyPass1!",
     });
-    expect(login.status).toBe(200);
-
-    const check = await request(app)
-      .post("/api/auth/athlete/check-email")
-      .send({ email: AUTH_SCENARIO.email });
-    expect(check.body.hasPassword).toBe(true);
-    expect(check.body.hasSocialLogin).toBe(true);
+    expect(login.status).toBe(409);
+    expect(login.body.code).toBe("social_account_exists");
   });
 });
 
@@ -548,6 +565,186 @@ describe("HTTP smoke: athlete auth — social (Clerk) linking", () => {
     const { app } = await mountAthleteAuthScenario();
     const res = await request(app).post("/api/auth/clerk/athlete").send({});
     expect(res.status).toBe(400);
+  });
+});
+
+describe("HTTP smoke: athlete passwordless OTP", () => {
+  afterEach(async () => {
+    await teardownAthleteAuthScenario();
+  });
+
+  function otpFromEmails(): string {
+    const emails = getCapturedTestEmails();
+    const last = emails[emails.length - 1];
+    const match = last?.text?.match(/\b(\d{6})\b/) ?? last?.html?.match(/\b(\d{6})\b/);
+    if (!match?.[1]) throw new Error("OTP code not found in captured email");
+    return match[1];
+  }
+
+  it("request-otp + verify-otp signs in existing athlete without password", async () => {
+    const { app } = await mountAthleteAuthScenario({ passwordHash: null });
+
+    const missing = await request(app)
+      .post("/api/auth/athlete/request-otp")
+      .send({ email: "ghost@test.local" });
+    expect(missing.status).toBe(404);
+
+    const sent = await request(app)
+      .post("/api/auth/athlete/request-otp")
+      .send({ email: AUTH_SCENARIO.email });
+    expect(sent.status).toBe(200);
+    expect(sent.body.ok).toBe(true);
+
+    const code = otpFromEmails();
+    const bad = await request(app).post("/api/auth/athlete/verify-otp").send({
+      email: AUTH_SCENARIO.email,
+      code: "000000",
+    });
+    expect(bad.status).toBe(401);
+
+    const ok = await request(app).post("/api/auth/athlete/verify-otp").send({
+      email: AUTH_SCENARIO.email,
+      code,
+    });
+    expect(ok.status).toBe(200);
+    expect(ok.body.token).toBeTruthy();
+    expect(ok.body.athlete.email).toBe(AUTH_SCENARIO.email);
+  });
+
+  it("passwordless register sends OTP then issues session on verify", async () => {
+    const { app } = await mountAthleteAuthScenario();
+
+    const reg = await request(app).post("/api/auth/athlete/register").send({
+      email: "otp-new@test.local",
+      firstName: "Otp",
+      lastName: "Newbie",
+      dateOfBirth: "1998-01-15",
+      gender: "male",
+    });
+    expect(reg.status).toBe(200);
+    expect(reg.body.requiresOtp).toBe(true);
+    expect(reg.body.token).toBeUndefined();
+
+    const code = otpFromEmails();
+    const verified = await request(app).post("/api/auth/athlete/verify-otp").send({
+      email: "otp-new@test.local",
+      code,
+    });
+    expect(verified.status).toBe(200);
+    expect(verified.body.token).toBeTruthy();
+    expect(verified.body.athlete.firstName).toBe("Otp");
+  });
+
+  it("blocks OTP for social-only accounts", async () => {
+    const { app } = await mountAthleteAuthScenario({
+      passwordHash: null,
+      hasSocial: true,
+    });
+    const res = await request(app)
+      .post("/api/auth/athlete/request-otp")
+      .send({ email: AUTH_SCENARIO.email });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("social_account_exists");
+
+    const login = await request(app).post("/api/auth/athlete/login").send({
+      email: AUTH_SCENARIO.email,
+      password: "AnyPass1!",
+    });
+    expect(login.status).toBe(409);
+    expect(login.body.code).toBe("social_account_exists");
+  });
+
+  it("athletes with a password can still sign in via OTP", async () => {
+    const hash = await hashForDb(STRONG_PASSWORD);
+    const { app } = await mountAthleteAuthScenario({ passwordHash: hash });
+
+    const sent = await request(app)
+      .post("/api/auth/athlete/request-otp")
+      .send({ email: AUTH_SCENARIO.email });
+    expect(sent.status).toBe(200);
+
+    const code = otpFromEmails();
+    const ok = await request(app).post("/api/auth/athlete/verify-otp").send({
+      email: AUTH_SCENARIO.email,
+      code,
+    });
+    expect(ok.status).toBe(200);
+    expect(ok.body.token).toBeTruthy();
+  });
+
+  it("passwordless reactivate of suspended athlete requires OTP", async () => {
+    const { app } = await mountAthleteAuthScenario({
+      passwordHash: null,
+      status: "suspended",
+    });
+
+    const reactivate = await request(app).post("/api/auth/athlete/register").send({
+      email: AUTH_SCENARIO.email,
+      firstName: "Back",
+      lastName: "Again",
+      dateOfBirth: "1995-03-10",
+      gender: "male",
+    });
+    expect(reactivate.status).toBe(200);
+    expect(reactivate.body.requiresOtp).toBe(true);
+
+    const code = otpFromEmails();
+    const verified = await request(app).post("/api/auth/athlete/verify-otp").send({
+      email: AUTH_SCENARIO.email,
+      code,
+    });
+    expect(verified.status).toBe(200);
+    expect(verified.body.token).toBeTruthy();
+  });
+
+  it("abandoned passwordless register recovers via request-otp", async () => {
+    const { app } = await mountAthleteAuthScenario();
+
+    const reg = await request(app).post("/api/auth/athlete/register").send({
+      email: "abandon@test.local",
+      firstName: "Ab",
+      lastName: "Andon",
+      dateOfBirth: "1999-02-02",
+    });
+    expect(reg.status).toBe(200);
+    expect(reg.body.requiresOtp).toBe(true);
+
+    const check = await request(app)
+      .post("/api/auth/athlete/check-email")
+      .send({ email: "abandon@test.local" });
+    expect(check.body.exists).toBe(true);
+    expect(check.body.hasPassword).toBe(false);
+
+    const sent = await request(app)
+      .post("/api/auth/athlete/request-otp")
+      .send({ email: "abandon@test.local" });
+    expect(sent.status).toBe(200);
+
+    const code = otpFromEmails();
+    const verified = await request(app).post("/api/auth/athlete/verify-otp").send({
+      email: "abandon@test.local",
+      code,
+    });
+    expect(verified.status).toBe(200);
+    expect(verified.body.token).toBeTruthy();
+  });
+
+  it("forgot-password for passwordless athlete sends login OTP", async () => {
+    const { app } = await mountAthleteAuthScenario({ passwordHash: null });
+
+    const res = await request(app)
+      .post("/api/auth/athlete/forgot-password")
+      .send({ email: AUTH_SCENARIO.email });
+    expect(res.status).toBe(200);
+    expect(res.body.ok).toBe(true);
+
+    const code = otpFromEmails();
+    const verified = await request(app).post("/api/auth/athlete/verify-otp").send({
+      email: AUTH_SCENARIO.email,
+      code,
+    });
+    expect(verified.status).toBe(200);
+    expect(verified.body.token).toBeTruthy();
   });
 });
 

@@ -1,5 +1,8 @@
 import type { Request, Response } from "express";
-import { uploadImageBufferToCdn } from "./cdnUpload.js";
+import {
+  uploadFileBufferToCdn,
+  uploadImageBufferToCdn,
+} from "./cdnUpload.js";
 
 const IMAGE_MIMES = /^image\/(jpeg|png|webp|gif)$/i;
 const PDF_MIME = /^application\/pdf$/i;
@@ -17,37 +20,46 @@ export async function handleEventAssetUpload(req: Request, res: Response): Promi
     return;
   }
 
-  const allowed =
-    IMAGE_MIMES.test(mimeType) ||
-    PDF_MIME.test(mimeType) ||
-    GPX_MIME.test(mimeType) ||
-    filename.toLowerCase().endsWith(".gpx");
+  const isPdf =
+    PDF_MIME.test(mimeType) || filename.toLowerCase().endsWith(".pdf");
+  const isGpx =
+    GPX_MIME.test(mimeType) || filename.toLowerCase().endsWith(".gpx");
+  const isImage = IMAGE_MIMES.test(mimeType);
 
+  const allowed = isImage || isPdf || isGpx;
   if (!allowed) {
     res.status(400).json({ error: "Unsupported file type" });
     return;
   }
 
   const buffer = Buffer.from(dataBase64, "base64");
-  const maxMb = PDF_MIME.test(mimeType) || filename.endsWith(".pdf") ? 12 : 8;
+  // uploadFiles.php allows 10MB; images stay at 8MB.
+  const maxMb = isPdf ? 10 : 8;
   if (buffer.length > maxMb * 1024 * 1024) {
     res.status(400).json({ error: `File exceeds ${maxMb}MB limit` });
     return;
   }
 
   try {
-    const uploadMime = IMAGE_MIMES.test(mimeType)
+    const uploadMime = isImage
       ? mimeType
-      : filename.toLowerCase().endsWith(".gpx")
+      : isGpx
         ? "application/gpx+xml"
         : "application/pdf";
 
-    const result = await uploadImageBufferToCdn({
-      buffer,
-      filename,
-      mimeType: uploadMime,
-      uploadId: `event_${assetKind}_${uploadId}`,
-    });
+    const result = isPdf
+      ? await uploadFileBufferToCdn({
+          buffer,
+          filename,
+          mimeType: uploadMime,
+          uploadId: `event_${assetKind}_${uploadId}`,
+        })
+      : await uploadImageBufferToCdn({
+          buffer,
+          filename,
+          mimeType: uploadMime,
+          uploadId: `event_${assetKind}_${uploadId}`,
+        });
     res.json({ ok: true, url: result.url, path: result.path });
   } catch (err) {
     console.error("[event:upload-asset]", err);

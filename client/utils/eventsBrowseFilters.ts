@@ -23,6 +23,13 @@ export function normalizeDateRange(
   return { dateFrom: dateTo, dateTo: dateFrom };
 }
 
+/** Price filters are whole pesos as strings; anything else becomes "". */
+function normalizePesoParam(value: string | undefined): string {
+  const raw = (value ?? "").trim();
+  if (!/^\d{1,7}$/.test(raw)) return "";
+  return String(Number(raw));
+}
+
 export function normalizeMarketplaceFilters(
   filters: MarketplaceFilters,
 ): MarketplaceFilters {
@@ -50,6 +57,9 @@ export function normalizeMarketplaceFilters(
     ...filters,
     q: filters.q.trim(),
     sport: filters.sport.trim(),
+    organizer: (filters.organizer ?? "").trim(),
+    minPrice: normalizePesoParam(filters.minPrice),
+    maxPrice: normalizePesoParam(filters.maxPrice),
     city,
     geoCityId,
     dateFrom,
@@ -63,6 +73,9 @@ export function filtersFromSearchParams(
 ): Partial<MarketplaceFilters> {
   const q = params.get("q") ?? "";
   const sport = params.get("sport") ?? "";
+  const organizer = params.get("organizer") ?? "";
+  const minPrice = params.get("minPrice") ?? "";
+  const maxPrice = params.get("maxPrice") ?? "";
   const geoCityId = params.get("geoCityId") ?? "";
   const city = geoCityId ? "" : (params.get("city") ?? "");
   const dateFrom = params.get("dateFrom") ?? "";
@@ -75,13 +88,14 @@ export function filtersFromSearchParams(
   return normalizeMarketplaceFilters({
     q,
     sport,
+    organizer,
     city,
     geoCityId,
     featured: false,
     dateFrom: ISO_DATE.test(dateFrom) ? dateFrom : "",
     dateTo: ISO_DATE.test(dateTo) ? dateTo : "",
-    minPrice: "",
-    maxPrice: "",
+    minPrice,
+    maxPrice,
     sort,
   });
 }
@@ -94,10 +108,13 @@ export function marketplaceFiltersToSearchParams(
 
   if (normalized.q) params.set("q", normalized.q);
   if (normalized.sport) params.set("sport", normalized.sport);
+  if (normalized.organizer) params.set("organizer", normalized.organizer);
   if (normalized.geoCityId) params.set("geoCityId", normalized.geoCityId);
   else if (normalized.city) params.set("city", normalized.city);
   if (normalized.dateFrom) params.set("dateFrom", normalized.dateFrom);
   if (normalized.dateTo) params.set("dateTo", normalized.dateTo);
+  if (normalized.minPrice) params.set("minPrice", normalized.minPrice);
+  if (normalized.maxPrice) params.set("maxPrice", normalized.maxPrice);
   if (normalized.sort && normalized.sort !== "date_asc") {
     params.set("sort", normalized.sort);
   }
@@ -117,6 +134,7 @@ export function buildMarketplaceQueryParams(
 
   if (f.q) params.q = f.q;
   if (f.sport) params.sport = f.sport;
+  if (f.organizer) params.organizer = f.organizer;
 
   const geoCityId = Number(f.geoCityId);
   if (f.geoCityId && Number.isFinite(geoCityId)) {
@@ -127,6 +145,9 @@ export function buildMarketplaceQueryParams(
 
   if (f.dateFrom) params.dateFrom = f.dateFrom;
   if (f.dateTo) params.dateTo = f.dateTo;
+  // UI prices are pesos; the API compares athlete-facing cents.
+  if (f.minPrice) params.minPrice = Number(f.minPrice) * 100;
+  if (f.maxPrice) params.maxPrice = Number(f.maxPrice) * 100;
 
   return params;
 }

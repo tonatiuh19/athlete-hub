@@ -52,3 +52,27 @@ describe("stripeRefunds", () => {
     ).toEqual({ payment_intent: "pi_plat" });
   });
 });
+
+import { requiresManualRefund, v2TribooFeeRefundCents } from "../../server/stripeRefunds";
+
+describe("v2 fee-plan refunds", () => {
+  it("destination v2 refunds don't return the whole application fee", () => {
+    expect(
+      buildStripeRefundParams("pi_v2", {
+        stripe_payment_intent_id: "pi_v2",
+        metadata_json: { connect_charge_mode: "destination" },
+        fee_plan_id: 1,
+      }),
+    ).toEqual({ payment_intent: "pi_v2", reverse_transfer: true, refund_application_fee: false });
+  });
+  it("returns only Triboo fee + IVA to the organizer", () => {
+    expect(v2TribooFeeRefundCents({ fee_plan_id: 1, triboo_fee_cents: 2750, triboo_fee_iva_cents: 440 })).toBe(3190);
+    expect(v2TribooFeeRefundCents({ fee_plan_id: null, triboo_fee_cents: 2750 })).toBe(0);
+  });
+  it("OXXO and SPEI require manual refunds", () => {
+    expect(requiresManualRefund("oxxo")).toBe(true);
+    expect(requiresManualRefund("spei")).toBe(true);
+    expect(requiresManualRefund("card")).toBe(false);
+    expect(requiresManualRefund(null)).toBe(false);
+  });
+});

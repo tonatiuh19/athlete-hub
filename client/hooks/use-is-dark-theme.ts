@@ -1,4 +1,4 @@
-import { useTheme } from "next-themes";
+import { useTheme } from "@/components/ThemeProvider";
 import { useEffect, useState } from "react";
 
 /** Resolved light/dark theme (handles `system` + pre-hydration flash script). */

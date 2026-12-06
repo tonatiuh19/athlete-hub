@@ -14,6 +14,9 @@ export default function EventSubdomainHostRedirect() {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const [phase, setPhase] = useState<"idle" | "resolving" | "failed">("idle");
+  const [failReason, setFailReason] = useState<"not_live" | "not_found">(
+    "not_found",
+  );
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -57,13 +60,22 @@ export default function EventSubdomainHostRedirect() {
         window.location.replace(`${apex}${target}${search}${hash}`);
         return;
       }
+      const code =
+        resolveEventBySubdomain.rejected.match(result) &&
+        result.payload &&
+        typeof result.payload === "object" &&
+        "code" in result.payload &&
+        result.payload.code === "not_live"
+          ? "not_live"
+          : "not_found";
+      setFailReason(code);
       setPhase("failed");
       // Soft fallback: unpublished / unknown vanity → apex home
       window.setTimeout(() => {
         if (!cancelled) {
           window.location.replace(`${apex}/`);
         }
-      }, 1600);
+      }, 2200);
     });
 
     return () => {
@@ -88,7 +100,11 @@ export default function EventSubdomainHostRedirect() {
         </>
       ) : (
         <p className="text-sm text-muted-foreground max-w-sm">
-          {t("eventDetail.vanity.notFound")}
+          {t(
+            failReason === "not_live"
+              ? "eventDetail.vanity.notLive"
+              : "eventDetail.vanity.notFound",
+          )}
         </p>
       )}
     </div>

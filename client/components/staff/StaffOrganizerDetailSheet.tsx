@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useFormik } from "formik";
 import { format } from "date-fns";
-import { Loader2, Save, Sparkles, UserPlus } from "lucide-react";
+import { Archive, Loader2, Save, Sparkles, UserPlus } from "lucide-react";
+import OrganizerArchiveDialog from "@/components/staff/OrganizerArchiveDialog";
+import OrganizerSuspendConfirmDialog from "@/components/staff/OrganizerSuspendConfirmDialog";
 import { useTranslation } from "react-i18next";
 import { slugify } from "@shared/slugify";
 import GeoCitySelector from "@/components/geo/GeoCitySelector";
@@ -10,6 +12,7 @@ import StaffFeeCalculatorCard from "@/components/staff/StaffFeeCalculatorCard";
 import { StaffSheetSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -94,6 +97,9 @@ export default function StaffOrganizerDetailSheet({
   const [geoStateId, setGeoStateId] = useState<number | null>(null);
   const [geoCityId, setGeoCityId] = useState<number | null>(null);
   const [slugEdited, setSlugEdited] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  /** Status that locks the org out, waiting for the admin to confirm the consequences. */
+  const [pendingLockStatus, setPendingLockStatus] = useState<"suspended" | "inactive" | null>(null);
   const geoHydratedForRef = useRef<number | null>(null);
   const dateLocale = getDateFnsLocale(i18n.language);
 
@@ -150,6 +156,13 @@ export default function StaffOrganizerDetailSheet({
     },
     onSubmit: async (values) => {
       if (!organizerId) return;
+      const locking = values.status === "suspended" || values.status === "inactive";
+      const wasLocked = normalizedStatus === "suspended" || normalizedStatus === "inactive";
+      if (locking && !wasLocked && pendingLockStatus == null) {
+        setPendingLockStatus(values.status as "suspended" | "inactive");
+        return;
+      }
+      setPendingLockStatus(null);
       if (!isOrganizerCitySelectionValid(geoCityId, values.city, organizer?.city)) {
         toast({
           title: t("geo.citySelector.invalidSelectionTitle"),
@@ -395,7 +408,12 @@ export default function StaffOrganizerDetailSheet({
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="org-edit-phone">{t("staffPortal.staffManagement.fieldPhone")}</Label>
-                  <Input id="org-edit-phone" {...profileForm.getFieldProps("phone")} />
+                  <PhoneInput
+                    id="org-edit-phone"
+                    value={profileForm.values.phone}
+                    onChange={(v) => void profileForm.setFieldValue("phone", v)}
+                    onBlur={() => void profileForm.setFieldTouched("phone", true)}
+                  />
                 </div>
               </div>
               <GeoCitySelector
@@ -456,7 +474,7 @@ export default function StaffOrganizerDetailSheet({
                   <SelectContent>
                     {ORGANIZER_STATUSES.map((s) => (
                       <SelectItem key={s} value={s}>
-                        {s}
+                        {t(`staffPortal.status.${s}`)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -714,9 +732,45 @@ export default function StaffOrganizerDetailSheet({
             </div>
 
             {organizerId ? <StaffAdminConnectPanel organizerId={organizerId} /> : null}
+
+            <section className="space-y-3 rounded-2xl border border-destructive/30 bg-destructive/5 p-4">
+              <div>
+                <h4 className="text-sm font-bold text-destructive">{t("staffPortal.archive.dangerZone")}</h4>
+                <p className="mt-1 text-xs text-muted-foreground">{t("staffPortal.archive.dangerHint")}</p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive sm:w-auto"
+                onClick={() => setArchiveOpen(true)}
+              >
+                <Archive className="mr-2 h-4 w-4" />
+                {t("staffPortal.archive.openButton")}
+              </Button>
+            </section>
           </div>
         ) : null}
       </SheetContent>
+      {organizerId && organizer ? (
+        <OrganizerArchiveDialog
+          organizerId={organizerId}
+          organizerName={organizer.name}
+          open={archiveOpen}
+          onOpenChange={setArchiveOpen}
+          onArchived={() => {
+            toast({ title: t("staffPortal.archive.archivedToast", { name: organizer.name }) });
+            onOpenChange(false);
+          }}
+        />
+      ) : null}
+      <OrganizerSuspendConfirmDialog
+        open={pendingLockStatus != null}
+        organizerName={organizer?.name ?? ""}
+        nextStatus={pendingLockStatus ?? "suspended"}
+        saving={savingStaffOrganizer}
+        onCancel={() => setPendingLockStatus(null)}
+        onConfirm={() => void profileForm.submitForm()}
+      />
     </Sheet>
   );
 }

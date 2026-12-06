@@ -1,26 +1,39 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFormik } from "formik";
-import { ArrowLeft, Loader2, Receipt } from "lucide-react";
+import { Loader2, Receipt } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { DiscountValidateResponse, EventCategory, EventExtra, EventRegistrationField, FeePresentation, RegistrationCheckoutExtraLine } from "@shared/api";
-import { computeCheckoutWithExtras } from "@shared/checkoutBreakdown";
+import type {
+  DiscountValidateResponse,
+  EventCategory,
+  EventExtra,
+  EventRegistrationField,
+  FeePresentation,
+  RegistrationCheckoutExtraLine,
+} from "@shared/api";
+import { computeDiscountedCheckoutWithExtras } from "@shared/checkoutBreakdown";
 import {
   buildRegistrationFieldInitialValues,
   normalizeCheckoutFieldValues,
   normalizeRegistrationField,
   sortRegistrationFields,
 } from "@shared/registrationFields";
-import RegistrationFieldInput from "@/components/events/registration/RegistrationFieldInput";
+import RegistrationFieldInput, {
+  registrationFieldInputId,
+} from "@/components/events/registration/RegistrationFieldInput";
 import CheckoutDiscountField from "@/components/events/registration/CheckoutDiscountField";
 import StripeCheckout from "@/components/events/registration/StripePaymentForm";
 import MercadoPagoCheckout from "@/components/events/registration/MercadoPagoCheckout";
 import { Button } from "@/components/ui/button";
+import WizardBackButton from "@/components/events/registration/WizardBackButton";
+import WizardStickyFooter from "@/components/events/registration/WizardStickyFooter";
 import { Label } from "@/components/ui/label";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   confirmRegistration,
   createRegistrationCheckout,
   applyCheckoutMsiPlan,
+  applyCheckoutPaymentMethod,
+  reportAsyncPaymentIssued,
   joinEventWaitlist,
   resetCheckoutSession,
   setCheckoutError,
@@ -42,6 +55,11 @@ import { registrationCheckoutIsReady } from "@/utils/registrationCheckoutPayment
 import { buildRegistrationFieldsYupSchema } from "@/utils/registrationFieldsFormik";
 import LegalConsentNotice from "@/components/legal/LegalConsentNotice";
 import CheckoutMsiPlanSelector from "@/components/events/registration/CheckoutMsiPlanSelector";
+import CheckoutPaymentMethodSelector from "@/components/events/registration/CheckoutPaymentMethodSelector";
+import AsyncPaymentPendingCard from "@/components/events/registration/AsyncPaymentPendingCard";
+import type { AsyncPaymentPendingInfo } from "@/components/events/registration/StripePaymentForm";
+import { methodAllowedForAmount, type FeePlan, type PaymentMethodKey, type ProcessorKey } from "@shared/feePlans";
+import { buildClientFeeContext } from "@/utils/clientFeeContext";
 import { computeCheckoutBreakdownForMsiPlan } from "@shared/msi";
 import type { MsiPlanMonths } from "@shared/msi";
 import {
@@ -68,6 +86,23 @@ interface WizardCheckoutStepProps {
   hasWaiverAcceptance?: boolean;
   onPrerequisiteMissing?: (gap: RegistrationPrerequisiteGap) => void;
   eventExtras?: EventExtra[];
+  /** Return to the step before checkout details (extras / waiver). */
+  onBack?: () => void;
+  /** v2 fee plan source from the event detail (null/absent = legacy percentage). */
+  feeSource?: {
+    feePlan?: FeePlan | null;
+    checkoutProcessor?: ProcessorKey;
+    enabledPaymentMethods?: PaymentMethodKey[];
+  } | null;
+}
+
+/** v2 itemized fee lines (Triboo + IVA, processor + IVA). */
+interface FeeLines {
+  tribooFeeCents: number;
+  tribooFeeIvaCents: number;
+  processorFeeCents: number;
+  processorFeeIvaCents: number;
+  processor: ProcessorKey;
 }
 
 function CheckoutOrderSummary({
@@ -83,9 +118,9 @@ function CheckoutOrderSummary({
   discountPreview,
   language,
   extras = [],
-  extrasSubtotalCents = 0,
   /** Compact: total-first row; expand for line items (mobile details step). */
   compact = false,
+  feeLines = null,
 }: {
   eventTitle: string;
   categoryName: string;
@@ -99,50 +134,87 @@ function CheckoutOrderSummary({
   discountPreview: DiscountValidateResponse | null;
   language: string;
   extras?: RegistrationCheckoutExtraLine[];
-  extrasSubtotalCents?: number;
   compact?: boolean;
+  feeLines?: FeeLines | null;
 }) {
   const { t } = useTranslation();
   const absorbAll = feePresentation === "absorb_all";
 
+  // Lines show pre-discount amounts and the discount is itemized once, so the
+  // rows always add up to the total. A discount can come off the registration,
+  // the fee, or both (applies_to "total"); under absorb_all only the
+  // registration part changes what the athlete pays.
+  const discountValid = Boolean(discountPreview?.valid);
+  const registrationDiscountCents = discountValid
+    ? Math.max(0, (discountPreview?.originalPriceCents ?? priceCents) - priceCents)
+    : 0;
+  const feeDiscountCents =
+    discountValid && !absorbAll
+      ? Math.max(0, (discountPreview?.discountAmountCents ?? 0) - registrationDiscountCents)
+      : 0;
+  const shownDiscountCents = registrationDiscountCents + feeDiscountCents;
+
   const lineItems = (
     <div className="space-y-1 text-xs text-muted-foreground">
-      {absorbAll ? (
-        <div className="flex justify-between">
-          <span>{t("registrationWizard.checkout.finalPrice")}</span>
-          <span>{formatPriceMxn(priceCents, language)}</span>
-        </div>
-      ) : (
-        <>
-          <div className="flex justify-between">
-            <span>{t("eventDetail.inscription")}</span>
-            <span>{formatPriceMxn(priceCents, language)}</span>
-          </div>
-          <div className="flex justify-between">
-            <span>{t("eventDetail.serviceFee")}</span>
-            <span>{formatPriceMxn(serviceFeeCents, language)}</span>
-          </div>
-        </>
-      )}
+      <div className="flex justify-between">
+        <span>
+          {absorbAll
+            ? t("registrationWizard.checkout.finalPrice")
+            : t("eventDetail.inscription")}
+        </span>
+        <span>{formatPriceMxn(priceCents + registrationDiscountCents, language)}</span>
+      </div>
+      {/* Each extra is its own line; no subtotal (it duplicated single extras). */}
       {extras.map((line) => (
-        <div key={line.extraId} className="flex justify-between pl-2 border-l border-border/60">
+        <div key={line.extraId} className="flex justify-between">
           <span className="truncate pr-2">
             {line.name}
             {line.quantity > 1 ? ` ×${line.quantity}` : ""}
           </span>
-          <span className="shrink-0">{formatPriceMxn(line.totalCents, language)}</span>
+          <span className="shrink-0">
+            {formatPriceMxn(line.totalCents, language)}
+          </span>
         </div>
       ))}
-      {extrasSubtotalCents > 0 ? (
-        <div className="flex justify-between text-muted-foreground">
-          <span>{t("registrationWizard.checkout.extrasSubtotal")}</span>
-          <span>{formatPriceMxn(extrasSubtotalCents, language)}</span>
+      {/* Service fee applies to registration + extras, so it follows the items. */}
+      {!absorbAll && feeLines ? (
+        <>
+          <div className="flex justify-between">
+            <span>{t("registrationWizard.checkout.tribooFee")}</span>
+            <span>
+              {formatPriceMxn(
+                feeLines.tribooFeeCents + feeLines.tribooFeeIvaCents + feeDiscountCents,
+                language,
+              )}
+            </span>
+          </div>
+          <div className="flex justify-between">
+            <span>
+              {t("registrationWizard.checkout.processingFee", {
+                processor: t(`feeCalculator.processors.${feeLines.processor}`),
+              })}
+            </span>
+            <span>
+              {formatPriceMxn(feeLines.processorFeeCents + feeLines.processorFeeIvaCents, language)}
+            </span>
+          </div>
+          <p className="text-[10px] text-muted-foreground/80">
+            {t("registrationWizard.checkout.feesIncludeIva")}
+          </p>
+        </>
+      ) : !absorbAll ? (
+        <div className="flex justify-between">
+          <span>{t("eventDetail.serviceFee")}</span>
+          <span>{formatPriceMxn(serviceFeeCents + feeDiscountCents, language)}</span>
         </div>
       ) : null}
-      {discountPreview?.valid && discountPreview.discountAmountCents > 0 ? (
-        <div className="flex justify-between text-accent">
-          <span>{t("registrationWizard.checkout.discountApplied")}</span>
-          <span>−{formatPriceMxn(discountPreview.discountAmountCents, language)}</span>
+      {shownDiscountCents > 0 ? (
+        <div className="flex justify-between text-success">
+          <span>
+            {t("registrationWizard.checkout.discountApplied")}
+            {discountPreview?.code ? ` (${discountPreview.code})` : ""}
+          </span>
+          <span>−{formatPriceMxn(shownDiscountCents, language)}</span>
         </div>
       ) : null}
       {!compact ? (
@@ -171,7 +243,9 @@ function CheckoutOrderSummary({
             </div>
             {organizerFiscalNetCents != null ? (
               <div className="flex justify-between">
-                <span>{t("registrationWizard.checkout.invoiceOrganizerPortion")}</span>
+                <span>
+                  {t("registrationWizard.checkout.invoiceOrganizerPortion")}
+                </span>
                 <span>{formatPriceMxn(organizerFiscalNetCents, language)}</span>
               </div>
             ) : null}
@@ -187,7 +261,9 @@ function CheckoutOrderSummary({
         <summary className="flex items-center gap-3 p-3 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
           <Receipt className="w-4 h-4 text-primary shrink-0" />
           <div className="flex-1 min-w-0">
-            <p className="text-[11px] text-muted-foreground truncate">{categoryName}</p>
+            <p className="text-[11px] text-muted-foreground truncate">
+              {categoryName}
+            </p>
             <p className="text-sm font-bold text-primary tabular-nums">
               {t("eventDetail.total")}: {formatPriceMxn(totalCents, language)}
             </p>
@@ -200,7 +276,9 @@ function CheckoutOrderSummary({
           </span>
         </summary>
         <div className="px-3 pb-3 pt-0 border-t border-border/60 mt-0">
-          <p className="text-[11px] text-muted-foreground truncate py-2">{eventTitle}</p>
+          <p className="text-[11px] text-muted-foreground truncate py-2">
+            {eventTitle}
+          </p>
           {lineItems}
         </div>
       </details>
@@ -237,6 +315,8 @@ export default function WizardCheckoutStep({
   hasWaiverAcceptance = false,
   onPrerequisiteMissing,
   eventExtras = [],
+  onBack,
+  feeSource = null,
 }: WizardCheckoutStepProps) {
   const { t, i18n } = useTranslation();
   const dispatch = useAppDispatch();
@@ -259,19 +339,36 @@ export default function WizardCheckoutStep({
     extraFieldAnswers,
     simulationToken,
     loadingMsiPlan,
+    discountError,
   } = useAppSelector((s) => s.registrationCheckout);
   const athleteEmail = useAppSelector((s) => s.athleteAuth.user?.email);
 
   const [fieldsLocked, setFieldsLocked] = useState(false);
   const [discountInput, setDiscountInput] = useState(discountCode);
-  const [pendingFieldValues, setPendingFieldValues] = useState<
-    Record<string, string | boolean> | null
-  >(null);
+  const [pendingFieldValues, setPendingFieldValues] = useState<Record<
+    string,
+    string | boolean
+  > | null>(null);
   const [waitlistOffered, setWaitlistOffered] = useState(false);
   const [checkoutNeedsProfile, setCheckoutNeedsProfile] = useState(false);
   const [checkoutIsEligibility, setCheckoutIsEligibility] = useState(false);
-  const [discountRevalidateAttempted, setDiscountRevalidateAttempted] = useState(false);
+  const [discountRevalidateAttempted, setDiscountRevalidateAttempted] =
+    useState(false);
   const checkoutEnsureInFlight = useRef(false);
+  const enabledMethods: PaymentMethodKey[] = feeSource?.feePlan
+    ? (feeSource.enabledPaymentMethods?.length ? feeSource.enabledPaymentMethods : ["card"])
+    : ["card"];
+  const [preferredMethod, setPreferredMethod] = useState<PaymentMethodKey>("card");
+  const selectedMethod: PaymentMethodKey = checkout?.paymentMethod ?? preferredMethod;
+  const [asyncPending, setAsyncPending] = useState<AsyncPaymentPendingInfo | null>(null);
+  const previewFeeContext = useMemo(
+    () => buildClientFeeContext(feeSource, { method: selectedMethod }),
+    [feeSource, selectedMethod],
+  );
+  const showMethodPicker =
+    Boolean(feeSource?.feePlan) &&
+    (feeSource?.checkoutProcessor ?? "stripe") === "stripe" &&
+    enabledMethods.length > 1;
 
   const normalizedFields = useMemo(
     () => sortRegistrationFields(fields).map(normalizeRegistrationField),
@@ -281,14 +378,18 @@ export default function WizardCheckoutStep({
   const uiPhase: CheckoutUiPhase =
     checkout || checkoutPaymentReady || fieldsLocked ? "payment" : "details";
 
-  const appliedDiscountCode = resolveAppliedDiscountCode(discountPreview, discountCode);
+  const appliedDiscountCode = resolveAppliedDiscountCode(
+    discountPreview,
+    discountCode,
+  );
 
   const absorbAll = feePresentation === "absorb_all";
   const priceCents = discountPreview?.priceCents ?? category.price_cents;
   const displayIvaCents =
     discountPreview?.displayIvaCents ?? category.display_iva_cents;
   const organizerFiscalNetCents =
-    discountPreview?.organizerFiscalNetCents ?? category.organizer_fiscal_net_cents;
+    discountPreview?.organizerFiscalNetCents ??
+    category.organizer_fiscal_net_cents;
 
   const previewExtraLines = useMemo(() => {
     if (checkout?.extras?.length) return checkout.extras;
@@ -311,28 +412,100 @@ export default function WizardCheckoutStep({
     checkout?.extrasSubtotalCents ??
     previewExtraLines.reduce((sum, line) => sum + line.totalCents, 0);
 
+  // Same pricing as the server: a fee-side discount still applies once extras are added.
+  const previewDiscountCents = discountPreview?.valid ? discountPreview.discountAmountCents : 0;
   const combinedCheckoutPreview = useMemo(
     () =>
-      computeCheckoutWithExtras({
-        categoryListPriceCents: priceCents,
+      computeDiscountedCheckoutWithExtras({
+        categoryListPriceCents: category.price_cents,
+        discountedListPriceCents: priceCents,
+        discountAmountCents: previewDiscountCents,
         extrasSubtotalCents: previewExtrasSubtotal,
         serviceFeePercent,
         feePresentation,
+        feeContext: previewFeeContext,
       }),
-    [priceCents, previewExtrasSubtotal, serviceFeePercent, feePresentation],
+    [
+      category.price_cents,
+      priceCents,
+      previewDiscountCents,
+      previewExtrasSubtotal,
+      serviceFeePercent,
+      feePresentation,
+      previewFeeContext,
+    ],
   );
 
-  const totalCents = checkout?.amountCents ?? combinedCheckoutPreview.athleteTotalCents;
+  /** Athlete total per method for the picker (preview mirrors server pricing). */
+  const methodTotals = useMemo(() => {
+    const out: Partial<Record<PaymentMethodKey, number>> = {};
+    if (!showMethodPicker) return out;
+    for (const m of enabledMethods) {
+      out[m] = computeDiscountedCheckoutWithExtras({
+        categoryListPriceCents: category.price_cents,
+        discountedListPriceCents: priceCents,
+        discountAmountCents: previewDiscountCents,
+        extrasSubtotalCents: previewExtrasSubtotal,
+        serviceFeePercent,
+        feePresentation,
+        feeContext: buildClientFeeContext(feeSource, { method: m }),
+      }).athleteTotalCents;
+    }
+    if (checkout?.amountCents != null) out[selectedMethod] = checkout.amountCents;
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    showMethodPicker,
+    enabledMethods.join(","),
+    category.price_cents,
+    priceCents,
+    previewDiscountCents,
+    previewExtrasSubtotal,
+    serviceFeePercent,
+    feePresentation,
+    feeSource,
+    checkout?.amountCents,
+    selectedMethod,
+  ]);
+
+  const feeLines: FeeLines | null = checkout?.feeBreakdown
+    ? checkout.feeBreakdown
+    : combinedCheckoutPreview.feeModel === "v2" && previewFeeContext
+      ? {
+          tribooFeeCents: combinedCheckoutPreview.tribooFeeCents ?? 0,
+          tribooFeeIvaCents: combinedCheckoutPreview.tribooFeeIvaCents ?? 0,
+          processorFeeCents: combinedCheckoutPreview.processorFeeCents ?? 0,
+          processorFeeIvaCents: combinedCheckoutPreview.processorFeeIvaCents ?? 0,
+          processor: previewFeeContext.processor,
+        }
+      : null;
+
+  const handlePaymentMethodSelect = useCallback(
+    async (method: PaymentMethodKey) => {
+      if (method === selectedMethod) return;
+      setPreferredMethod(method);
+      if (!checkout?.paymentPublicUuid) return;
+      await dispatch(
+        applyCheckoutPaymentMethod({
+          slug,
+          paymentPublicUuid: checkout.paymentPublicUuid,
+          paymentMethod: method,
+        }),
+      );
+    },
+    [checkout?.paymentPublicUuid, dispatch, selectedMethod, slug],
+  );
+
+  const totalCents =
+    checkout?.amountCents ?? combinedCheckoutPreview.athleteTotalCents;
   const serviceFeeCents =
-    checkout?.serviceFeeCents ??
-    discountPreview?.serviceFeeCents ??
-    combinedCheckoutPreview.serviceFeeCents ??
-    category.service_fee_cents ??
-    Math.round(category.price_cents * (serviceFeePercent / 100));
+    checkout?.serviceFeeCents ?? combinedCheckoutPreview.serviceFeeCents;
 
   const msiMonthlyPreview = useMemo(() => {
     if (!checkout?.msiAvailable) return undefined;
-    const list = Number(checkout.listPriceCents ?? combinedCheckoutPreview.listPriceCents);
+    const list = Number(
+      checkout.listPriceCents ?? combinedCheckoutPreview.listPriceCents,
+    );
     const out: Partial<Record<MsiPlanMonths, number>> = {};
     for (const plan of checkout.msiAllowedPlans ?? [3, 6, 9]) {
       const bd = computeCheckoutBreakdownForMsiPlan({
@@ -340,6 +513,7 @@ export default function WizardCheckoutStep({
         baseServiceFeePercent: serviceFeePercent,
         feePresentation,
         planMonths: plan,
+        feeContext: previewFeeContext,
       });
       out[plan] = Math.ceil(bd.athleteTotalCents / plan);
     }
@@ -351,6 +525,7 @@ export default function WizardCheckoutStep({
     combinedCheckoutPreview.listPriceCents,
     serviceFeePercent,
     feePresentation,
+    previewFeeContext,
   ]);
 
   const handleMsiPlanSelect = useCallback(
@@ -380,7 +555,10 @@ export default function WizardCheckoutStep({
         onPrerequisiteMissing?.("waiver");
         return;
       }
-      const fieldValues = normalizeCheckoutFieldValues(values, normalizedFields);
+      const fieldValues = normalizeCheckoutFieldValues(
+        values,
+        normalizedFields,
+      );
       onFieldValuesChange?.(fieldValues);
       const result = await dispatch(
         createRegistrationCheckout({
@@ -390,10 +568,15 @@ export default function WizardCheckoutStep({
           idempotencyKey,
           waiverSignatures: waiverAcceptance ?? undefined,
           discountCode: appliedDiscountCode,
-          waitlistEntryId: waitlistClaimMode ? waitlistEntryId ?? undefined : undefined,
-          selectedExtras: selectedExtras.length > 0 ? selectedExtras : undefined,
-          extraFieldAnswers: extraFieldAnswers.length > 0 ? extraFieldAnswers : undefined,
+          waitlistEntryId: waitlistClaimMode
+            ? (waitlistEntryId ?? undefined)
+            : undefined,
+          selectedExtras:
+            selectedExtras.length > 0 ? selectedExtras : undefined,
+          extraFieldAnswers:
+            extraFieldAnswers.length > 0 ? extraFieldAnswers : undefined,
           simulationToken: simulationToken || undefined,
+          paymentMethod: feeSource?.feePlan ? preferredMethod : undefined,
         }),
       );
       if (createRegistrationCheckout.fulfilled.match(result)) {
@@ -408,12 +591,16 @@ export default function WizardCheckoutStep({
           return;
         }
         if (payload === "ALREADY_REGISTERED") {
-          dispatch(setPaymentFailure(t("registrationWizard.checkout.alreadyRegistered")));
+          dispatch(
+            setPaymentFailure(
+              t("registrationWizard.checkout.alreadyRegistered"),
+            ),
+          );
           return;
         }
         const message = checkoutErrorMessage(payload, t);
         const gap = prerequisiteGapFromCheckoutError(
-          typeof payload === "string" ? payload : payload?.message ?? message,
+          typeof payload === "string" ? payload : (payload?.message ?? message),
         );
         if (gap && onPrerequisiteMissing) {
           onPrerequisiteMissing(gap);
@@ -443,6 +630,8 @@ export default function WizardCheckoutStep({
       selectedExtras,
       extraFieldAnswers,
       simulationToken,
+      feeSource?.feePlan,
+      preferredMethod,
     ],
   );
 
@@ -493,8 +682,10 @@ export default function WizardCheckoutStep({
 
   useEffect(() => {
     if (uiPhase !== "payment" || discountRevalidateAttempted) return;
-    if (!discountCode.trim() || discountPreview?.valid) return;
+    // Once, on entering Pago: revalidate a code restored from the session. Codes typed
+    // afterwards go through Aplicar — validating per keystroke flashed "invalid" errors.
     setDiscountRevalidateAttempted(true);
+    if (!discountCode.trim() || discountPreview?.valid) return;
     void dispatch(
       validateDiscountCode({
         slug,
@@ -570,6 +761,16 @@ export default function WizardCheckoutStep({
     dispatch(setCheckoutError(null));
   };
 
+  const handleBackFromDetails = () => {
+    if (!onBack) return;
+    const draft = normalizeCheckoutFieldValues(formik.values, normalizedFields);
+    if (Object.keys(draft).length > 0) {
+      setPendingFieldValues(draft);
+      onFieldValuesChange?.(draft);
+    }
+    onBack();
+  };
+
   const handleBackToDetails = () => {
     if (loadingCheckout || loadingConfirm) return;
     const keep =
@@ -596,24 +797,30 @@ export default function WizardCheckoutStep({
       checkout?.fieldValues ??
       normalizeCheckoutFieldValues(formik.values, normalizedFields);
     await handleCheckout(values);
-  }, [pendingFieldValues, checkout?.fieldValues, formik.values, normalizedFields, handleCheckout]);
+  }, [
+    pendingFieldValues,
+    checkout?.fieldValues,
+    formik.values,
+    normalizedFields,
+    handleCheckout,
+  ]);
 
   const showMp = Boolean(
     registrationCheckoutIsReady(checkout, totalCents, appliedDiscountCode) &&
-      checkout &&
-      checkout.amountCents > 0 &&
-      checkout.provider === "mercadopago" &&
-      checkout.mpPreferenceId &&
-      checkout.mpPublicKey,
+    checkout &&
+    checkout.amountCents > 0 &&
+    checkout.provider === "mercadopago" &&
+    checkout.mpPreferenceId &&
+    checkout.mpPublicKey,
   );
 
   const showStripe = Boolean(
     registrationCheckoutIsReady(checkout, totalCents, appliedDiscountCode) &&
-      checkout &&
-      checkout.amountCents > 0 &&
-      checkout.provider !== "mercadopago" &&
-      checkout.clientSecret &&
-      paymentConfig?.publishableKey,
+    checkout &&
+    checkout.amountCents > 0 &&
+    checkout.provider !== "mercadopago" &&
+    checkout.clientSecret &&
+    paymentConfig?.publishableKey,
   );
 
   const hasBlockingFileField = normalizedFields.some(
@@ -626,14 +833,20 @@ export default function WizardCheckoutStep({
     uiPhase === "payment" &&
     (loadingConfig ||
       loadingCheckout ||
-      (!registrationCheckoutIsReady(checkout, totalCents, appliedDiscountCode) &&
+      (!registrationCheckoutIsReady(
+        checkout,
+        totalCents,
+        appliedDiscountCode,
+      ) &&
         !error &&
         totalCents >= 0));
 
   useEffect(() => {
     if (uiPhase !== "payment") return;
-    if (loadingDiscount || loadingCheckout || checkoutEnsureInFlight.current) return;
-    if (registrationCheckoutIsReady(checkout, totalCents, appliedDiscountCode)) return;
+    if (loadingDiscount || loadingCheckout || checkoutEnsureInFlight.current)
+      return;
+    if (registrationCheckoutIsReady(checkout, totalCents, appliedDiscountCode))
+      return;
     if (error && error !== "WAITLIST_AVAILABLE") return;
 
     const values =
@@ -643,7 +856,12 @@ export default function WizardCheckoutStep({
 
     // Stripe needs publishable key; MP does not use Stripe config
     const needsStripeKey = checkout?.provider !== "mercadopago";
-    if (totalCents > 0 && needsStripeKey && !paymentConfig?.publishableKey && !checkout) {
+    if (
+      totalCents > 0 &&
+      needsStripeKey &&
+      !paymentConfig?.publishableKey &&
+      !checkout
+    ) {
       // still allow first checkout create — server decides rail
     }
 
@@ -689,7 +907,9 @@ export default function WizardCheckoutStep({
         { headers: athleteAuthHeaders },
       );
       if (data.pending) {
-        dispatch(setCheckoutError(t("registrationWizard.payment.mpPendingOxxo")));
+        dispatch(
+          setCheckoutError(t("registrationWizard.payment.mpPendingOxxo")),
+        );
         return;
       }
       if (data.success) {
@@ -701,7 +921,9 @@ export default function WizardCheckoutStep({
         );
       } else {
         dispatch(
-          setPaymentFailure(data.error || t("registrationWizard.payment.failed")),
+          setPaymentFailure(
+            data.error || t("registrationWizard.payment.failed"),
+          ),
         );
       }
     } catch (err: unknown) {
@@ -723,7 +945,9 @@ export default function WizardCheckoutStep({
         <Button
           type="button"
           disabled={joiningWaitlist}
-          onClick={() => dispatch(joinEventWaitlist({ slug, categoryId: category.id }))}
+          onClick={() =>
+            dispatch(joinEventWaitlist({ slug, categoryId: category.id }))
+          }
           className="w-full bg-amber-500/10 text-amber-400 border border-amber-500/40"
         >
           {joiningWaitlist ? (
@@ -740,8 +964,15 @@ export default function WizardCheckoutStep({
       <div className="space-y-2">
         <p className="text-sm text-destructive">{error}</p>
         {checkoutNeedsProfile ? (
-          <Button asChild size="sm" variant="outline" className="border-primary/40">
-            <Link to="/portal/profile">{t("eventDetail.completeProfileCta")}</Link>
+          <Button
+            asChild
+            size="sm"
+            variant="outline"
+            className="border-primary/40"
+          >
+            <Link to="/portal/profile">
+              {t("eventDetail.completeProfileCta")}
+            </Link>
           </Button>
         ) : null}
       </div>
@@ -751,11 +982,13 @@ export default function WizardCheckoutStep({
     <div className="space-y-6">
       {athleteEmail ? (
         <div className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-muted-foreground">
-          {t("registrationWizard.checkout.purchasingAs", { email: athleteEmail })}
+          {t("registrationWizard.checkout.purchasingAs", {
+            email: athleteEmail,
+          })}
         </div>
       ) : null}
       {uiPhase === "details" ? (
-        <div className="space-y-4 pb-24">
+        <div className="space-y-4">
           <CheckoutOrderSummary
             eventTitle={eventTitle}
             categoryName={category.name}
@@ -769,8 +1002,8 @@ export default function WizardCheckoutStep({
             discountPreview={discountPreview}
             language={i18n.language}
             extras={previewExtraLines}
-            extrasSubtotalCents={previewExtrasSubtotal}
             compact
+            feeLines={feeLines}
           />
 
           {normalizedFields.length > 0 ? (
@@ -800,7 +1033,10 @@ export default function WizardCheckoutStep({
                 return (
                   <div key={field.id} className="space-y-2">
                     {field.field_type !== "checkbox" ? (
-                      <Label className="text-muted-foreground">
+                      <Label
+                        htmlFor={registrationFieldInputId(field.field_key)}
+                        className="text-muted-foreground"
+                      >
                         {field.label}
                         {field.is_required ? " *" : ""}
                       </Label>
@@ -808,6 +1044,7 @@ export default function WizardCheckoutStep({
 
                     <RegistrationFieldInput
                       field={field}
+                      invalid={showFieldError}
                       value={
                         formik.values[field.field_key] ??
                         (field.field_type === "checkbox" ? false : "")
@@ -821,7 +1058,9 @@ export default function WizardCheckoutStep({
                     />
 
                     {showFieldError ? (
-                      <p className="text-xs text-destructive">{String(fieldError)}</p>
+                      <p className="text-xs text-destructive">
+                        {String(fieldError)}
+                      </p>
                     ) : null}
                   </div>
                 );
@@ -845,13 +1084,16 @@ export default function WizardCheckoutStep({
             </div>
           )}
 
-          <div className="sticky bottom-0 -mx-4 px-4 pt-3 pb-1 bg-gradient-to-t from-background via-background to-background/80 border-t border-border/60">
+          <WizardStickyFooter>
+            {onBack ? (
+              <WizardBackButton onClick={handleBackFromDetails} />
+            ) : null}
             {normalizedFields.length > 0 ? (
               <Button
                 type="submit"
                 form="registration-details-form"
                 disabled={fieldsLocked || hasBlockingFileField}
-                className="w-full bg-primary text-primary-foreground hover:bg-primary/90 shadow-md"
+                className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90 shadow-md"
               >
                 {t("registrationWizard.checkout.continueToPayment")}
               </Button>
@@ -865,25 +1107,20 @@ export default function WizardCheckoutStep({
                   onCheckoutPaymentReady(true);
                   dispatch(setCheckoutError(null));
                 }}
-                className="w-full bg-primary text-primary-foreground hover:bg-primary/90 shadow-md"
+                className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90 shadow-md"
               >
                 {t("registrationWizard.checkout.continueToPayment")}
               </Button>
             )}
-          </div>
+          </WizardStickyFooter>
         </div>
       ) : (
         <>
-          {!loadingCheckout && !loadingConfirm ? (
-            <button
-              type="button"
-              onClick={handleBackToDetails}
-              className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-primary transition-colors"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              {t("registrationWizard.checkout.backToDetails")}
-            </button>
-          ) : null}
+          <WizardBackButton
+            onClick={handleBackToDetails}
+            disabled={loadingCheckout || loadingConfirm}
+            className="h-9"
+          />
 
           <CheckoutOrderSummary
             eventTitle={eventTitle}
@@ -898,7 +1135,7 @@ export default function WizardCheckoutStep({
             discountPreview={discountPreview}
             language={i18n.language}
             extras={previewExtraLines}
-            extrasSubtotalCents={previewExtrasSubtotal}
+            feeLines={feeLines}
           />
 
           <div className="space-y-4 pt-1 border-t border-border/60">
@@ -907,7 +1144,11 @@ export default function WizardCheckoutStep({
                 {t("registrationWizard.payment.title")}
               </h3>
               <p className="text-xs text-muted-foreground mt-1">
-                {t("registrationWizard.checkout.paymentSectionHint")}
+                {t(
+                  selectedMethod === "card"
+                    ? "registrationWizard.checkout.paymentSectionHint"
+                    : "registrationWizard.checkout.paymentSectionHintAsync",
+                )}
               </p>
             </div>
 
@@ -916,9 +1157,27 @@ export default function WizardCheckoutStep({
               onChange={handleDiscountInputChange}
               onApply={handleApplyDiscount}
               loading={loadingDiscount}
-              disabled={paymentLocked}
+              disabled={paymentLocked || Boolean(asyncPending)}
               preview={discountPreview}
+              error={discountError}
             />
+
+            {showMethodPicker && !asyncPending ? (
+              <CheckoutPaymentMethodSelector
+                methods={enabledMethods.filter(
+                  (m) => m === selectedMethod || methodAllowedForAmount(m, methodTotals[m] ?? 0),
+                )}
+                selected={selectedMethod}
+                totalsCents={methodTotals}
+                loading={loadingMsiPlan}
+                disabled={paymentLocked || loadingConfirm}
+                onSelect={(m) => void handlePaymentMethodSelect(m)}
+              />
+            ) : null}
+
+            {asyncPending ? (
+              <AsyncPaymentPendingCard info={asyncPending} />
+            ) : null}
 
             {checkout?.msiAvailable && showStripe ? (
               <CheckoutMsiPlanSelector
@@ -959,7 +1218,11 @@ export default function WizardCheckoutStep({
             {!preparingPayment &&
             checkout &&
             checkout.amountCents === 0 &&
-            registrationCheckoutIsReady(checkout, totalCents, appliedDiscountCode) ? (
+            registrationCheckoutIsReady(
+              checkout,
+              totalCents,
+              appliedDiscountCode,
+            ) ? (
               <div className="space-y-3 rounded-xl border border-accent/40 bg-accent/5 p-4">
                 <div>
                   <h4 className="text-sm font-bold text-foreground">
@@ -969,10 +1232,13 @@ export default function WizardCheckoutStep({
                     {t("registrationWizard.payment.freeHint")}
                   </p>
                 </div>
-                {(checkout.discountAmountCents ?? discountPreview?.discountAmountCents ?? 0) >
-                0 ? (
-                  <div className="flex justify-between text-sm font-semibold text-accent">
-                    <span>{t("registrationWizard.checkout.discountApplied")}</span>
+                {(checkout.discountAmountCents ??
+                  discountPreview?.discountAmountCents ??
+                  0) > 0 ? (
+                  <div className="flex justify-between text-sm font-semibold text-success">
+                    <span>
+                      {t("registrationWizard.checkout.discountApplied")}
+                    </span>
                     <span>
                       −
                       {formatPriceMxn(
@@ -1013,15 +1279,19 @@ export default function WizardCheckoutStep({
                 loading={loadingConfirm}
                 onSubmitCard={handleMpCardPay}
                 onCashOrWalletPending={() =>
-                  dispatch(setCheckoutError(t("registrationWizard.payment.mpPendingOxxo")))
+                  dispatch(
+                    setCheckoutError(
+                      t("registrationWizard.payment.mpPendingOxxo"),
+                    ),
+                  )
                 }
                 onError={(message) => dispatch(setPaymentFailure(message))}
               />
             ) : null}
 
-            {showStripe && checkout && paymentConfig ? (
+            {showStripe && checkout && paymentConfig && !asyncPending ? (
               <StripeCheckout
-                key={`${checkout.clientSecret}-${checkout.amountCents}-${checkout.msiPlanMonths ?? "contado"}`}
+                key={`${checkout.clientSecret}-${checkout.amountCents}-${checkout.msiPlanMonths ?? "contado"}-${selectedMethod}`}
                 clientSecret={checkout.clientSecret!}
                 publishableKey={paymentConfig.publishableKey}
                 amountLabel={amountLabel}
@@ -1029,7 +1299,18 @@ export default function WizardCheckoutStep({
                 actionClientSecret={pending3dsClientSecret}
                 onStripeSuccess={handleStripeSuccess}
                 onStripeError={handleStripeError}
-                onPayWithSavedCard={handlePayWithSavedCard}
+                onPayWithSavedCard={selectedMethod === "card" ? handlePayWithSavedCard : undefined}
+                onAsyncPending={(info) => {
+                  setAsyncPending(info);
+                  if (checkout?.paymentPublicUuid) {
+                    void dispatch(
+                      reportAsyncPaymentIssued({
+                        slug,
+                        paymentPublicUuid: checkout.paymentPublicUuid,
+                      }),
+                    );
+                  }
+                }}
               />
             ) : null}
 

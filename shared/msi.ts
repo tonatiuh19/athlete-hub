@@ -19,6 +19,7 @@ import {
   type FeePresentation,
   computeCheckoutBreakdown,
 } from "./checkoutBreakdown.js";
+import type { FeeContext } from "./feePlans.js";
 
 export const MSI_TRIBOO_MARGIN_PERCENT = 2;
 export const MSI_MIN_ATHLETE_TOTAL_CENTS = 100_000; // $1,000 MXN
@@ -89,9 +90,27 @@ export function computeCheckoutBreakdownForMsiPlan(opts: {
   baseServiceFeePercent: number;
   feePresentation: FeePresentation;
   planMonths: MsiPlanMonths | null;
+  /** v2 fee plan: MSI surcharge is grossed-up as part of the Stripe card processor fee. */
+  feeContext?: FeeContext | null;
+  /** v2: keep a fee-side discount (Triboo fee + IVA total) when repricing. */
+  tribooTotalOverrideCents?: number;
 }): CheckoutBreakdown {
   const listPriceCents = Math.max(0, Math.round(opts.listPriceCents));
   const mode = opts.feePresentation;
+
+  if (opts.feeContext) {
+    return computeCheckoutBreakdown({
+      listPriceCents,
+      serviceFeePercent: opts.baseServiceFeePercent,
+      feePresentation: mode,
+      feeContext: {
+        ...opts.feeContext,
+        method: "card",
+        msiExtraPercent: opts.planMonths ? stripeMsiFeePercentForPlan(opts.planMonths) : 0,
+      },
+      tribooTotalOverrideCents: opts.tribooTotalOverrideCents,
+    });
+  }
 
   if (!opts.planMonths) {
     return computeCheckoutBreakdown({

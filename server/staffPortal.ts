@@ -1,7 +1,13 @@
 import {
+  ORGANIZER_BLOCKED_STATUSES,
+  archiveConfirmationMatches,
+  evaluateArchiveImpact,
+} from "../shared/organizerStanding.js";
+import {
   normalizeEventSubdomain,
   validateEventSubdomainFormat,
 } from "../shared/eventSubdomain.js";
+import { normalizeLocale as normalizeAppLocale } from "../shared/i18n.js";
 import type {
   Express,
   NextFunction,
@@ -46,7 +52,7 @@ import {
   parseIncomingEventDateTime,
 } from "../shared/checkInWindow.js";
 import { isMinorOnReferenceDate } from "../shared/groupCheckout.js";
-import { normalizeApiDateOnly } from "../shared/api.js";
+import { isSelectableAthleteGender, normalizeApiDateOnly } from "../shared/api.js";
 import { validateCoursePayload } from "../shared/courseValidation.js";
 import { normalizeEventCourse } from "../shared/courseNormalize.js";
 import {
@@ -110,6 +116,13 @@ import {
   fetchOrganizerOnboardingIntake,
   registerSelfServiceOrganizer,
 } from "./organizerRegistration.js";
+import { assignFeePlanToNewEvent, loadFeePlanById } from "./feePlans.js";
+import {
+  V2_MIN_PAID_PRICE_CENTS,
+  normalizeEnabledPaymentMethods,
+  v2PaidPriceTooLow,
+  type PaymentMethodKey,
+} from "../shared/feePlans.js";
 import { checkPublicOrganizerRateLimit } from "./authRateLimit.js";
 
 type ActorType = "athlete" | "organizer" | "admin";
@@ -591,12 +604,13 @@ async function fetchStaffEventDetail(
 ): Promise<RowDataPacket | null> {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT e.id, e.public_uuid, e.organizer_id, e.sport_type_id, e.slug, e.subdomain, e.title,
-            e.short_description, e.description, e.status, e.visibility, e.featured,
+            e.short_description, e.description, e.rules_html, e.status, e.visibility, e.featured,
             e.start_date, e.end_date, e.registration_opens_at, e.registration_closes_at,
             e.check_in_opens_at, e.check_in_closes_at,
             e.timezone, e.location_name, e.location_city, e.location_state, e.location_country,
             e.location_lat, e.location_lng,
             e.hero_image_url, e.banner_image_url, e.requires_waiver, e.fee_presentation, e.msi_enabled, e.service_fee_percent,
+            e.fee_plan_id, e.enabled_payment_methods, o.payout_rail AS organizer_payout_rail,
             e.submitted_for_approval_at, e.approval_rejection_reason,
             ${EVENT_REGISTRATION_COUNT_SQL} AS registration_count, e.max_registrations,
             e.max_registrations_per_order, e.bib_mode, e.auto_deactivate_after_event, e.is_simulation,
@@ -610,7 +624,24 @@ async function fetchStaffEventDetail(
      WHERE e.id = ? AND e.deleted_at IS NULL LIMIT 1`,
     [eventId],
   );
-  return rows[0] ?? null;
+  const row = rows[0];
+  if (!row) return null;
+  // v2 fee plan for the editor calculator; null = legacy percentage pricing.
+  row.fee_plan = await loadFeePlanById(pool, row.fee_plan_id as number | null);
+  row.enabled_payment_methods = normalizeEnabledPaymentMethods(row.enabled_payment_methods);
+  return row;
+}
+
+async function persistEnabledPaymentMethods(
+  pool: Pool,
+  eventId: number,
+  methods: PaymentMethodKey[] | undefined,
+): Promise<void> {
+  if (methods === undefined) return;
+  await pool.query(`UPDATE events SET enabled_payment_methods = ? WHERE id = ?`, [
+    JSON.stringify(methods),
+    eventId,
+  ]);
 }
 
 async function fetchEventCategories(pool: Pool, eventId: number) {
@@ -945,7 +976,8 @@ export async function listAdminOrganizers(
   });
 
   const params: string[] = [];
-  let filters = " WHERE o.deleted_at IS NULL";
+  const archived = options.status === "archived";
+  let filters = archived ? " WHERE o.deleted_at IS NOT NULL" : " WHERE o.deleted_at IS NULL";
   if (
     options.status &&
     ["pending", "active", "suspended", "inactive"].includes(options.status)
@@ -967,7 +999,7 @@ export async function listAdminOrganizers(
   const total = Number(countRow?.total ?? 0);
 
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT o.id, o.name, o.slug, o.email, o.city, o.country, o.status, o.logo_url, o.created_at,
+    `SELECT o.id, o.name, o.slug, o.email, o.city, o.country, o.status, o.logo_url, o.created_at, o.deleted_at,
             (SELECT COUNT(*) FROM events e WHERE e.organizer_id = o.id AND e.deleted_at IS NULL) AS event_count,
             (SELECT COUNT(*) FROM organizer_members om WHERE om.organizer_id = o.id AND om.deleted_at IS NULL) AS member_count
      FROM organizers o
@@ -1786,7 +1818,7 @@ function mountEventHubRoutes(
       );
 
       if (rows.length === 0) {
-        return res.status(404).json({ error: "Registration not found" });
+        return res.status(404).json({ error: "Registration not found", code: "registration_not_found" });
       }
       const registration = rows[0];
       let waiver_outdated = false;
@@ -1827,15 +1859,18 @@ function mountEventHubRoutes(
         eventId,
       );
       if (!reg) {
-        return res.status(404).json({ error: "Registration not found" });
+        return res.status(404).json({ error: "Registration not found", code: "registration_not_found" });
       }
       if (reg.status !== "confirmed") {
-        return res
-          .status(400)
-          .json({ error: "Only confirmed registrations can be checked in" });
+        return res.status(400).json({
+          error: "Only confirmed registrations can be checked in",
+          code: "registration_not_confirmed",
+        });
       }
       if (reg.checked_in_at) {
-        return res.status(409).json({ error: "Already checked in" });
+        return res
+          .status(409)
+          .json({ error: "Already checked in", code: "already_checked_in" });
       }
 
       const [[eventRow]] = await pool.query<RowDataPacket[]>(
@@ -1943,7 +1978,7 @@ function mountEventHubRoutes(
         eventId,
       );
       if (!reg) {
-        return res.status(404).json({ error: "Registration not found" });
+        return res.status(404).json({ error: "Registration not found", code: "registration_not_found" });
       }
 
       if (bib_number) {
@@ -1986,7 +2021,7 @@ function mountEventHubRoutes(
         eventId,
       );
       if (!reg) {
-        return res.status(404).json({ error: "Registration not found" });
+        return res.status(404).json({ error: "Registration not found", code: "registration_not_found" });
       }
       if (reg.status === "cancelled") {
         return res
@@ -2062,7 +2097,7 @@ function mountEventHubRoutes(
       }
 
       let updated = 0;
-      const errors: Array<{ folio: string; error: string }> = [];
+      const errors: Array<{ folio: string; error: string; code?: string }> = [];
 
       for (const row of rows) {
         const folio = String(row?.folio ?? "").trim();
@@ -2070,7 +2105,7 @@ function mountEventHubRoutes(
           .trim()
           .slice(0, 30);
         if (!folio || !bib) {
-          errors.push({ folio: folio || "?", error: "folio and bib required" });
+          errors.push({ folio: folio || "?", error: "folio and bib required", code: "missing_fields" });
           continue;
         }
 
@@ -2080,7 +2115,7 @@ function mountEventHubRoutes(
           [eventId, folio],
         );
         if (regRows.length === 0) {
-          errors.push({ folio, error: "Registration not found" });
+          errors.push({ folio, error: "Registration not found", code: "registration_not_found" });
           continue;
         }
         const regId = regRows[0].id as number;
@@ -2094,6 +2129,7 @@ function mountEventHubRoutes(
           errors.push({
             folio,
             error: "Bib number already assigned in this event",
+            code: "bib_duplicate",
           });
           continue;
         }
@@ -2115,7 +2151,7 @@ function mountEventHubRoutes(
     async (req: AuthedRequest, res) => {
       const eventId = Number(req.params.eventId);
       if (!(await assertEventRead(req, res, eventId))) return;
-      const catalog = await buildRegistrationExportCatalog(pool, eventId);
+      const catalog = await buildRegistrationExportCatalog(pool, eventId, exportLocale(req));
       if (!catalog) {
         return res.status(404).json({ error: "Event not found" });
       }
@@ -2130,11 +2166,16 @@ function mountEventHubRoutes(
       const eventId = Number(req.params.eventId);
       if (!(await assertEventRead(req, res, eventId))) return;
 
-      const result = await buildRegistrationExport(pool, eventId, {
-        columns: req.body?.columns,
-        statuses: req.body?.statuses,
-        q: req.body?.q ?? req.query?.q,
-      });
+      const result = await buildRegistrationExport(
+        pool,
+        eventId,
+        {
+          columns: req.body?.columns,
+          statuses: req.body?.statuses,
+          q: req.body?.q ?? req.query?.q,
+        },
+        exportLocale(req),
+      );
       if (result.ok === false) {
         return res.status(result.status).json({ error: result.error });
       }
@@ -2169,7 +2210,7 @@ function mountEventHubRoutes(
         registrationId,
       );
       if (!detail) {
-        return res.status(404).json({ error: "Registration not found" });
+        return res.status(404).json({ error: "Registration not found", code: "registration_not_found" });
       }
       res.json(detail);
     },
@@ -2217,13 +2258,18 @@ function mountEventHubRoutes(
           const firstName = String(req.body?.guest_first_name ?? "").trim();
           const lastName = String(req.body?.guest_last_name ?? "").trim();
           const dob = String(req.body?.guest_date_of_birth ?? "").trim();
-          const gender = String(
-            req.body?.guest_gender ?? "prefer_not_to_say",
-          ).trim();
+          const gender = String(req.body?.guest_gender ?? "").trim();
           if (!firstName || !lastName || !/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
             return res.status(400).json({
               error:
                 "guest_first_name, guest_last_name, and guest_date_of_birth (YYYY-MM-DD) required",
+            });
+          }
+          // Same rule as online checkout: categories, awards and shirt cuts need M/F.
+          if (!isSelectableAthleteGender(gender)) {
+            return res.status(400).json({
+              error: "guest_gender must be male or female",
+              code: "guest_gender_required",
             });
           }
           const [eventRowForAge] = await pool.query<RowDataPacket[]>(
@@ -2252,10 +2298,27 @@ function mountEventHubRoutes(
               code: "purchaser_required",
             });
           }
+          let guestLocale = normalizeAppLocale(
+            req.body?.locale ??
+              (typeof req.headers["accept-language"] === "string"
+                ? req.headers["accept-language"].split(",")[0]?.trim()
+                : undefined),
+          );
+          if (purchaserAthleteId != null && Number.isFinite(purchaserAthleteId)) {
+            const [purchaserRows] = await pool.query<RowDataPacket[]>(
+              `SELECT preferred_language FROM athletes WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+              [purchaserAthleteId],
+            );
+            if (purchaserRows[0]?.preferred_language) {
+              guestLocale = normalizeAppLocale(
+                purchaserRows[0].preferred_language,
+              );
+            }
+          }
           const [ins] = await pool.query<ResultSetHeader>(
             `INSERT INTO athletes (
              public_uuid, email, first_name, last_name, date_of_birth, gender, preferred_language, status
-           ) VALUES (?,?,?,?,?,?, 'es', 'active')`,
+           ) VALUES (?,?,?,?,?,?,?, 'active')`,
             [
               hubHelpers.newPublicUuid(),
               athleteEmail,
@@ -2263,6 +2326,7 @@ function mountEventHubRoutes(
               lastName,
               dob,
               gender,
+              guestLocale,
             ],
           );
           athleteId = ins.insertId;
@@ -2638,11 +2702,17 @@ function mountEventResultsRoutes(
 
       const upserted: RowDataPacket[] = [];
       const errors: string[] = [];
+      /** Same rows as `errors`, with a stable code for client localization. */
+      const errorDetails: Array<{ registration_number: string; code: string }> = [];
+      const skip = (regNum: string, code: string, message: string) => {
+        errors.push(message);
+        errorDetails.push({ registration_number: regNum, code });
+      };
 
       for (const item of items) {
         const regNum = String(item.registration_number ?? "").trim();
         if (!regNum) {
-          errors.push("Missing registration_number");
+          skip("", "missing_registration_number", "Missing registration_number");
           continue;
         }
 
@@ -2654,18 +2724,28 @@ function mountEventResultsRoutes(
           [eventId, regNum],
         );
         if (regs.length === 0) {
-          errors.push(`Registration not found: ${regNum}`);
+          skip(regNum, "registration_not_found", `Registration not found: ${regNum}`);
           continue;
         }
 
         const reg = regs[0];
+        const rawTime = item.finish_time ?? item.time;
         const finish_time_ms =
           item.finish_time_ms != null
             ? Number(item.finish_time_ms)
-            : parseFinishTimeToMs(item.finish_time ?? item.time);
+            : parseFinishTimeToMs(rawTime);
+        // A typo like "45min" used to save a finisher with no time; reject the row instead.
+        if (
+          item.finish_time_ms == null &&
+          String(rawTime ?? "").trim() !== "" &&
+          finish_time_ms == null
+        ) {
+          skip(regNum, "invalid_time", `Invalid time for ${regNum}`);
+          continue;
+        }
         const status = String(item.status ?? "finished");
         if (!["finished", "dnf", "dns", "dq"].includes(status)) {
-          errors.push(`Invalid status for ${regNum}`);
+          skip(regNum, "invalid_status", `Invalid status for ${regNum}`);
           continue;
         }
 
@@ -2715,6 +2795,7 @@ function mountEventResultsRoutes(
       res.status(errors.length > 0 && upserted.length === 0 ? 400 : 200).json({
         results: upserted,
         errors: errors.length > 0 ? errors : undefined,
+        error_details: errorDetails.length > 0 ? errorDetails : undefined,
       });
     },
   );
@@ -2987,6 +3068,25 @@ function mountEventResultsRoutes(
 
 type CategoryRouteError = { status: number; error: string };
 
+/** v2 fee-plan events: paid tickets must be ≥ MX$50 (fees would otherwise exceed the price). */
+async function assertV2MinimumPrice(
+  pool: Pool,
+  eventId: number,
+  priceCents: number,
+): Promise<{ status: number; error: string; code?: string } | null> {
+  if (!v2PaidPriceTooLow(priceCents)) return null;
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT fee_plan_id FROM events WHERE id = ? LIMIT 1`,
+    [eventId],
+  );
+  if (rows[0]?.fee_plan_id == null) return null;
+  return {
+    status: 400,
+    error: `Paid tickets must be at least $${V2_MIN_PAID_PRICE_CENTS / 100} MXN (use $0 for free tickets)`,
+    code: "price_below_minimum",
+  };
+}
+
 async function createEventCategoryRecord(
   pool: Pool,
   newUuid: () => string,
@@ -3000,6 +3100,8 @@ async function createEventCategoryRecord(
   if (!Number.isFinite(price_cents) || price_cents < 0) {
     return { status: 400, error: "price_cents required" };
   }
+  const minErr = await assertV2MinimumPrice(pool, eventId, Math.round(price_cents));
+  if (minErr) return minErr;
 
   const payoutErr = await assertPaidCategoryMutationAllowed(
     pool,
@@ -3124,6 +3226,8 @@ async function patchEventCategoryRecord(
       return { status: 400, error: "invalid price_cents" };
     }
     priceToGate = Math.round(price_cents);
+    const minErr = await assertV2MinimumPrice(pool, eventId, priceToGate);
+    if (minErr) return minErr;
   } else if (body.is_active != null && body.is_active) {
     const existingPrice = Number(existing[0].price_cents ?? 0);
     if (existingPrice > 0) priceToGate = existingPrice;
@@ -3253,6 +3357,19 @@ function parseOptionalCoord(value: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/** Writes the optional rules tab only when the client sent it (older clients keep the value). */
+async function persistEventRulesHtml(
+  db: Pool,
+  eventId: number,
+  rulesHtml: string | null | undefined,
+): Promise<void> {
+  if (rulesHtml === undefined) return;
+  await db.query<ResultSetHeader>("UPDATE events SET rules_html = ? WHERE id = ?", [
+    rulesHtml,
+    eventId,
+  ]);
+}
+
 type ParsedEventBody = {
   title: string;
   slug?: string;
@@ -3261,6 +3378,8 @@ type ParsedEventBody = {
   sport_type_id: number;
   short_description: string | null;
   description: string | null;
+  /** Rules / requirements tab ("Reglamento y lineamientos"). `undefined` = not sent → keep stored value. */
+  rules_html?: string | null;
   status: string;
   visibility: string;
   featured: boolean;
@@ -3282,6 +3401,8 @@ type ParsedEventBody = {
   requires_waiver: boolean;
   fee_presentation: string | null;
   msi_enabled: boolean;
+  /** v2 fee plan events: card|oxxo|spei toggles; undefined = leave unchanged. */
+  enabled_payment_methods?: PaymentMethodKey[];
   bib_mode: "folio" | "separate";
   auto_deactivate_after_event: boolean;
 };
@@ -3473,6 +3594,10 @@ function parseEventBody(
       : Boolean(body.auto_deactivate_after_event);
 
   const msi_enabled = Boolean(body.msi_enabled);
+  const enabled_payment_methods =
+    body.enabled_payment_methods === undefined
+      ? undefined
+      : normalizeEnabledPaymentMethods(body.enabled_payment_methods);
 
   let subdomain: string | undefined;
   if (body.subdomain !== undefined && body.subdomain !== null) {
@@ -3489,6 +3614,10 @@ function parseEventBody(
         ? String(body.short_description).trim().slice(0, 500)
         : null,
       description: body.description ? String(body.description).trim() : null,
+      rules_html:
+        body.rules_html === undefined
+          ? undefined
+          : String(body.rules_html ?? "").trim() || null,
       status,
       visibility,
       featured: Boolean(body.featured),
@@ -3529,6 +3658,7 @@ function parseEventBody(
           : true,
       fee_presentation: fee_presentation ?? null,
       msi_enabled,
+      enabled_payment_methods,
       bib_mode,
       auto_deactivate_after_event,
     },
@@ -3602,6 +3732,17 @@ function mapCourseRowFromDb(row: RowDataPacket) {
     elevationGainM: row.elevation_gain_m,
     elevationProfile,
   });
+}
+
+/** CSV headers / values follow the staff UI language (axios sends Accept-Language). */
+function exportLocale(req: import("express").Request): "es" | "en" {
+  const header = req.headers["accept-language"];
+  return normalizeAppLocale(
+    req.body?.locale ??
+      (typeof header === "string" ? header.split(",")[0]?.trim() : undefined),
+  ) === "en"
+    ? "en"
+    : "es";
 }
 
 export function registerStaffPortalRoutes(
@@ -3836,18 +3977,8 @@ export function registerStaffPortalRoutes(
       });
     }
 
-    sendStaffWelcomeEmail({
-      to: String(req.body?.owner_email ?? "")
-        .trim()
-        .toLowerCase(),
-      firstName: String(req.body?.owner_first_name ?? "").trim(),
-      audience: "organizer",
-      preferredLanguage:
-        req.body?.locale ??
-        (typeof req.headers["accept-language"] === "string"
-          ? req.headers["accept-language"].split(",")[0]?.trim()
-          : undefined),
-    });
+    // Welcome email is sent after the owner verifies their code (first login),
+    // so the verification code is the first email they receive.
 
     void notifyActiveAdmins((firstName, locale) =>
       buildSelfServiceOrganizerAdminEmail({
@@ -4220,6 +4351,8 @@ export function registerStaffPortalRoutes(
           ],
         );
         newEventId = result.insertId;
+        await assignFeePlanToNewEvent(pool, newEventId, organizerId);
+        await persistEventRulesHtml(pool, newEventId, data.rules_html);
       } catch (err) {
         if (isMysqlDuplicateEntry(err)) {
           return res.status(400).json({ error: eventCreateDuplicateError(err) });
@@ -4380,6 +4513,8 @@ export function registerStaffPortalRoutes(
         ],
       );
 
+      await persistEventRulesHtml(pool, eventId, data.rules_html);
+      await persistEnabledPaymentMethods(pool, eventId, data.enabled_payment_methods);
       const event = await fetchStaffEventDetail(pool, eventId);
       const categories = await fetchEventCategories(pool, eventId);
       res.json({ event, categories });
@@ -4905,7 +5040,7 @@ export function registerStaffPortalRoutes(
       );
 
       if (rows.length === 0) {
-        return res.status(404).json({ error: "Registration not found" });
+        return res.status(404).json({ error: "Registration not found", code: "registration_not_found" });
       }
       const registration = rows[0];
       const lookupEventId = Number(registration.event_id);
@@ -4917,7 +5052,7 @@ export function registerStaffPortalRoutes(
           lookupEventId,
         ))
       ) {
-        return res.status(404).json({ error: "Registration not found" });
+        return res.status(404).json({ error: "Registration not found", code: "registration_not_found" });
       }
       if (await enforceCheckInWindow(pool, res, lookupEventId, req)) {
         return;
@@ -5600,6 +5735,8 @@ export function registerStaffPortalRoutes(
         ],
       );
 
+      await persistEventRulesHtml(pool, eventId, data.rules_html);
+      await persistEnabledPaymentMethods(pool, eventId, data.enabled_payment_methods);
       res.json({
         event: await fetchStaffEventDetail(pool, eventId),
         categories: await fetchEventCategories(pool, eventId),
@@ -6306,6 +6443,7 @@ export function registerStaffPortalRoutes(
       const [entryRows] = await pool.query<RowDataPacket[]>(
         `SELECT w.id, w.event_id, w.event_category_id, w.athlete_id, w.status,
                 e.title AS event_title, e.slug AS event_slug,
+                e.is_simulation, e.simulation_access_token,
                 ec.name AS category_name,
                 a.email AS athlete_email, a.first_name AS athlete_first_name,
                 a.preferred_language
@@ -6337,7 +6475,11 @@ export function registerStaffPortalRoutes(
       const athleteEmail = entry.athlete_email as string | null;
       if (athleteEmail) {
         const locale = entry.preferred_language === "en" ? "en" : "es";
-        const eventUrl = `${appUrl}/events/${entry.event_slug}`;
+        // Simulations are private: their public slug 404s, the page lives at /events/sim/:token.
+        const eventUrl =
+          Number(entry.is_simulation) === 1 && entry.simulation_access_token
+            ? `${appUrl}/events/sim/${entry.simulation_access_token}`
+            : `${appUrl}/events/${entry.event_slug}`;
         const subject =
           locale === "en"
             ? `Spot available: ${entry.event_title}`
@@ -6831,6 +6973,7 @@ export function registerStaffPortalRoutes(
       const [entryRows] = await pool.query<RowDataPacket[]>(
         `SELECT w.id, w.event_id, w.event_category_id, w.athlete_id, w.status,
               e.title AS event_title, e.slug AS event_slug,
+              e.is_simulation, e.simulation_access_token,
               ec.name AS category_name,
               a.email AS athlete_email, a.first_name AS athlete_first_name,
               a.preferred_language
@@ -6860,7 +7003,11 @@ export function registerStaffPortalRoutes(
       const athleteEmail = entry.athlete_email as string | null;
       if (athleteEmail) {
         const locale = entry.preferred_language === "en" ? "en" : "es";
-        const eventUrl = `${appUrl}/events/${entry.event_slug}`;
+        // Simulations are private: their public slug 404s, the page lives at /events/sim/:token.
+        const eventUrl =
+          Number(entry.is_simulation) === 1 && entry.simulation_access_token
+            ? `${appUrl}/events/sim/${entry.simulation_access_token}`
+            : `${appUrl}/events/${entry.event_slug}`;
         const subject =
           locale === "en"
             ? `Spot available: ${entry.event_title}`
@@ -7511,6 +7658,8 @@ export function registerStaffPortalRoutes(
           ],
         );
 
+        await assignFeePlanToNewEvent(pool, result.insertId, Number(organizer_id));
+        await persistEventRulesHtml(pool, result.insertId, data.rules_html);
         const event = await fetchStaffEventDetail(pool, result.insertId);
         res.status(201).json({ event, categories: [] });
       } catch (err) {
@@ -7983,6 +8132,11 @@ export function registerStaffPortalRoutes(
         `UPDATE organizers SET ${updates.join(", ")} WHERE id = ?`,
         params,
       );
+      // Suspending / deactivating signs the whole team out right away (not at token expiry).
+      const nextStatus = String(req.body?.status ?? "").trim().toLowerCase();
+      if ((ORGANIZER_BLOCKED_STATUSES as readonly string[]).includes(nextStatus)) {
+        await revokeOrganizerSessions(organizerId);
+      }
 
       const [[organizer]] = await pool.query<RowDataPacket[]>(
         `SELECT o.id, o.name, o.slug, o.email, o.city, o.country, o.status, o.logo_url,
@@ -7994,6 +8148,177 @@ export function registerStaffPortalRoutes(
         [organizerId],
       );
       res.json({ organizer });
+    },
+  );
+
+  async function revokeOrganizerSessions(organizerId: number): Promise<void> {
+    await pool.query<ResultSetHeader>(
+      `UPDATE organizer_sessions s
+       JOIN organizer_members om ON om.id = s.organizer_member_id
+       SET s.is_active = 0
+       WHERE om.organizer_id = ? AND s.is_active = 1`,
+      [organizerId],
+    );
+  }
+
+  async function loadArchiveImpact(organizerId: number) {
+    const live = "e.organizer_id = ? AND e.deleted_at IS NULL AND COALESCE(e.is_simulation, 0) = 0";
+    const upcoming = "DATE(COALESCE(e.end_date, e.start_date)) >= UTC_DATE()";
+    const [withRegs] = await pool.query<RowDataPacket[]>(
+      `SELECT e.id, e.title, e.start_date, COUNT(r.id) AS confirmed
+       FROM events e
+       JOIN registrations r ON r.event_id = e.id AND r.status = 'confirmed' AND r.deleted_at IS NULL
+       WHERE ${live} AND ${upcoming}
+       GROUP BY e.id, e.title, e.start_date
+       ORDER BY e.start_date ASC
+       LIMIT 20`,
+      [organizerId],
+    );
+    const [[counts]] = await pool.query<RowDataPacket[]>(
+      `SELECT
+         (SELECT COUNT(*) FROM events e WHERE ${live} AND e.status = 'published' AND ${upcoming}) AS upcoming_published,
+         (SELECT COUNT(*) FROM events e WHERE ${live} AND e.status IN ('draft','pending_approval')) AS drafts,
+         (SELECT COUNT(*) FROM events e WHERE ${live} AND DATE(COALESCE(e.end_date, e.start_date)) < UTC_DATE()) AS past,
+         (SELECT COUNT(*) FROM organizer_members om WHERE om.organizer_id = ? AND om.deleted_at IS NULL AND om.status = 'active') AS members,
+         (SELECT COUNT(*) FROM registrations r JOIN events e ON e.id = r.event_id
+            WHERE ${live} AND r.status = 'confirmed' AND r.deleted_at IS NULL) AS confirmed_total`,
+      [organizerId, organizerId, organizerId, organizerId, organizerId],
+    );
+    return evaluateArchiveImpact({
+      eventsWithRegistrations: withRegs.map((r) => ({
+        id: Number(r.id),
+        title: String(r.title),
+        start_date: r.start_date instanceof Date ? r.start_date.toISOString() : String(r.start_date),
+        confirmed: Number(r.confirmed),
+      })),
+      upcomingPublishedEvents: Number(counts?.upcoming_published ?? 0),
+      draftEvents: Number(counts?.drafts ?? 0),
+      pastEvents: Number(counts?.past ?? 0),
+      activeMembers: Number(counts?.members ?? 0),
+      totalConfirmedRegistrations: Number(counts?.confirmed_total ?? 0),
+    });
+  }
+
+  /** What archiving would do (shown in the confirmation modal before anything changes). */
+  app.get(
+    "/api/admin/organizers/:organizerId/archive-impact",
+    requireAdmin,
+    async (req, res) => {
+      const organizerId = Number(req.params.organizerId);
+      if (!Number.isInteger(organizerId) || organizerId <= 0) {
+        return res.status(400).json({ error: "Invalid organizer id" });
+      }
+      const [[org]] = await pool.query<RowDataPacket[]>(
+        "SELECT id, name FROM organizers WHERE id = ? AND deleted_at IS NULL LIMIT 1",
+        [organizerId],
+      );
+      if (!org) return res.status(404).json({ error: "Organizer not found" });
+      res.json({ organizer: { id: org.id, name: org.name }, impact: await loadArchiveImpact(organizerId) });
+    },
+  );
+
+  /**
+   * Archive (soft delete): hides the organizer and its events, blocks its team and signs
+   * everyone out. Refused while upcoming events hold confirmed registrations. Requires the
+   * organizer's name typed as confirmation. Reversible via /restore.
+   */
+  app.post(
+    "/api/admin/organizers/:organizerId/archive",
+    requireAdmin,
+    async (req: AuthedRequest, res) => {
+      const organizerId = Number(req.params.organizerId);
+      if (!Number.isInteger(organizerId) || organizerId <= 0) {
+        return res.status(400).json({ error: "Invalid organizer id" });
+      }
+      const [[org]] = await pool.query<RowDataPacket[]>(
+        "SELECT id, name, status FROM organizers WHERE id = ? AND deleted_at IS NULL LIMIT 1",
+        [organizerId],
+      );
+      if (!org) return res.status(404).json({ error: "Organizer not found" });
+      if (!archiveConfirmationMatches(String(org.name), req.body?.confirm_name)) {
+        return res.status(400).json({ error: "Confirmation name does not match", code: "archive_confirmation_mismatch" });
+      }
+      const impact = await loadArchiveImpact(organizerId);
+      if (impact.blocked) {
+        return res.status(409).json({ error: "Organizer has upcoming events with registrations", code: "archive_blocked", impact });
+      }
+      const conn = await pool.getConnection();
+      try {
+        await conn.beginTransaction();
+        const [result] = await conn.query<ResultSetHeader>(
+          "UPDATE organizers SET deleted_at = NOW() WHERE id = ? AND deleted_at IS NULL",
+          [organizerId],
+        );
+        if (result.affectedRows === 0) {
+          await conn.rollback();
+          return res.status(409).json({ error: "Organizer was already archived", code: "already_archived" });
+        }
+        // Remember who archived and the previous status so restore puts things back exactly.
+        await conn.query<ResultSetHeader>(
+          `INSERT INTO organizer_settings (organizer_id, setting_key, setting_value)
+           VALUES (?, 'archive_info', ?)
+           ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)`,
+          [
+            organizerId,
+            JSON.stringify({
+              previous_status: String(org.status),
+              archived_by_admin_id: req.auth?.id ?? null,
+              archived_at: new Date().toISOString(),
+            }),
+          ],
+        );
+        await conn.query<ResultSetHeader>(
+          `UPDATE organizer_sessions s
+           JOIN organizer_members om ON om.id = s.organizer_member_id
+           SET s.is_active = 0
+           WHERE om.organizer_id = ? AND s.is_active = 1`,
+          [organizerId],
+        );
+        await conn.commit();
+      } catch (err) {
+        await conn.rollback();
+        throw err;
+      } finally {
+        conn.release();
+      }
+      res.json({ ok: true, organizerId });
+    },
+  );
+
+  /** Undo an archive: back to the status it had before (team can sign in again). */
+  app.post(
+    "/api/admin/organizers/:organizerId/restore",
+    requireAdmin,
+    async (req, res) => {
+      const organizerId = Number(req.params.organizerId);
+      if (!Number.isInteger(organizerId) || organizerId <= 0) {
+        return res.status(400).json({ error: "Invalid organizer id" });
+      }
+      const [[org]] = await pool.query<RowDataPacket[]>(
+        "SELECT id FROM organizers WHERE id = ? AND deleted_at IS NOT NULL LIMIT 1",
+        [organizerId],
+      );
+      if (!org) return res.status(404).json({ error: "Archived organizer not found" });
+      const [[info]] = await pool.query<RowDataPacket[]>(
+        "SELECT setting_value FROM organizer_settings WHERE organizer_id = ? AND setting_key = 'archive_info' LIMIT 1",
+        [organizerId],
+      );
+      let previous = "active";
+      try {
+        const v = typeof info?.setting_value === "string" ? JSON.parse(info.setting_value) : info?.setting_value;
+        if (["pending", "active", "suspended", "inactive"].includes(v?.previous_status)) previous = v.previous_status;
+      } catch {
+        /* malformed → active */
+      }
+      await pool.query<ResultSetHeader>(
+        "UPDATE organizers SET deleted_at = NULL, status = ? WHERE id = ?",
+        [previous, organizerId],
+      );
+      await pool.query<ResultSetHeader>(
+        "DELETE FROM organizer_settings WHERE organizer_id = ? AND setting_key = 'archive_info'",
+        [organizerId],
+      );
+      res.json({ ok: true, organizerId, status: previous });
     },
   );
 

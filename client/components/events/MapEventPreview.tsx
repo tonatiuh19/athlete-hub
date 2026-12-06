@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { ArrowRight, Calendar, MapPin } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { EventListItem } from "@shared/api";
-import { formatEventDate } from "@/utils/eventFormat";
+import { formatEventDate, formatMoneyCents } from "@/utils/eventFormat";
 import { getNumberLocale } from "@/utils/dateLocale";
 import EventCardImage from "@/components/events/EventCardImage";
 import { cn } from "@/lib/utils";
@@ -52,7 +52,7 @@ export default function MapEventPreview({
         {event.from_price_cents != null && (
           <p className="sm:hidden text-sm font-bold text-primary tabular-nums mt-1">
             {t("eventsBrowse.fromPrice", {
-              price: (event.from_price_cents / 100).toLocaleString(numLocale),
+              price: formatMoneyCents(event.from_price_cents, numLocale),
             })}
           </p>
         )}
@@ -61,7 +61,7 @@ export default function MapEventPreview({
         {event.from_price_cents != null && (
           <p className="text-sm font-bold text-primary tabular-nums">
             {t("eventsBrowse.fromPrice", {
-              price: (event.from_price_cents / 100).toLocaleString(numLocale),
+              price: formatMoneyCents(event.from_price_cents, numLocale),
             })}
           </p>
         )}

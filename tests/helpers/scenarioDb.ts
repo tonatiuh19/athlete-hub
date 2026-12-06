@@ -1,3 +1,4 @@
+import { handleFeePlanScenarioSql } from "./feePlanScenarioSql.js";
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { WAIVER_ACCEPTANCE_SIGNATURE } from "../../shared/waiverConstants";
 import {
@@ -124,12 +125,18 @@ export type OrganizerConnectSeed = {
 
 export interface ScenarioSeed {
   requiresWaiver?: boolean;
-  waivers?: Array<{ id: number; title: string; version: number }>;
+  waivers?: Array<{
+    id: number;
+    title: string;
+    version: number;
+    pdf_url?: string | null;
+  }>;
   discountCodes?: DiscountCodeSeed[];
   organizer?: OrganizerConnectSeed;
   event?: {
     fee_presentation?: "pass_through" | "absorb_all" | null;
-    start_date?: string;
+    /** mysql2 returns DATETIME as Date — pass one to mirror production rows. */
+    start_date?: string | Date;
     end_date?: string | null;
     status?: string;
     visibility?: string;
@@ -148,6 +155,9 @@ export interface ScenarioSeed {
     price_cents?: number;
     capacity?: number | null;
     waitlist_enabled?: boolean;
+    min_age?: number | null;
+    max_age?: number | null;
+    gender_restriction?: "any" | "male" | "female";
   };
   confirmedRegistrationCount?: number;
   athleteAlreadyRegistered?: boolean;
@@ -268,7 +278,24 @@ export class RegistrationScenarioDb {
   private nextFolioCounterId = { current: 1 };
 
   readonly requiresWaiver: boolean;
-  readonly waivers: Array<{ id: number; title: string; version: number; is_active: number }>;
+  readonly waivers: Array<{
+    id: number;
+    title: string;
+    version: number;
+    is_active: number;
+    pdf_url?: string | null;
+  }>;
+  readonly waiverSignatures: Array<{
+    registration_id: number;
+    waiver_id: number;
+    waiver_version_at_sign: number;
+    ip_address: string | null;
+    user_agent: string | null;
+    device_info: string | null;
+    signature_data: string | null;
+    signed_at: string;
+    acceptance_pdf_url: string | null;
+  }> = [];
   readonly category: RowDataPacket;
   readonly event: RowDataPacket;
   readonly fields: RowDataPacket[];
@@ -354,9 +381,9 @@ export class RegistrationScenarioDb {
       waitlist_enabled: seed.category?.waitlist_enabled ? 1 : 0,
       registration_opens_at: null,
       registration_closes_at: null,
-      min_age: null,
-      max_age: null,
-      gender_restriction: "any",
+      min_age: seed.category?.min_age ?? null,
+      max_age: seed.category?.max_age ?? null,
+      gender_restriction: seed.category?.gender_restriction ?? "any",
       is_active: 1,
       sold_count: 0,
       event_id: SCENARIO.eventId,
@@ -401,6 +428,10 @@ export class RegistrationScenarioDb {
       deleted_at: null,
     } as RowDataPacket;
 
+    this.athleteProfile = {
+      date_of_birth: "1990-01-15",
+      gender: "male",
+    };
     this.athleteProfiles.set(SCENARIO.athleteId, { ...this.athleteProfile });
     for (const a of seed.extraAthletes ?? []) {
       this.extraAthletes.set(a.id, {
@@ -414,11 +445,6 @@ export class RegistrationScenarioDb {
         gender: a.gender ?? "female",
       });
     }
-
-    this.athleteProfile = {
-      date_of_birth: "1990-01-15",
-      gender: "male",
-    };
 
     this.fields = (seed.fields ?? []).map((field, index) => ({
       id: field.id,
@@ -873,6 +899,20 @@ export class RegistrationScenarioDb {
     }
 
     if (
+      q.includes("select preferred_language from athletes") &&
+      q.includes("where id = ?")
+    ) {
+      const athleteId = Number(params[0]);
+      if (athleteId === SCENARIO.athleteId) {
+        return [[{ preferred_language: "en" }], []];
+      }
+      const extra = this.extraAthletes.get(athleteId);
+      return extra
+        ? [[{ preferred_language: "en" }], []]
+        : [[], []];
+    }
+
+    if (
       q.includes("from athletes where id = ?") &&
       q.includes("first_name") &&
       q.includes("deleted_at is null limit 1")
@@ -1263,6 +1303,16 @@ export class RegistrationScenarioDb {
       return [[], []];
     }
 
+    if (
+      q.includes("select date_of_birth from athletes where id") &&
+      !q.includes("gender")
+    ) {
+      const athleteId = Number(params[0]);
+      const profile = this.athleteProfiles.get(athleteId);
+      if (profile) return [[{ date_of_birth: profile.date_of_birth }], []];
+      return [[], []];
+    }
+
     if (q.includes("select id from events where slug")) {
       return [[{ id: SCENARIO.eventId }], []];
     }
@@ -1530,6 +1580,37 @@ export class RegistrationScenarioDb {
       const waiverId = Number(params[0]);
       const w = this.waivers.find((x) => x.id === waiverId);
       return [w ? [{ version: w.version }] : [], []];
+    }
+
+    // Confirmation email + stamp: list signatures joined to event_waivers
+    if (
+      q.includes("from registration_waiver_signatures rws") &&
+      q.includes("join event_waivers ew")
+    ) {
+      const registrationId = Number(params[0]);
+      const rows = this.waiverSignatures
+        .filter((s) => s.registration_id === registrationId)
+        .filter(
+          (s) =>
+            s.signature_data == null ||
+            !String(s.signature_data).startsWith("WAIVED_BY_STAFF"),
+        )
+        .map((s) => {
+          const ew = this.waivers.find((w) => w.id === s.waiver_id);
+          return {
+            id: s.waiver_id,
+            waiver_id: s.waiver_id,
+            title: ew?.title ?? "Waiver",
+            waiver_title: ew?.title ?? "Waiver",
+            acceptance_pdf_url: s.acceptance_pdf_url,
+            waiver_version_at_sign: s.waiver_version_at_sign,
+            signed_at: s.signed_at,
+            ip_address: s.ip_address,
+            pdf_url: ew && "pdf_url" in ew ? ((ew as { pdf_url?: string | null }).pdf_url ?? null) : null,
+            version: ew?.version ?? s.waiver_version_at_sign,
+          };
+        });
+      return [rows, []];
     }
 
     if (q.includes("from waitlist_entries") && q.includes("status = 'offered'")) {
@@ -2049,6 +2130,13 @@ export class RegistrationScenarioDb {
       ];
     }
 
+    if (q.includes("select start_date from events where id")) {
+      return [
+        [{ start_date: this.event.start_date ?? "2026-09-01T10:00:00.000Z" }],
+        [],
+      ];
+    }
+
     if (q.includes("select bib_mode from events where id")) {
       return [[{ bib_mode: this.event.bib_mode ?? "separate" }], []];
     }
@@ -2114,6 +2202,33 @@ export class RegistrationScenarioDb {
       );
       if (!reg || organizerId !== SCENARIO.organizerId) return [[], []];
       return [[this.registrationLookupRow(reg)], []];
+    }
+
+    if (
+      q.includes("from registrations r") &&
+      q.includes("join events e on e.id = r.event_id") &&
+      q.includes("join athletes a") &&
+      q.includes("where r.id = ?") &&
+      q.includes("requires_waiver") &&
+      q.includes("date_of_birth") &&
+      !q.includes("waiver_signed_at")
+    ) {
+      const regId = Number(params[0]);
+      const reg = this.registrations.find((row) => row.id === regId && row.deleted_at == null);
+      if (!reg) return [[], []];
+      return [
+        [
+          {
+            event_id: reg.event_id,
+            event_category_id: reg.event_category_id,
+            status: reg.status,
+            requires_waiver: this.requiresWaiver ? 1 : 0,
+            start_date: this.event.start_date,
+            date_of_birth: this.athleteProfile.date_of_birth,
+          },
+        ],
+        [],
+      ];
     }
 
     if (
@@ -2246,7 +2361,43 @@ export class RegistrationScenarioDb {
     }
 
     if (q.includes("insert into registration_waiver_signatures")) {
+      const registrationId = Number(params[0]);
+      const waiverId = Number(params[1]);
+      const existing = this.waiverSignatures.find(
+        (s) => s.registration_id === registrationId && s.waiver_id === waiverId,
+      );
+      const row = {
+        registration_id: registrationId,
+        waiver_id: waiverId,
+        waiver_version_at_sign: Number(params[2] ?? 1),
+        ip_address: params[3] != null ? String(params[3]) : null,
+        user_agent: params[4] != null ? String(params[4]) : null,
+        device_info: params[5] != null ? String(params[5]) : null,
+        signature_data: params[6] != null ? String(params[6]) : null,
+        signed_at: new Date().toISOString(),
+        // Re-sign clears prior certificate until stamp runs again.
+        acceptance_pdf_url: null as string | null,
+      };
+      if (existing) {
+        Object.assign(existing, row);
+      } else {
+        this.waiverSignatures.push(row);
+      }
       return [header(1, 1), []];
+    }
+
+    if (
+      q.includes("update registration_waiver_signatures") &&
+      q.includes("acceptance_pdf_url")
+    ) {
+      const url = params[0] != null ? String(params[0]) : null;
+      const registrationId = Number(params[1]);
+      const waiverId = Number(params[2]);
+      const row = this.waiverSignatures.find(
+        (s) => s.registration_id === registrationId && s.waiver_id === waiverId,
+      );
+      if (row) row.acceptance_pdf_url = url;
+      return [header(0, row ? 1 : 0), []];
     }
 
     if (q.startsWith("update registrations set waiver_signed_at")) {
@@ -2353,6 +2504,45 @@ export class RegistrationScenarioDb {
     if (
       q.includes("from registrations r") &&
       q.includes("join athletes a") &&
+      q.includes("r.public_uuid = ?") &&
+      q.includes("r.athlete_id = ?")
+    ) {
+      const publicUuid = String(params[0]);
+      const athleteId = Number(params[1]);
+      const reg = this.registrations.find(
+        (r) =>
+          r.public_uuid === publicUuid &&
+          r.athlete_id === athleteId &&
+          !r.deleted_at,
+      );
+      if (!reg) return [[], []];
+      return [
+        [
+          {
+            id: reg.id,
+            event_id: reg.event_id,
+            event_category_id: reg.event_category_id,
+            status: reg.status,
+            registration_number: reg.registration_number,
+            requires_waiver: this.requiresWaiver ? 1 : 0,
+            start_date: this.event.start_date,
+            event_title: SCENARIO.eventTitle,
+            date_of_birth: this.athleteProfile.date_of_birth,
+            athlete_email: "athlete@test.local",
+            athlete_first_name: "Test",
+            athlete_last_name: "Athlete",
+            preferred_language: "en",
+            category_name: this.category.name,
+            organizer_name: "Test Organizer",
+          },
+        ],
+        [],
+      ];
+    }
+
+    if (
+      q.includes("from registrations r") &&
+      q.includes("join athletes a") &&
       q.includes("r.registration_number") &&
       q.includes("guest_claim_token") &&
       q.includes("where r.id = ?")
@@ -2379,9 +2569,15 @@ export class RegistrationScenarioDb {
             athlete_id: reg.athlete_id,
             athlete_email: athlete.email,
             athlete_first_name: athlete.first_name,
+            athlete_last_name:
+              "last_name" in athlete
+                ? String((athlete as { last_name?: string }).last_name ?? "Athlete")
+                : "Athlete",
             preferred_language: "en",
             event_title: SCENARIO.eventTitle,
+            organizer_name: "Test Organizer",
             category_name: this.category.name,
+            is_simulation: Number(reg.is_simulation ?? 0),
           },
         ],
         [],
@@ -2434,6 +2630,9 @@ export class RegistrationScenarioDb {
     if (q.startsWith("update payments set status = 'cancelled'")) {
       return [header(0, 0), []];
     }
+
+    const feePlanHit = handleFeePlanScenarioSql(q);
+    if (feePlanHit) return feePlanHit as never;
 
     throw new Error(`[ScenarioDb] Unhandled SQL: ${sql.slice(0, 160)}…`);
   };
@@ -2570,11 +2769,16 @@ export const seeds = {
     category: { price_cents: 0, capacity: 100 },
     maxRegistrationsPerOrder: 10,
   }),
-  freeWithWaiver: (): ScenarioSeed => ({
+    freeWithWaiver: (): ScenarioSeed => ({
     requiresWaiver: true,
     category: { price_cents: 0, capacity: 100 },
     waivers: [
-      { id: 1, title: "General", version: 2 },
+      {
+        id: 1,
+        title: "General",
+        version: 2,
+        pdf_url: "https://cdn.example/waivers/general.pdf",
+      },
       { id: 2, title: "Medical", version: 1 },
     ],
   }),

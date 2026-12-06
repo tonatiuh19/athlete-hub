@@ -38,7 +38,7 @@ export const DEFAULT_LEGAL_ENTITY: LegalEntityConfig = {
   arcoEmail: "privacidad@triboosport.com",
   supportEmail: "soporte@triboosport.com",
   website: "https://www.triboosport.com",
-  lastUpdated: "2026-06-13",
+  lastUpdated: "2026-10-02",
   phone: null,
   whatsapp: null,
 };

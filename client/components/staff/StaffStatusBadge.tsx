@@ -1,16 +1,38 @@
+import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
+const SUCCESS = "bg-success/15 text-success border-success/30";
+const INFO = "bg-primary/15 text-primary border-primary/30";
+const DANGER = "bg-destructive/15 text-destructive border-destructive/30";
+const NEUTRAL = "bg-muted text-muted-foreground border-border";
+
+/** Semantic tokens only — `accent` is red in this theme, so success uses `success`. */
 const STATUS_STYLES: Record<string, string> = {
-  published: "bg-cyan/15 text-primary border-cyan/30",
-  confirmed: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
-  draft: "bg-muted text-muted-foreground border-border",
-  pending_approval: "bg-primary/15 text-primary border-primary/30",
-  archived: "bg-muted/80 text-muted-foreground border-border",
-  cancelled: "bg-destructive/15 text-destructive border-destructive/30",
-  completed: "bg-blue-electric/15 text-blue-electric border-blue-electric/30",
-  active: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
-  suspended: "bg-destructive/15 text-destructive border-destructive/30",
+  published: INFO,
+  confirmed: SUCCESS,
+  succeeded: SUCCESS,
+  active: SUCCESS,
+  completed: SUCCESS,
+  verified: SUCCESS,
+  draft: NEUTRAL,
+  archived: NEUTRAL,
+  expired: NEUTRAL,
+  inactive: NEUTRAL,
+  pending_approval: INFO,
+  pending: INFO,
+  pending_payment: INFO,
+  processing: INFO,
+  waiting: INFO,
+  offered: INFO,
+  invited: INFO,
+  cancelled: DANGER,
+  failed: DANGER,
+  rejected: DANGER,
+  suspended: DANGER,
+  refunded: NEUTRAL,
+  partially_refunded: NEUTRAL,
+  transferred: NEUTRAL,
 };
 
 interface StaffStatusBadgeProps {
@@ -19,17 +41,21 @@ interface StaffStatusBadgeProps {
 }
 
 export default function StaffStatusBadge({ status, className }: StaffStatusBadgeProps) {
+  const { t } = useTranslation();
   const key = status.toLowerCase();
+  const label = t(`staffPortal.status.${key}`, {
+    defaultValue: status.replace(/_/g, " "),
+  });
   return (
     <Badge
       variant="outline"
       className={cn(
-        "capitalize font-medium",
+        "font-medium first-letter:uppercase",
         STATUS_STYLES[key] ?? "bg-muted/50 text-muted-foreground",
         className,
       )}
     >
-      {status.replace(/_/g, " ")}
+      {label}
     </Badge>
   );
 }

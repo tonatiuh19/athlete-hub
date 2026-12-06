@@ -16,6 +16,7 @@ import {
 import { getNumberLocale } from "@/utils/dateLocale";
 import type { StaffEventCategory, StaffRole } from "@shared/api";
 import { cn } from "@/lib/utils";
+import { formatMoneyCents } from "@/utils/eventFormat";
 
 const WIZARD_TEMPLATE_IDS = ["5k", "10k", "21k", "kids"] as const;
 
@@ -236,7 +237,7 @@ export default function EventCreateStepTickets({
                 <div className="min-w-0">
                   <p className="font-medium text-sm truncate">{c.name}</p>
                   <p className="text-xs text-muted-foreground tabular-nums">
-                    ${(c.price_cents / 100).toLocaleString(numLocale)} MXN
+                    ${formatMoneyCents(c.price_cents, numLocale)} MXN
                     {c.distance_km ? ` · ${c.distance_km} km` : ""}
                   </p>
                 </div>

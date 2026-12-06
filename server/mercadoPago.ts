@@ -2,6 +2,7 @@
  * Mercado Pago marketplace (Split 1:1) — OAuth, preferences, payments, refunds, webhooks.
  * Uses REST fetch (no SDK) for Vercel serverless compatibility.
  */
+import { paymentMethodKeyFromMpType } from "../shared/feePlans.js";
 import crypto from "crypto";
 import type { Express, Request, Response } from "express";
 import type { Pool, ResultSetHeader, RowDataPacket } from "mysql2/promise";
@@ -477,6 +478,8 @@ export async function createMarketplacePreference(opts: {
   marketplaceFeeCents: number;
   externalReference: string;
   payerEmail?: string;
+  /** MP payment_type ids to hide (methods the organizer disabled). */
+  excludedPaymentTypes?: Array<{ id: string }>;
 }): Promise<{ preferenceId: string; initPoint: string | null }> {
   const row = await loadOrganizerMp(opts.pool, opts.organizerId);
   if (!row || !organizerMpReady(row)) {
@@ -520,7 +523,7 @@ export async function createMarketplacePreference(opts: {
       },
       auto_return: "approved",
       payment_methods: {
-        excluded_payment_types: [],
+        excluded_payment_types: opts.excludedPaymentTypes ?? [],
         installments: 1,
       },
     },
@@ -633,6 +636,9 @@ export async function fetchMpPayment(
   external_reference?: string;
   metadata?: Record<string, unknown>;
   collector_id?: string | number;
+  payment_type_id?: string;
+  /** Mercado Pago processing fee charged to the seller (cents, IVA included). */
+  mercadopago_fee_cents?: number;
 }> {
   const payment = await mpFetch<{
     id: number | string;
@@ -641,7 +647,12 @@ export async function fetchMpPayment(
     external_reference?: string;
     metadata?: Record<string, unknown>;
     collector_id?: string | number;
+    payment_type_id?: string;
+    fee_details?: Array<{ type?: string; amount?: number }>;
   }>(`/v1/payments/${paymentId}`, { accessToken });
+  const mpFee = (payment.fee_details ?? [])
+    .filter((f) => f.type === "mercadopago_fee")
+    .reduce((sum, f) => sum + Number(f.amount ?? 0), 0);
   return {
     id: String(payment.id),
     status: payment.status,
@@ -649,6 +660,8 @@ export async function fetchMpPayment(
     external_reference: payment.external_reference,
     metadata: payment.metadata,
     collector_id: payment.collector_id,
+    payment_type_id: payment.payment_type_id,
+    mercadopago_fee_cents: payment.fee_details ? Math.round(mpFee * 100) : undefined,
   };
 }
 
@@ -955,6 +968,19 @@ export async function applyMpPaymentWebhookStatus(
        WHERE id = ? AND status NOT IN ('refunded','partially_refunded')`,
       [mpPayment.id, paymentRow.id],
     );
+    // v2 reconciliation: record the real MP fee next to the expected one.
+    if (mpPayment.mercadopago_fee_cents != null) {
+      await pool.query(
+        `UPDATE payments SET processor_fee_actual_cents = ?,
+           payment_method_type = COALESCE(?, payment_method_type)
+         WHERE id = ? AND fee_plan_id IS NOT NULL`,
+        [
+          mpPayment.mercadopago_fee_cents,
+          mpPayment.payment_type_id ? paymentMethodKeyFromMpType(mpPayment.payment_type_id) : null,
+          paymentRow.id,
+        ],
+      );
+    }
     if (
       paymentRow.status !== "succeeded" &&
       paymentRow.status !== "refunded" &&

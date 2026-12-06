@@ -4,6 +4,7 @@ import {
   Link,
   Navigate,
   useLocation,
+  useNavigate,
   useParams,
   useSearchParams,
 } from "react-router-dom";
@@ -28,6 +29,7 @@ import StaffPaidEventPayoutAlert, {
   eventNeedsPayoutAlert,
 } from "@/components/staff/StaffPaidEventPayoutAlert";
 import StaffStatusBadge from "@/components/staff/StaffStatusBadge";
+import EventCreateStepPublish from "@/components/staff/event-create/EventCreateStepPublish";
 import {
   StaffStatsCardsSkeleton,
   StaffTableSkeleton,
@@ -43,6 +45,7 @@ import {
   fetchEventHubSummary,
   fetchEventWaitlist,
   offerWaitlistSpot,
+  publishStaffEvent,
   revokeWaitlistEntry,
 } from "@/store/slices/staffPortalSlice";
 import { useEnsureStaffEventDetail } from "@/hooks/useEnsureStaffEventDetail";
@@ -51,9 +54,11 @@ import {
   canAccessEventConsoleSection,
   eventConsoleHref,
 } from "@/utils/eventConsoleNav";
+import { staffPayoutSetupPath } from "@/utils/staffNav";
 import { isStaffSimulationsEnabled } from "@/utils/staffFeatureFlags";
 import type { StaffRole } from "@shared/api";
 import { cn } from "@/lib/utils";
+import { formatMoneyCents } from "@/utils/eventFormat";
 
 const simulationsEnabled = isStaffSimulationsEnabled();
 const OPS_TABS = new Set(["registrations", "waitlist", "checkin"]);
@@ -63,6 +68,7 @@ export default function StaffEventHub() {
   const eventId = Number(eventIdParam);
   const { t, i18n } = useTranslation();
   const dispatch = useAppDispatch();
+  const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const consoleCtx = useEventConsole();
@@ -90,6 +96,8 @@ export default function StaffEventHub() {
     waitlistError,
     offeringWaitlist,
     eventDetailError,
+    publishingEvent,
+    publishError,
   } = useAppSelector((s) => s.staffPortal);
 
   const tabFromUrl = searchParams.get("tab");
@@ -214,7 +222,7 @@ export default function StaffEventHub() {
             },
             {
               label: t("staffPortal.eventHub.statRevenue"),
-              value: `$${(summary.revenue_cents / 100).toLocaleString(numLocale)}`,
+              value: `$${formatMoneyCents(summary.revenue_cents, numLocale)}`,
               accent: "text-primary",
             },
           ].map(({ label, value, accent }) => (
@@ -457,6 +465,39 @@ export default function StaffEventHub() {
           organizerId={event?.organizer_id}
           eventEditPath={`/staff/events/${eventId}/edit`}
         />
+      ) : null}
+
+      {/* Drafts: the same launch checklist as the creation wizard, so leaving the wizard never loses it. */}
+      {!loadError &&
+      event &&
+      mode === "overview" &&
+      event.status === "draft" &&
+      canAccessEventConsoleSection("edit", accessCtx) ? (
+        <SectionShell>
+          <EventCreateStepPublish
+            event={event}
+            categories={eventDetail?.categories ?? []}
+            payoutReady={
+              event.has_paid_categories ? Boolean(event.payments_available) : undefined
+            }
+            waiverCount={0}
+            hasCourse={false}
+            publishing={publishingEvent}
+            publishError={publishError}
+            onPublish={() =>
+              void dispatch(publishStaffEvent({ eventId, role: staffRole }))
+            }
+            onFix={(item) => {
+              if (item === "payouts") {
+                navigate(staffPayoutSetupPath(isAdmin, event.organizer_id));
+                return;
+              }
+              const editTab =
+                item === "categories" ? "categories" : item === "location" ? "location" : "details";
+              navigate(eventConsoleHref(eventId, `edit?tab=${editTab}`));
+            }}
+          />
+        </SectionShell>
       ) : null}
 
       {!loadError && event && mode === "overview" ? (

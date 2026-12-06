@@ -1,6 +1,6 @@
 import type { MutableRefObject } from "react";
 import { useFormik, getIn } from "formik";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Loader2, Plus, Save, Trash2 } from "lucide-react";
 import EventAssetUpload from "@/components/staff/EventAssetUpload";
 import {
@@ -10,6 +10,7 @@ import {
 import { StaffFormSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useFormikDirtyReport } from "@/hooks/use-formik-dirty-report";
 import { resolveEventImageRole } from "@/constants/eventImageContexts";
 import {
   mediaItemsFormSchema,
@@ -84,19 +85,12 @@ export default function EventEditMediaSection({
 
   const mediaDirty = useMemo(
     () =>
-      formik.dirty ||
       stableJson(media) !== stableJson(initialMedia) ||
       mediaPendingRef.current.size > 0,
-    [formik.dirty, media, initialMedia, mediaPendingRef, pendingUploadTick],
+    [media, initialMedia, mediaPendingRef, pendingUploadTick],
   );
 
-  useEffect(() => {
-    onDirtyChange?.(mediaDirty);
-  }, [onDirtyChange, mediaDirty]);
-
-  useEffect(() => {
-    return () => onDirtyChange?.(false);
-  }, [onDirtyChange]);
+  useFormikDirtyReport(mediaDirty, onDirtyChange);
 
   const setMedia = (next: StaffMediaAssetRow[]) => {
     void formik.setFieldValue("media", next);

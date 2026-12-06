@@ -1,5 +1,5 @@
 import { useEffect, useCallback, useState, useMemo } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
@@ -21,8 +21,13 @@ import {
 import MetaHelmet from "@/components/MetaHelmet";
 import { resolveAbsoluteImage, resolveAbsoluteUrl } from "@/lib/siteMeta";
 import EventsMap from "@/components/events/EventsMap";
+import EventDetailSkeleton from "@/components/events/EventDetailSkeleton";
 import CourseRouteDownloadPanel from "@/components/events/CourseRouteDownloadPanel";
 import EventSponsorsCarousel from "@/components/events/EventSponsorsCarousel";
+import EventExtrasShowcase from "@/components/events/EventExtrasShowcase";
+import EventScheduleWavesList from "@/components/events/EventScheduleWavesList";
+import EventRichSections from "@/components/events/EventRichSections";
+import EventLocationMapDialog from "@/components/events/EventLocationMapDialog";
 import EventMediaGallery from "@/components/events/EventMediaGallery";
 import EventDetailHeroGallery from "@/components/events/EventDetailHeroGallery";
 import EventOrganizerHost from "@/components/events/EventOrganizerHost";
@@ -66,7 +71,6 @@ import {
   eventDescriptionPlainParagraphs,
   eventDescriptionPlainText,
 } from "@/utils/eventDescriptionHtml";
-import { sanitizeHtml } from "@/utils/sanitizeHtml";
 import { optimizeEventMediaUrl } from "@/lib/cdn-url";
 import type { CoursePoint } from "@shared/api";
 import { normalizeEventCourse } from "@shared/courseNormalize";
@@ -110,6 +114,8 @@ function pointIcon(type: CoursePoint["type"]) {
 export default function EventDetail() {
   const { slug } = useParams<{ slug: string }>();
   const { t, i18n } = useTranslation();
+  const location = useLocation();
+  const navigate = useNavigate();
   const dispatch = useAppDispatch();
   const { eventDetail, loadingDetail, detailError } = useAppSelector(
     (s) => s.marketplace,
@@ -121,6 +127,7 @@ export default function EventDetail() {
     pendingCheckout,
   } = useAppSelector((s) => s.registrationCheckout);
   const [activeTab, setActiveTab] = useState("overview");
+  const [locationMapOpen, setLocationMapOpen] = useState(false);
   const courseMapHeight = useMapPanelHeight({ compact: true });
 
   const displayCourse = useMemo(() => {
@@ -331,13 +338,12 @@ export default function EventDetail() {
     token && user && !user.dateOfBirth,
   );
 
-  if (loadingDetail) {
-    return (
-      <div className="flex flex-1 flex-col items-center justify-center min-h-below-nav gap-3 text-muted-foreground">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
-        {t("eventDetail.loading")}
-      </div>
-    );
+  // Also before the first fetch starts (and while another event's data is
+  // still in the store) — otherwise "not found" flashes for a frame.
+  const awaitingDetail =
+    !detailError && (!eventDetail || eventDetail.event.slug !== slug);
+  if (loadingDetail || awaitingDetail) {
+    return <EventDetailSkeleton />;
   }
 
   if (detailError || !eventDetail) {
@@ -381,6 +387,7 @@ export default function EventDetail() {
     !waiverMisconfigured;
   const hasDescription = eventDescriptionHasContent(event.description);
   const descriptionIsHtml = eventDescriptionIsHtml(event.description);
+  const hasRules = eventDescriptionHasContent(event.rules_html ?? undefined);
   const descriptionParagraphs = descriptionIsHtml
     ? []
     : eventDescriptionPlainParagraphs(event.description);
@@ -530,6 +537,14 @@ export default function EventDetail() {
         <div className="max-w-6xl mx-auto w-full min-w-0 px-4 md:px-6 py-2.5 flex items-center gap-3">
           <Link
             to="/events"
+            onClick={(e) => {
+              // Back to wherever the athlete came from (home, map, search…); /events only
+              // when this page was opened directly (shared link, new tab).
+              if (location.key !== "default") {
+                e.preventDefault();
+                navigate(-1);
+              }
+            }}
             className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors shrink-0"
             aria-label={t("eventDetail.backToEvents")}
           >
@@ -612,8 +627,13 @@ export default function EventDetail() {
                   </div>
                 </div>
                 {locationPrimary ? (
-                  <div className="flex items-start gap-3">
-                    <div className="h-11 w-11 rounded-xl border border-border bg-card flex items-center justify-center shrink-0 shadow-sm">
+                  // The only place the address is written; tapping it opens the full map.
+                  <button
+                    type="button"
+                    onClick={() => setLocationMapOpen(true)}
+                    className="group flex items-start gap-3 rounded-xl text-left -m-1 p-1 transition-colors hover:bg-card/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  >
+                    <div className="h-11 w-11 rounded-xl border border-border bg-card flex items-center justify-center shrink-0 shadow-sm transition-colors group-hover:border-primary/40">
                       <MapPin className="w-4 h-4 text-primary" />
                     </div>
                     <div className="min-w-0 pt-0.5">
@@ -624,8 +644,11 @@ export default function EventDetail() {
                         {locationSecondary ||
                           t("eventDetail.registerForLocation")}
                       </p>
+                      <p className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-primary group-hover:underline">
+                        {t("eventDetail.viewOnMap")}
+                      </p>
                     </div>
-                  </div>
+                  </button>
                 ) : null}
               </div>
             </div>
@@ -643,6 +666,7 @@ export default function EventDetail() {
                 sportSlug={event.sport_slug}
                 sportName={event.sport_name}
                 height={160}
+                onExpand={() => setLocationMapOpen(true)}
               />
               {sponsors.length > 0 ? (
                 <EventSponsorsCarousel
@@ -678,6 +702,11 @@ export default function EventDetail() {
                     {t("eventDetail.tabSchedule")}
                   </TabsTrigger>
                 )}
+                {hasRules ? (
+                  <TabsTrigger value="rules">
+                    {t("eventDetail.tabRules")}
+                  </TabsTrigger>
+                ) : null}
                 {(media?.length ?? 0) > 0 && (
                   <TabsTrigger value="media">
                     {t("eventDetail.tabMedia")}
@@ -768,12 +797,7 @@ export default function EventDetail() {
                   </h2>
                   {hasDescription ? (
                     descriptionIsHtml ? (
-                      <div
-                        className="blog-prose"
-                        dangerouslySetInnerHTML={{
-                          __html: sanitizeHtml(event.description!),
-                        }}
-                      />
+                      <EventRichSections html={event.description!} />
                     ) : (
                       <div className="space-y-4 text-muted-foreground leading-relaxed">
                         {descriptionParagraphs.map((para) => (
@@ -1011,6 +1035,33 @@ export default function EventDetail() {
                       </Button>
                     </div>
                   ) : null}
+                  {canGroupRegister ? (
+                    // Only multi-ticket entry on phones (the mobile bar has
+                    // room for one CTA) — also shown with a pending payment.
+                    <div className="p-4 rounded-2xl border border-primary/25 bg-primary/5 flex flex-col sm:flex-row sm:items-center gap-3">
+                      <div className="flex items-start gap-3 flex-1 min-w-0">
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
+                          <Users className="h-5 w-5" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-foreground">
+                            {t("eventDetail.groupPromptTitle")}
+                          </p>
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            {t("eventDetail.groupPromptBody")}
+                          </p>
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="shrink-0 border-primary/40 font-semibold"
+                        onClick={startGroupRegistration}
+                      >
+                        {t("eventDetail.registerGroupCta")}
+                      </Button>
+                    </div>
+                  ) : null}
                   <div className="grid md:grid-cols-2 gap-4">
                     {categories.map((cat) => {
                       const spotsLeft =
@@ -1175,9 +1226,7 @@ export default function EventDetail() {
                                 }
                                 className="w-full mt-4 btn-primary font-bold disabled:opacity-50"
                               >
-                                {isRecommended
-                                  ? t("eventDetail.categoryRecommended")
-                                  : t("eventDetail.selectCategory")}
+                                {t("eventDetail.registerCta")}
                               </Button>
                             )}
                           </div>
@@ -1185,30 +1234,30 @@ export default function EventDetail() {
                       );
                     })}
                   </div>
+                  <EventExtrasShowcase
+                    extras={eventDetail.extras ?? []}
+                    serviceFeePercent={eventDetail.serviceFeePercent}
+                    feePresentation={feePresentation}
+                    className="pt-2"
+                  />
                 </TabsContent>
               )}
 
+              {hasRules ? (
+                <TabsContent value="rules" className="space-y-4">
+                  <h2 className="text-xl font-bold text-foreground">
+                    {t("eventDetail.tabRules")}
+                  </h2>
+                  <EventRichSections html={event.rules_html!} />
+                </TabsContent>
+              ) : null}
+
               {scheduleWaves.length > 0 && (
-                <TabsContent value="schedule" className="space-y-3">
-                  {scheduleWaves.map((wave) => (
-                    <div
-                      key={wave.id}
-                      className="flex items-center justify-between gap-3 p-4 rounded-xl border border-border bg-card/40"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-semibold text-foreground break-words">
-                          {wave.name}
-                        </p>
-                        <p className="text-sm text-muted-foreground">
-                          {formatEventDate(wave.starts_at, i18n.language)}
-                        </p>
-                      </div>
-                      <p className="text-sm text-muted-foreground shrink-0 whitespace-nowrap">
-                        {wave.registered_count}
-                        {wave.capacity ? ` / ${wave.capacity}` : ""}
-                      </p>
-                    </div>
-                  ))}
+                <TabsContent value="schedule">
+                  <EventScheduleWavesList
+                    waves={scheduleWaves.map((wave) => ({ ...wave, key: wave.id }))}
+                    timeZone={event.timezone}
+                  />
                 </TabsContent>
               )}
             </Tabs>
@@ -1248,6 +1297,8 @@ export default function EventDetail() {
                 lng={event.location_lng ?? event.venue_lng}
                 sportSlug={event.sport_slug}
                 sportName={event.sport_name}
+                height={200}
+                onExpand={() => setLocationMapOpen(true)}
               />
               {sponsors.length > 0 ? (
                 <div className="rounded-2xl border border-border bg-card/60 p-3">
@@ -1265,6 +1316,23 @@ export default function EventDetail() {
           </div>
         </div>
       </div>
+
+      {locationPrimary ? (
+        <EventLocationMapDialog
+          open={locationMapOpen}
+          onOpenChange={setLocationMapOpen}
+          primary={locationPrimary}
+          secondary={locationSecondary}
+          city={event.location_city}
+          state={event.location_state}
+          country={event.location_country}
+          locationName={event.location_name || event.venue_name}
+          lat={event.location_lat ?? event.venue_lat}
+          lng={event.location_lng ?? event.venue_lng}
+          sportSlug={event.sport_slug}
+          sportName={event.sport_name}
+        />
+      ) : null}
 
       {/* Mobile sticky CTA */}
       <div className="lg:hidden">

@@ -160,3 +160,21 @@ export function isStaffProxyableImageUrl(url: string): boolean {
     return false;
   }
 }
+
+const WAIVER_PDF_SITE_HOSTS = new Set(["triboosport.com", "www.triboosport.com"]);
+
+/**
+ * Waiver PDFs the server may re-fetch for in-wizard rendering (the CDN sends
+ * no CORS headers). Allowlisted hosts only — organizers set `pdf_url`, so an
+ * open fetch would be an SSRF vector.
+ */
+export function isProxyableWaiverPdfUrl(url: string): boolean {
+  if (!url?.trim()) return false;
+  if (isStaffProxyableImageUrl(url)) return true;
+  try {
+    const parsed = new URL(url.trim());
+    return parsed.protocol === "https:" && WAIVER_PDF_SITE_HOSTS.has(parsed.hostname);
+  } catch {
+    return false;
+  }
+}

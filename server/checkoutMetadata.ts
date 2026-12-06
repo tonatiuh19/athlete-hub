@@ -1,4 +1,9 @@
 import type { CheckoutBreakdownSnapshot, FeePresentation } from "../shared/checkoutBreakdown.js";
+import {
+  isPaymentMethodKey,
+  normalizeEnabledPaymentMethods,
+  type PaymentMethodKey,
+} from "../shared/feePlans.js";
 import type { ResolvedExtraLine } from "../shared/eventExtras.js";
 import type { GroupCheckoutLineItemResolved } from "../shared/groupCheckout.js";
 import type { ExtraFieldAnswersInput } from "./eventExtras.js";
@@ -32,6 +37,16 @@ export type CheckoutPaymentMetadata = {
   msiEnabled?: boolean;
   /** Selected MSI plan; null/undefined = one-shot (contado). */
   msiPlanMonths?: 3 | 6 | 9 | null;
+  /** v2 fee plan id priced at checkout create; absent = legacy percentage. */
+  feePlanId?: number;
+  /** Payment method the fee was priced for (v2). */
+  paymentMethod?: PaymentMethodKey;
+  /** Methods the event offered at checkout create (v2). */
+  enabledPaymentMethods?: PaymentMethodKey[];
+  /** Participants used for the per-participant fixed fee (v2). */
+  feeParticipants?: number;
+  /** Bumped on each payment-method switch so the new PaymentIntent gets a fresh idempotency key. */
+  piAttempt?: number;
 };
 
 export type GroupCheckoutPaymentMetadata = CheckoutPaymentMetadata & {
@@ -115,6 +130,11 @@ function parseSharedCheckoutFields(data: Record<string, unknown>): {
   baseServiceFeePercent?: number;
   msiEnabled?: boolean;
   msiPlanMonths?: 3 | 6 | 9 | null;
+  feePlanId?: number;
+  paymentMethod?: PaymentMethodKey;
+  enabledPaymentMethods?: PaymentMethodKey[];
+  feeParticipants?: number;
+  piAttempt?: number;
 } {
   const waiverSignaturesRaw = data.waiverSignatures;
   let waiverSignatures: WaiverSignatureInput[] | undefined;
@@ -244,5 +264,18 @@ function parseSharedCheckoutFields(data: Record<string, unknown>): {
     baseServiceFeePercent,
     msiEnabled,
     msiPlanMonths,
+    feePlanId:
+      data.feePlanId != null && Number(data.feePlanId) > 0 ? Number(data.feePlanId) : undefined,
+    paymentMethod: isPaymentMethodKey(data.paymentMethod) ? data.paymentMethod : undefined,
+    enabledPaymentMethods:
+      data.enabledPaymentMethods != null
+        ? normalizeEnabledPaymentMethods(data.enabledPaymentMethods)
+        : undefined,
+    feeParticipants:
+      data.feeParticipants != null && Number(data.feeParticipants) > 0
+        ? Math.round(Number(data.feeParticipants))
+        : undefined,
+    piAttempt:
+      data.piAttempt != null && Number(data.piAttempt) > 0 ? Math.round(Number(data.piAttempt)) : undefined,
   };
 }

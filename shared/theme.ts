@@ -1,10 +1,10 @@
-/** App color theme preference (next-themes + DB preferred_theme). */
+/** App color theme preference (DB `preferred_theme` + device cache, see shared/preferences.ts). */
 export type AppTheme = "light" | "dark" | "system";
 
 export const DEFAULT_THEME: AppTheme = "system";
 export const SUPPORTED_THEMES: AppTheme[] = ["light", "dark", "system"];
 
-/** Normalize DB / API / toggle values to light | dark | system */
+/** Normalize DB / API values to light | dark | system (unknown → system). */
 export function normalizeTheme(input?: string | null): AppTheme {
   if (!input) return DEFAULT_THEME;
   const tag = input.trim().toLowerCase();
@@ -14,15 +14,4 @@ export function normalizeTheme(input?: string | null): AppTheme {
 
 export function isAppTheme(value: unknown): value is AppTheme {
   return value === "light" || value === "dark" || value === "system";
-}
-
-/** Mirrors index.html pre-hydration theme script (localStorage + system preference). */
-export function shouldUseDarkHtmlClass(
-  storedTheme: string | null,
-  prefersDark: boolean,
-): boolean {
-  return (
-    storedTheme === "dark" ||
-    ((storedTheme === "system" || storedTheme === null) && prefersDark)
-  );
 }

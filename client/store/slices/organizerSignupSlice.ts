@@ -1,6 +1,7 @@
 import { createAsyncThunk, createSlice, PayloadAction } from "@reduxjs/toolkit";
 import api from "@/lib/api";
-import { getStoredLocale, normalizeLocale } from "@shared/i18n";
+import { normalizeLocale } from "@shared/i18n";
+import i18n from "@/i18n";
 import type {
   OrganizerExpectedSizeBand,
   PublicOrganizerRegisterRequest,
@@ -97,8 +98,7 @@ export const registerOrganizerSelfService = createAsyncThunk<
   const { form } = getState().organizerSignup;
   const locale =
     (arg && typeof arg === "object" ? arg.locale : undefined) ||
-    getStoredLocale() ||
-    normalizeLocale(undefined);
+    normalizeLocale(i18n.language);
   try {
     const { data } = await api.post<PublicOrganizerRegisterResponse>(
       "/public/organizers/register",

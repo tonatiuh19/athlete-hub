@@ -6,12 +6,13 @@ import {
   useElements,
   useStripe,
 } from "@stripe/react-stripe-js";
-import { useTheme } from "next-themes";
+import { useTheme } from "@/components/ThemeProvider";
 import { Loader2, Lock } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { stripePaymentElementOptions } from "@/lib/stripePaymentElementOptions";
 import { buildStripeAppearance } from "@/lib/stripeAppearance";
+import { normalizeLocale, stripeElementsLocale } from "@shared/i18n";
 
 interface AddPaymentMethodFormInnerProps {
   loading: boolean;
@@ -98,7 +99,9 @@ export default function AddPaymentMethodForm(props: AddPaymentMethodFormProps) {
   const { clientSecret, publishableKey, ...rest } = props;
   const [stripePromise] = useState(() => loadStripe(publishableKey));
   const { resolvedTheme } = useTheme();
+  const { i18n } = useTranslation();
   const isDark = (resolvedTheme ?? "dark") !== "light";
+  const locale = stripeElementsLocale(normalizeLocale(i18n.language));
 
   if (!stripePromise) return null;
 
@@ -107,6 +110,7 @@ export default function AddPaymentMethodForm(props: AddPaymentMethodFormProps) {
       stripe={stripePromise}
       options={{
         clientSecret,
+        locale,
         appearance: buildStripeAppearance(isDark),
       }}
     >

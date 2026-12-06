@@ -6,9 +6,13 @@ import AthleteOnboardingFields from "@/components/auth/AthleteOnboardingFields";
 import { Button } from "@/components/ui/button";
 import {
   athleteDateOfBirthSchema,
-  athleteGenderRequiredSchema,
+  athleteGenderSchema,
 } from "@/validation/athleteOnboardingSchema";
-import type { AthleteGender, AthleteUser } from "@shared/api";
+import {
+  isSelectableAthleteGender,
+  type AthleteUser,
+  type SelectableAthleteGender,
+} from "@shared/api";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { updateAthleteProfile } from "@/store/slices/athleteAuthSlice";
 
@@ -29,12 +33,15 @@ export default function AthleteProfileCompletionForm({
 
   const formik = useFormik({
     initialValues: {
-      dateOfBirth: "",
-      gender: "" as "" | AthleteGender,
+      dateOfBirth: user?.dateOfBirth ?? "",
+      // Legacy other / prefer_not_to_say must be re-chosen as male/female.
+      gender: (isSelectableAthleteGender(user?.gender) ? user.gender : "") as
+        | ""
+        | SelectableAthleteGender,
     },
     validationSchema: Yup.object({
       dateOfBirth: athleteDateOfBirthSchema(t),
-      gender: athleteGenderRequiredSchema(t),
+      gender: athleteGenderSchema(t),
     }),
     onSubmit: async (values) => {
       if (!user) return;
@@ -64,7 +71,6 @@ export default function AthleteProfileCompletionForm({
       <form onSubmit={formik.handleSubmit} className="space-y-4">
         <AthleteOnboardingFields
           idPrefix={idPrefix}
-          requireGender
           dateOfBirth={formik.values.dateOfBirth}
           gender={formik.values.gender}
           onDateOfBirthChange={(v) => formik.setFieldValue("dateOfBirth", v)}
@@ -100,7 +106,7 @@ export default function AthleteProfileCompletionForm({
 function buildProfilePayload(
   user: AthleteUser,
   dateOfBirth: string,
-  gender: "" | AthleteGender,
+  gender: "" | SelectableAthleteGender,
 ) {
   return {
     first_name: user.firstName,

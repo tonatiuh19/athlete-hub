@@ -14,12 +14,17 @@ import type { RegistrationWizardStep } from "@/store/slices/registrationCheckout
 import type { EventCategory } from "@shared/api";
 import type { PersistedRegistrationSession } from "@/utils/registrationSessionStorage";
 import {
+  clearGroupRegistrationOAuthSession,
   clearRegistrationSession,
+  isSimulationRegistrationSession,
+  loadAnyGroupOAuthSession,
   loadAnyRegistrationSession,
   loadPendingAuthRegistrationSession,
+  loadPendingGroupAuthRegistrationSession,
   loadRegistrationSession,
   saveRegistrationSession,
 } from "@/utils/registrationSessionStorage";
+import { openGroupRegistrationWizard } from "@/store/slices/groupRegistrationCheckoutSlice";
 import { fetchEventDetail } from "@/store/slices/marketplaceSlice";
 import { hasOAuthCallbackParams } from "@/utils/ssoReturnStorage";
 import { resolvePublicEventSlugFromPathname } from "@/utils/registrationEventSlug";
@@ -46,7 +51,11 @@ function resolveEventSlug(pathname: string): string | null {
   if (isStaffConsolePath(pathname)) return null;
   const fromPath = resolvePublicEventSlugFromPathname(pathname);
   if (fromPath) return fromPath;
-  return loadAnyRegistrationSession()?.eventSlug ?? null;
+  return (
+    loadAnyRegistrationSession()?.eventSlug ??
+    loadAnyGroupOAuthSession()?.eventSlug ??
+    null
+  );
 }
 
 function markResumeHandled(slug: string) {
@@ -89,21 +98,26 @@ export default function RegistrationPaymentReturnHandler() {
   const { eventDetail } = useAppSelector((s) => s.marketplace);
   const { token } = useAppSelector((s) => s.athleteAuth);
   const { open: wizardOpen } = useAppSelector((s) => s.registrationCheckout);
+  const { open: groupWizardOpen } = useAppSelector((s) => s.groupRegistration);
   const handled3ds = useRef(false);
   const orphanHandled = useRef(false);
   const authResumeHandled = useRef(false);
+  const groupAuthResumeHandled = useRef(false);
 
   const slug = resolveEventSlug(location.pathname);
 
   useEffect(() => {
     if (!slug) return;
+    // Simulation events are hydrated by SimulationEventPage; the public detail endpoint
+    // 404s for them and the rejection would wipe the hydrated event.
+    if (isSimulationRegistrationSession(slug)) return;
     if (!eventDetail || eventDetail.event.slug !== slug) {
       dispatch(fetchEventDetail(slug));
     }
   }, [dispatch, slug, eventDetail]);
 
   useEffect(() => {
-    if (authResumeHandled.current || wizardOpen || !token || !slug) return;
+    if (authResumeHandled.current || wizardOpen || groupWizardOpen || !token || !slug) return;
 
     const params = new URLSearchParams(window.location.search);
     if (params.get("payment_intent")) return;
@@ -117,14 +131,47 @@ export default function RegistrationPaymentReturnHandler() {
       eventDetail.categories.find((c) => c.id === saved.categoryId) ??
       stubCategoryFromSession(saved);
     authResumeHandled.current = true;
+    const resumeStep: RegistrationWizardStep =
+      saved.step && saved.step !== "result" ? saved.step : "auth";
     dispatch(
       openRegistrationWizard({
         slug,
         category,
-        initialStep: "auth",
+        initialStep: resumeStep,
+        simulationToken: saved.simulationToken,
       }),
     );
-  }, [dispatch, eventDetail, token, wizardOpen, slug]);
+  }, [dispatch, eventDetail, token, wizardOpen, groupWizardOpen, slug]);
+
+  useEffect(() => {
+    if (
+      groupAuthResumeHandled.current ||
+      wizardOpen ||
+      groupWizardOpen ||
+      !token ||
+      !slug
+    ) {
+      return;
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("payment_intent")) return;
+    if (hasOAuthCallbackParams()) return;
+    // Solo OAuth resume takes precedence when both somehow exist.
+    if (loadPendingAuthRegistrationSession(slug)) return;
+
+    const saved = loadPendingGroupAuthRegistrationSession(slug);
+    if (!saved) return;
+
+    groupAuthResumeHandled.current = true;
+    clearGroupRegistrationOAuthSession();
+    dispatch(
+      openGroupRegistrationWizard({
+        slug,
+        simulationToken: saved.simulationToken,
+      }),
+    );
+  }, [dispatch, token, wizardOpen, groupWizardOpen, slug]);
 
   useEffect(() => {
     if (orphanHandled.current || !slug) return;
@@ -175,6 +222,7 @@ export default function RegistrationPaymentReturnHandler() {
             slug,
             category,
             initialStep: "checkout",
+            simulationToken: session.simulationToken,
           }),
         );
       }

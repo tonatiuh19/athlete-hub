@@ -69,6 +69,7 @@ import type {
   AdminEventCreateRequest,
   AdminOrganizerRow,
   AdminOrganizerDetailResponse,
+  AdminOrganizerArchiveImpactResponse,
   AdminOrganizerLinkedEvent,
   AdminOrganizerCreateRequest,
   AdminOrganizerUpdateRequest,
@@ -195,6 +196,11 @@ interface StaffPortalState {
   savingStaffOrganizer: boolean;
   staffOrganizerSaveError: string | null;
   staffOrganizerDetail: AdminOrganizerDetailResponse | null;
+  organizerArchiveImpact: AdminOrganizerArchiveImpactResponse | null;
+  loadingOrganizerArchiveImpact: boolean;
+  organizerArchiveError: string | null;
+  archivingOrganizer: boolean;
+  restoringOrganizerId: number | null;
   loadingStaffOrganizerDetail: boolean;
   staffOrganizerDetailError: string | null;
   invitingStaffOrganizerMember: boolean;
@@ -246,6 +252,8 @@ interface StaffPortalState {
   folioSegmentsError: string | null;
   cancelRegistrationError: string | null;
   resultsError: string | null;
+  /** Rows skipped by the last results import (unknown folio, bad time, …). */
+  resultsImportIssues: ResultImportIssue[];
   bibError: string | null;
   athleteDetailError: string | null;
   lookupError: string | null;
@@ -373,6 +381,11 @@ const initialState: StaffPortalState = {
   savingStaffOrganizer: false,
   staffOrganizerSaveError: null,
   staffOrganizerDetail: null,
+  organizerArchiveImpact: null,
+  loadingOrganizerArchiveImpact: false,
+  organizerArchiveError: null,
+  archivingOrganizer: false,
+  restoringOrganizerId: null,
   loadingStaffOrganizerDetail: false,
   staffOrganizerDetailError: null,
   invitingStaffOrganizerMember: false,
@@ -424,6 +437,7 @@ const initialState: StaffPortalState = {
   folioSegmentsError: null,
   cancelRegistrationError: null,
   resultsError: null,
+  resultsImportIssues: [],
   bibError: null,
   athleteDetailError: null,
   lookupError: null,
@@ -462,6 +476,18 @@ function rejectMessage(
   return err?.response?.data?.error || i18n.t(fallbackKey);
 }
 
+/** Check-in / day-of failures the server tags with a stable `code` (server text is English). */
+const STAFF_ACTION_ERROR_KEYS: Record<string, string> = {
+  check_in_not_yet: "staffPortal.checkIn.windowNotYet",
+  check_in_window_closed: "staffPortal.checkIn.windowClosed",
+  invalid_check_in_timezone: "staffPortal.checkIn.windowInvalidTimezone",
+  waiver_unsigned: "staffPortal.checkIn.waiverUnsigned",
+  waiver_outdated: "staffPortal.checkIn.waiverOutdated",
+  already_checked_in: "staffPortal.checkIn.errors.alreadyCheckedIn",
+  registration_not_confirmed: "staffPortal.checkIn.errors.notConfirmed",
+  registration_not_found: "staffPortal.errors.registrationNotFound",
+};
+
 function rejectStaffAction(
   e: unknown,
   fallbackKey: string,
@@ -469,9 +495,11 @@ function rejectStaffAction(
   const err = e as {
     response?: { data?: { error?: string; code?: string; window?: CheckInWindowInfo } };
   };
+  const code = err?.response?.data?.code;
+  const key = code ? STAFF_ACTION_ERROR_KEYS[code] : undefined;
   return {
-    message: err?.response?.data?.error || i18n.t(fallbackKey),
-    code: err?.response?.data?.code,
+    message: key ? i18n.t(key) : err?.response?.data?.error || i18n.t(fallbackKey),
+    code,
     window: err?.response?.data?.window,
   };
 }
@@ -705,6 +733,54 @@ export const updateStaffOrganizer = createAsyncThunk<
     return data.organizer as AdminOrganizerRow;
   } catch (e: unknown) {
     return rejectWithValue(rejectMessage(e, "staffPortal.errors.updateOrganizer"));
+  }
+});
+
+/** What archiving would do — loaded when the confirmation modal opens. */
+export const fetchOrganizerArchiveImpact = createAsyncThunk<
+  AdminOrganizerArchiveImpactResponse,
+  { organizerId: number },
+  { rejectValue: string }
+>("staffPortal/fetchOrganizerArchiveImpact", async ({ organizerId }, { rejectWithValue }) => {
+  try {
+    const { data } = await api.get<AdminOrganizerArchiveImpactResponse>(
+      `/admin/organizers/${organizerId}/archive-impact`,
+    );
+    return data;
+  } catch (e: unknown) {
+    return rejectWithValue(rejectMessage(e, "staffPortal.archive.errors.load"));
+  }
+});
+
+export const archiveStaffOrganizer = createAsyncThunk<
+  { organizerId: number },
+  { organizerId: number; confirmName: string },
+  { rejectValue: string }
+>("staffPortal/archiveStaffOrganizer", async ({ organizerId, confirmName }, { rejectWithValue }) => {
+  try {
+    await api.post(`/admin/organizers/${organizerId}/archive`, { confirm_name: confirmName });
+    return { organizerId };
+  } catch (e: unknown) {
+    return rejectWithValue(
+      rejectMessage(e, "staffPortal.archive.errors.archive", {
+        archive_blocked: "staffPortal.archive.errors.blocked",
+        archive_confirmation_mismatch: "staffPortal.archive.errors.mismatch",
+        already_archived: "staffPortal.archive.errors.already",
+      }),
+    );
+  }
+});
+
+export const restoreStaffOrganizer = createAsyncThunk<
+  { organizerId: number; status: string },
+  { organizerId: number },
+  { rejectValue: string }
+>("staffPortal/restoreStaffOrganizer", async ({ organizerId }, { rejectWithValue }) => {
+  try {
+    const { data } = await api.post<{ status: string }>(`/admin/organizers/${organizerId}/restore`);
+    return { organizerId, status: data.status };
+  } catch (e: unknown) {
+    return rejectWithValue(rejectMessage(e, "staffPortal.archive.errors.restore"));
   }
 });
 
@@ -2128,19 +2204,25 @@ export const fetchEventResults = createAsyncThunk<
   }
 });
 
+export type ResultImportIssue = { registration_number: string; code: string };
+
 export const upsertEventResults = createAsyncThunk<
-  StaffEventResultRow[],
+  { results: StaffEventResultRow[]; issues: ResultImportIssue[] },
   { eventId: number; results: StaffResultInput[]; role?: StaffRole },
   { rejectValue: string }
 >("staffPortal/upsertResults", async ({ eventId, results, role = "organizer" }, { rejectWithValue }) => {
   try {
     const base = role === "admin" ? "/admin/events" : "/organizer/events";
     const { data } = await api.post(`${base}/${eventId}/results`, { results });
-    if (data.errors?.length && !data.results?.length) {
-      return rejectWithValue(data.errors.join("; "));
-    }
-    return data.results as StaffEventResultRow[];
+    return {
+      results: (data.results ?? []) as StaffEventResultRow[],
+      issues: (data.error_details ?? []) as ResultImportIssue[],
+    };
   } catch (e: unknown) {
+    // Every row skipped → 400 with the same per-row details; show them, not a generic error.
+    const details = (e as { response?: { data?: { error_details?: ResultImportIssue[] } } })
+      ?.response?.data?.error_details;
+    if (details?.length) return { results: [], issues: details };
     return rejectWithValue(rejectMessage(e, "staffPortal.errors.importResults"));
   }
 });
@@ -3370,12 +3452,14 @@ const slice = createSlice({
     b.addCase(upsertEventResults.pending, (s) => {
       s.savingResults = true;
       s.resultsError = null;
+      s.resultsImportIssues = [];
     });
     b.addCase(upsertEventResults.fulfilled, (s, a) => {
       s.savingResults = false;
-      if (a.payload.length > 0) {
+      s.resultsImportIssues = a.payload.issues;
+      if (a.payload.results.length > 0) {
         const map = new Map(s.eventResults.map((r) => [r.id, r]));
-        for (const row of a.payload) map.set(row.id, row as StaffEventResultRow);
+        for (const row of a.payload.results) map.set(row.id, row as StaffEventResultRow);
         s.eventResults = Array.from(map.values());
       }
     });
@@ -3651,6 +3735,43 @@ const slice = createSlice({
       s.staffOrganizerDetailError = a.payload || "Error loading organizer";
     });
 
+    b.addCase(fetchOrganizerArchiveImpact.pending, (s) => {
+      s.loadingOrganizerArchiveImpact = true;
+      s.organizerArchiveImpact = null;
+      s.organizerArchiveError = null;
+    });
+    b.addCase(fetchOrganizerArchiveImpact.fulfilled, (s, a) => {
+      s.loadingOrganizerArchiveImpact = false;
+      s.organizerArchiveImpact = a.payload;
+    });
+    b.addCase(fetchOrganizerArchiveImpact.rejected, (s, a) => {
+      s.loadingOrganizerArchiveImpact = false;
+      s.organizerArchiveError = a.payload || "Error";
+    });
+    b.addCase(archiveStaffOrganizer.pending, (s) => {
+      s.archivingOrganizer = true;
+      s.organizerArchiveError = null;
+    });
+    b.addCase(archiveStaffOrganizer.fulfilled, (s, a) => {
+      s.archivingOrganizer = false;
+      s.staffOrganizers = s.staffOrganizers.filter((o) => o.id !== a.payload.organizerId);
+      if (s.staffOrganizerDetail?.organizer?.id === a.payload.organizerId) s.staffOrganizerDetail = null;
+    });
+    b.addCase(archiveStaffOrganizer.rejected, (s, a) => {
+      s.archivingOrganizer = false;
+      s.organizerArchiveError = a.payload || "Error";
+    });
+    b.addCase(restoreStaffOrganizer.pending, (s, a) => {
+      s.restoringOrganizerId = a.meta.arg.organizerId;
+    });
+    b.addCase(restoreStaffOrganizer.fulfilled, (s, a) => {
+      s.restoringOrganizerId = null;
+      // Restored rows leave the "Archivados" list.
+      s.staffOrganizers = s.staffOrganizers.filter((o) => o.id !== a.payload.organizerId);
+    });
+    b.addCase(restoreStaffOrganizer.rejected, (s) => {
+      s.restoringOrganizerId = null;
+    });
     b.addCase(updateStaffOrganizer.fulfilled, (s, a) => {
       s.savingStaffOrganizer = false;
       s.staffOrganizers = s.staffOrganizers.map((o) =>

@@ -1,4 +1,6 @@
-import { es, enUS } from "date-fns/locale";
+// DayPicker locales extend the date-fns ones with translated calendar aria labels
+// ("Ir al mes anterior"…), and stay valid for date-fns `format`.
+import { es, enUS } from "react-day-picker/locale";
 import { normalizeLocale } from "@shared/i18n";
 
 export function getDateFnsLocale(language: string) {

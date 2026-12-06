@@ -64,4 +64,21 @@ describe("smoke: athlete profile completion", () => {
       ),
     ).toBe("/events/trail-nevado-toluca-2026");
   });
+
+  it("returns event page when group OAuth session is pending", () => {
+    store.set(
+      "triboo_group_registration_oauth",
+      JSON.stringify({
+        eventSlug: "trail-nevado-toluca-2026",
+        simulationToken: null,
+        savedAt: Date.now(),
+      }),
+    );
+    expect(
+      athletePostAuthPath(baseUser, "/events/trail-nevado-toluca-2026"),
+    ).toBe("/events/trail-nevado-toluca-2026");
+    expect(athletePostAuthPath(baseUser, "/portal")).toBe(
+      "/events/trail-nevado-toluca-2026",
+    );
+  });
 });

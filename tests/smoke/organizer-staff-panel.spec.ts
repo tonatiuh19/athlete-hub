@@ -19,6 +19,7 @@ const baseFormValues = {
   sport_type_id: 1,
   short_description: "",
   description: "",
+  rules_html: "",
   status: "draft",
   visibility: "public",
   featured: false,
@@ -48,6 +49,8 @@ describe("smoke: public event slug from pathname", () => {
   it("does not treat /staff/events/new as a marketplace slug", () => {
     expect(resolvePublicEventSlugFromPathname("/staff/events/new")).toBeNull();
     expect(resolvePublicEventSlugFromPathname("/staff/events/42/edit")).toBeNull();
+    expect(resolvePublicEventSlugFromPathname("/events/sim/abc123")).toBeNull();
+    expect(resolvePublicEventSlugFromPathname("/events/medio-maraton-2027")).toBe("medio-maraton-2027");
   });
 
   it("resolves public event detail paths", () => {

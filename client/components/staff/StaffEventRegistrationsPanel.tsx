@@ -23,6 +23,7 @@ import { useGridListState } from "@/hooks/useGridListState";
 import { getDateFnsLocale, getNumberLocale } from "@/utils/dateLocale";
 import { canRefundStaffPayments, canStaffManageRegistrations, canOrganizerEditEvents, canOrganizerRecordManualSale } from "@/utils/staffNav";
 import type { OrganizerRegistrationRow, StaffEventCategory, StaffRole } from "@shared/api";
+import { formatMoneyCents } from "@/utils/eventFormat";
 
 interface StaffEventRegistrationsPanelProps {
   eventId: number;
@@ -194,7 +195,7 @@ export default function StaffEventRegistrationsPanel({
         shrink: true,
         render: (r) => (
           <span className="font-semibold text-primary">
-            ${(r.total_cents / 100).toLocaleString(numLocale)}
+            ${formatMoneyCents(r.total_cents, numLocale)}
           </span>
         ),
       },
@@ -292,6 +293,7 @@ export default function StaffEventRegistrationsPanel({
             eventId={eventId}
             role={role}
             categories={categories}
+            bibMode={eventBibMode}
             onCreated={() => {
               reload();
               refreshSummary();
@@ -351,9 +353,31 @@ export default function StaffEventRegistrationsPanel({
         />
         {bulkBibError ? <p className="text-xs text-destructive">{bulkBibError}</p> : null}
         {bulkBibResult ? (
-          <p className="text-xs text-accent">
-            {t("staffPortal.registrations.bulkBibSuccess", { count: bulkBibResult.updated })}
-          </p>
+          <div className="space-y-1">
+            <p className="text-xs font-medium text-success">
+              {t("staffPortal.registrations.bulkBibSuccess", { count: bulkBibResult.updated })}
+            </p>
+            {/* Skipped rows must be visible — a silent drop leaves runners without a bib. */}
+            {bulkBibResult.errors.length > 0 ? (
+              <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-2 text-xs text-destructive">
+                <p className="font-medium">
+                  {t("staffPortal.registrations.bulkBibSkipped", { count: bulkBibResult.errors.length })}
+                </p>
+                <ul className="mt-1 space-y-0.5 font-mono">
+                  {bulkBibResult.errors.map((err, i) => (
+                    <li key={`${err.folio}-${i}`}>
+                      {err.folio}:{" "}
+                      <span className="font-sans">
+                        {t(`staffPortal.registrations.bulkBibErrors.${err.code ?? "generic"}`, {
+                          defaultValue: err.error,
+                        })}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </div>
         ) : null}
         <Button
           type="button"

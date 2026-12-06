@@ -16,8 +16,10 @@ import blogsReducer from "./slices/blogsSlice";
 import geoReducer from "./slices/geoSlice";
 import organizerSignupReducer from "./slices/organizerSignupSlice";
 import publicSiteReducer from "./slices/publicSiteSlice";
+import feePlansReducer from "./slices/feePlansSlice";
 import siteAdminReducer from "./slices/siteAdminSlice";
 import simulationReducer from "./slices/simulationSlice";
+import globalSearchReducer from "./slices/globalSearchSlice";
 
 export const store = configureStore({
   reducer: {
@@ -38,8 +40,10 @@ export const store = configureStore({
     geo: geoReducer,
     organizerSignup: organizerSignupReducer,
     publicSite: publicSiteReducer,
+    feePlans: feePlansReducer,
     siteAdmin: siteAdminReducer,
     simulation: simulationReducer,
+    globalSearch: globalSearchReducer,
   },
 });
 

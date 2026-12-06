@@ -18,9 +18,11 @@ import {
   resolveFeePresentation,
   resolveServiceFeePercent,
 } from "../shared/checkoutBreakdown.js";
+import { buildFeeContext, loadEventFeeSetup } from "./feePlans.js";
 import { fetchActiveRegistrationFieldsForEvent } from "./registrationFields.js";
 import { fetchActiveEventWaiversPublic } from "./eventWaivers.js";
 import { fetchEventExtras } from "./eventExtras.js";
+import { fetchMyConfirmedRegistration } from "./myEventRegistration.js";
 
 type AuthedRequest = import("express").Request & {
   auth?: { actor: string; id: number; organizerId?: number };
@@ -83,12 +85,16 @@ export function registerSimulationPublicRoutes(
         event.fee_presentation as string | null,
         event.org_fee_presentation as string | null,
       );
+      // Simulations always charge through Stripe (test mode).
+      const feeSetup = await loadEventFeeSetup(pool, Number(event.id));
+      const feeContext = buildFeeContext({ setup: feeSetup, rail: "stripe" });
       const categoriesWithFees = categories.map((cat) => {
         const priceCents = Number(cat.price_cents);
         const breakdown = computeCheckoutBreakdown({
           listPriceCents: priceCents,
           serviceFeePercent: feePercent,
           feePresentation,
+          feeContext,
         });
         return {
           ...cat,
@@ -111,6 +117,9 @@ export function registerSimulationPublicRoutes(
 
       const waivers = await fetchActiveEventWaiversPublic(pool, Number(event.id));
       const extras = await fetchEventExtras(pool, Number(event.id));
+      const myRegistration = req.auth?.id
+        ? await fetchMyConfirmedRegistration(pool, Number(event.id), req.auth.id)
+        : null;
 
       res.json({
         event: {
@@ -127,10 +136,14 @@ export function registerSimulationPublicRoutes(
           fee_presentation: feePresentation,
         },
         categories: categoriesWithFees,
+        feePlan: feeSetup.plan,
+        enabledPaymentMethods: feeSetup.enabledPaymentMethods,
+        checkoutProcessor: "stripe",
         fields,
         extras,
         waivers,
         waves,
+        myRegistration,
         sponsors: [],
         tags: [],
         course: null,

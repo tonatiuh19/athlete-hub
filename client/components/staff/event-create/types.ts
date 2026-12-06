@@ -1,9 +1,17 @@
-import type { EventMediaAsset, StaffEventCategory } from "@shared/api";
+import type {
+  EventMediaAsset,
+  EventSponsor,
+  FeePresentation,
+  StaffEventCategory,
+} from "@shared/api";
+import type { EventExtraShowcaseItem } from "@/components/events/EventExtrasShowcase";
+import type { EventScheduleWaveItem } from "@/components/events/EventScheduleWavesList";
 
 export type EventCreateWizardStep =
   | "organizer"
   | "info"
   | "tickets"
+  | "extras"
   | "customize"
   | "publish";
 
@@ -11,6 +19,7 @@ export type EventCreateWizardStep =
 export const ORGANIZER_CREATE_WIZARD_STEPS: EventCreateWizardStep[] = [
   "info",
   "tickets",
+  "extras",
   "customize",
   "publish",
 ];
@@ -20,6 +29,7 @@ export const ADMIN_CREATE_WIZARD_STEPS: EventCreateWizardStep[] = [
   "organizer",
   "info",
   "tickets",
+  "extras",
   "customize",
   "publish",
 ];
@@ -65,8 +75,18 @@ export type EventCreatePreviewData = {
   media?: EventMediaAsset[];
   shortDescription?: string;
   description?: string;
+  /** "Reglamento y lineamientos" (rich HTML). */
+  rulesHtml?: string;
   subdomain?: string;
   organizerName?: string;
   organizerLogo?: string | null;
   categories: EventCreatePreviewCategory[];
+  /** Saved sponsors / start waves / add-ons so the preview matches the public page. */
+  sponsors?: EventSponsor[];
+  waves?: EventScheduleWaveItem[];
+  extras?: EventExtraShowcaseItem[];
+  serviceFeePercent?: number;
+  feePresentation?: FeePresentation;
+  /** Event IANA time zone — wave times render in it. */
+  timeZone?: string | null;
 };

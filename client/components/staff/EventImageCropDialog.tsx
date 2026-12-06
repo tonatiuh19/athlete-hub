@@ -125,6 +125,7 @@ export default function EventImageCropDialog({
                 key={`${imageSrc}-${aspectId}`}
                 imageSrc={imageSrc}
                 aspect={selectedAspect?.aspect}
+                fit={selectedAspect?.fit}
                 onCropAreaChange={handleCropAreaChange}
               />
             ) : (

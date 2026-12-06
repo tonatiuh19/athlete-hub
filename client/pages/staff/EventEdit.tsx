@@ -1,3 +1,4 @@
+import { buildClientFeeContext } from "@/utils/clientFeeContext";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFormik, type FormikProps } from "formik";
 import * as Yup from "yup";
@@ -14,6 +15,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useSectionDirtyRegistry } from "@/hooks/use-section-dirty-registry";
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
 import { useSpaLocationGuard } from "@/hooks/use-spa-location-guard";
+import { logger } from "@/utils/logger";
 import MetaHelmet from "@/components/MetaHelmet";
 import PortalErrorAlert from "@/components/athlete/PortalErrorAlert";
 import { type RichHtmlEditorHandle } from "@/components/blog/RichHtmlEditor";
@@ -284,7 +286,65 @@ export default function StaffEventEdit() {
   const [geoLegacySearchResolved, setGeoLegacySearchResolved] = useState(false);
   const [geoDirty, setGeoDirty] = useState(false);
   const [descriptionAssetsPending, setDescriptionAssetsPending] = useState(false);
-  const { setSectionDirty, anySectionDirty } = useSectionDirtyRegistry();
+  const { setSectionDirty: setSectionDirtyRaw, clearAllSectionDirty, anySectionDirty, flags: sectionDirtyFlags } =
+    useSectionDirtyRegistry();
+  const [sectionRemountKey, setSectionRemountKey] = useState(0);
+  /** False until first resetForm for this event — avoids Select write-back of defaults. */
+  /**
+   * Bumped whenever the saved event is (re)applied to Formik. The editor counts as hydrated
+   * for a generation once Formik's values match the saved event; that latch is set during
+   * render (not in an effect) so a commit whose passive effects React skips can't leave the
+   * detail sections permanently unmounted (seen on direct page loads of some events).
+   */
+  const [hydrationGen, setHydrationGen] = useState(0);
+  const [hydratedGen, setHydratedGen] = useState<number | null>(null);
+  const setSectionDirty = useCallback(
+    (key: string, dirty: boolean) => {
+      if (dirty) {
+        logger.warn("[EventEdit dirty] section → true", { key });
+      } else {
+        logger.debug("[EventEdit dirty] section → false", { key });
+      }
+      setSectionDirtyRaw(key, dirty);
+    },
+    [setSectionDirtyRaw],
+  );
+  const reportCategoriesDirty = useCallback(
+    (dirty: boolean) => setSectionDirty("categories", dirty),
+    [setSectionDirty],
+  );
+  const reportExtrasDirty = useCallback(
+    (dirty: boolean) => setSectionDirty("extras", dirty),
+    [setSectionDirty],
+  );
+  const reportSponsorsDirty = useCallback(
+    (dirty: boolean) => setSectionDirty("sponsors", dirty),
+    [setSectionDirty],
+  );
+  const reportFieldsDirty = useCallback(
+    (dirty: boolean) => setSectionDirty("fields", dirty),
+    [setSectionDirty],
+  );
+  const reportWaiversDirty = useCallback(
+    (dirty: boolean) => setSectionDirty("waivers", dirty),
+    [setSectionDirty],
+  );
+  const reportWavesDirty = useCallback(
+    (dirty: boolean) => setSectionDirty("waves", dirty),
+    [setSectionDirty],
+  );
+  const reportDiscountsDirty = useCallback(
+    (dirty: boolean) => setSectionDirty("discounts", dirty),
+    [setSectionDirty],
+  );
+  const reportFoliosDirty = useCallback(
+    (dirty: boolean) => setSectionDirty("folios", dirty),
+    [setSectionDirty],
+  );
+  const reportMediaDirty = useCallback(
+    (dirty: boolean) => setSectionDirty("media", dirty),
+    [setSectionDirty],
+  );
 
   const eventSchema = useMemo(
     () =>
@@ -455,9 +515,7 @@ export default function StaffEventEdit() {
   }, [scheduleWaves]);
 
   useEffect(() => {
-    if (eventCourse) {
-      setCourseDraft(eventCourse);
-    }
+    setCourseDraft(eventCourse ?? null);
   }, [eventCourse]);
 
   const event = eventDetail?.event;
@@ -652,6 +710,8 @@ export default function StaffEventEdit() {
     [eventSchema, formik.values],
   );
 
+  const courseDirty = isCoursePayloadDirty(courseDraft, eventCourse);
+
   const isEventEditDirty = useMemo(
     () =>
       formik.dirty ||
@@ -659,7 +719,7 @@ export default function StaffEventEdit() {
       Boolean(bannerPendingFile) ||
       descriptionAssetsPending ||
       geoDirty ||
-      isCoursePayloadDirty(courseDraft, eventCourse) ||
+      courseDirty ||
       anySectionDirty,
     [
       formik.dirty,
@@ -667,11 +727,87 @@ export default function StaffEventEdit() {
       bannerPendingFile,
       descriptionAssetsPending,
       geoDirty,
-      courseDraft,
-      eventCourse,
+      courseDirty,
       anySectionDirty,
     ],
   );
+
+  // TEMP diagnostic: identify which dirty contributor sticks true on load.
+  // Filter console by "[EventEdit dirty]". Remove after root cause is fixed.
+  useEffect(() => {
+    const changedFields: string[] = [];
+    if (formik.dirty) {
+      const initial = formik.initialValues as Record<string, unknown>;
+      const values = formik.values as Record<string, unknown>;
+      for (const key of Object.keys(values)) {
+        const a = initial[key];
+        const b = values[key];
+        if (a !== b && JSON.stringify(a) !== JSON.stringify(b)) {
+          changedFields.push(key);
+        }
+      }
+    }
+    const breakdown = {
+      isEventEditDirty,
+      formikDirty: formik.dirty,
+      changedFields,
+      sport: {
+        value: formik.values.sport_type_id,
+        initial: formik.initialValues.sport_type_id,
+      },
+      descriptionLen: {
+        value: String(formik.values.description ?? "").length,
+        initial: String(formik.initialValues.description ?? "").length,
+      },
+      location: {
+        value: {
+          city: formik.values.location_city,
+          state: formik.values.location_state,
+        },
+        initial: {
+          city: formik.initialValues.location_city,
+          state: formik.initialValues.location_state,
+        },
+      },
+      heroPendingFile: Boolean(heroPendingFile),
+      bannerPendingFile: Boolean(bannerPendingFile),
+      descriptionAssetsPending,
+      geoDirty,
+      courseDirty,
+      courseDraftNull: courseDraft == null,
+      eventCourseNull: eventCourse == null,
+      anySectionDirty,
+      sectionDirtyFlags,
+      tab,
+      eventId,
+      hydratedEventId: hydratedEventIdRef.current,
+    };
+    if (isEventEditDirty) {
+      logger.warn("[EventEdit dirty] STUCK/TRUE", breakdown);
+    } else {
+      logger.debug("[EventEdit dirty] clean", {
+        tab,
+        eventId,
+        sectionDirtyFlags,
+      });
+    }
+  }, [
+    isEventEditDirty,
+    formik.dirty,
+    formik.initialValues,
+    formik.values,
+    heroPendingFile,
+    bannerPendingFile,
+    descriptionAssetsPending,
+    geoDirty,
+    courseDirty,
+    courseDraft,
+    eventCourse,
+    anySectionDirty,
+    sectionDirtyFlags,
+    tab,
+    eventId,
+  ]);
 
   const { dialogOpen, discardIntent, confirmDiscard, cancelDiscard, requestNavigation, allowNavigationRef } =
     useUnsavedChangesGuard(isEventEditDirty);
@@ -709,16 +845,70 @@ export default function StaffEventEdit() {
       descriptionHtmlRef.current = values.description;
       setGeoDirty(false);
       setDescriptionAssetsPending(false);
+      logger.info("[EventEdit dirty] hydrate resetForm", {
+        eventId: savedEvent.id,
+        sport_type_id: values.sport_type_id,
+        status: values.status,
+        visibility: values.visibility,
+        descriptionLen: values.description.length,
+        location_state: values.location_state,
+      });
+      // Keep Selects unmounted until formik.values catch up (latched in render below).
+      setHydrationGen((g) => g + 1);
       void formikRef.current?.resetForm({ values });
     },
     [sportTypes],
   );
+
+  const discardEventEditChanges = useCallback(() => {
+    if (event) {
+      applySavedEventToForm(event);
+    }
+    if (heroPreviewUrl?.startsWith("blob:")) revokeBlobUrl(heroPreviewUrl);
+    if (bannerPreviewUrl?.startsWith("blob:")) revokeBlobUrl(bannerPreviewUrl);
+    setHeroPendingFile(null);
+    setBannerPendingFile(null);
+    setHeroPreviewUrl(
+      event?.hero_image_url ? normalizeCdnUploadUrl(event.hero_image_url) : null,
+    );
+    setBannerPreviewUrl(
+      event?.banner_image_url
+        ? normalizeCdnUploadUrl(event.banner_image_url)
+        : null,
+    );
+    for (const url of descriptionPendingByUrlRef.current.keys()) {
+      revokeBlobUrl(url);
+    }
+    descriptionPendingByUrlRef.current.clear();
+    sponsorPendingRef.current.clear();
+    mediaPendingRef.current.clear();
+    setDescriptionAssetsPending(false);
+    setGeoDirty(false);
+    geoUserTouchedRef.current = false;
+    setCourseDraft(eventCourse ?? null);
+    clearAllSectionDirty();
+    // Remount nested section Formiks so draft edits are dropped with the main form.
+    setSectionRemountKey((n) => n + 1);
+  }, [
+    event,
+    eventCourse,
+    applySavedEventToForm,
+    heroPreviewUrl,
+    bannerPreviewUrl,
+    clearAllSectionDirty,
+  ]);
+
+  const handleConfirmDiscard = useCallback(() => {
+    discardEventEditChanges();
+    confirmDiscard();
+  }, [discardEventEditChanges, confirmDiscard]);
 
   useEffect(() => {
     geoUserTouchedRef.current = false;
     geoPickerHydratedRef.current = null;
     setGeoDirty(false);
     setDescriptionAssetsPending(false);
+    setHydrationGen((g) => g + 1);
     if (isNew) {
       hydratedEventIdRef.current = null;
       return;
@@ -731,15 +921,48 @@ export default function StaffEventEdit() {
   useEffect(() => {
     if (isNew || !event?.id) return;
     if (hydratedEventIdRef.current === event.id) return;
+    // Wait for sport catalog so the sport Select mounts with a matching item.
+    if (sportTypes.length === 0) return;
     hydratedEventIdRef.current = event.id;
     applySavedEventToForm(event);
-  }, [isNew, event, applySavedEventToForm]);
+  }, [isNew, event, applySavedEventToForm, sportTypes.length]);
+
+  // Mount Selects only once formik.values match the saved event (after resetForm commit).
+  const savedValuesInForm =
+    !isNew &&
+    event?.id != null &&
+    hydratedEventIdRef.current === event.id &&
+    formik.values.sport_type_id === event.sport_type_id &&
+    formik.values.status === event.status &&
+    formik.values.visibility === event.visibility;
+  if (savedValuesInForm && hydratedGen !== hydrationGen) {
+    logger.info("[EventEdit dirty] editorHydrated — mounting Selects", {
+      sport_type_id: formik.values.sport_type_id,
+      status: formik.values.status,
+      visibility: formik.values.visibility,
+      formikDirty: formik.dirty,
+    });
+    setHydratedGen(hydrationGen);
+  }
+  const editorHydrated = !isNew && hydratedGen === hydrationGen;
+  /** Section keys change per hydration so nested section Formiks pick up the saved drafts. */
+  const sectionKey = `${sectionRemountKey}-${hydratedGen ?? "pending"}`;
 
   useEffect(() => {
+    if (!isNew) return;
     if (sportTypes.length === 0) return;
     if (formik.values.sport_type_id > 0) return;
-    void formik.setFieldValue("sport_type_id", sportTypes[0]!.id);
-  }, [sportTypes, formik.values.sport_type_id, formik]);
+    const nextId = sportTypes[0]!.id;
+    logger.warn("[EventEdit dirty] create sport default resetForm", {
+      nextId,
+      current: formik.values.sport_type_id,
+    });
+    void formik.resetForm({
+      values: { ...formik.values, sport_type_id: nextId },
+    });
+    // Only default sport on create; never race edit hydrate.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: avoid formik object identity churn
+  }, [isNew, sportTypes, formik.values.sport_type_id, formik.resetForm]);
 
   useEffect(() => {
     if (!isNew) return;
@@ -796,11 +1019,19 @@ export default function StaffEventEdit() {
       if (!match) return;
       setGeoStateId(match.state_id);
       setGeoCityId(match.id);
-      void formik.setFieldValue("location_state", match.state_name);
+      const current = formikRef.current;
+      if (!current) return;
+      logger.warn("[EventEdit dirty] geo legacy location_state resetForm", {
+        state: match.state_name,
+        before: current.values.location_state,
+      });
+      // Rebase initial values so catalog state fill does not trip unsaved guard.
+      void current.resetForm({
+        values: { ...current.values, location_state: match.state_name },
+      });
     });
   }, [
     dispatch,
-    formik,
     isNew,
     event?.id,
     event?.location_city,
@@ -1086,11 +1317,19 @@ export default function StaffEventEdit() {
         sportSlug: sportTypeForPreview?.slug,
         organizerName: organizerPreviewName,
         organizerLogo: null,
+        sponsors: eventSponsors,
+        scheduleWaves,
+        extras: eventDetail?.extras,
+        feePresentation: effectiveFeePresentation,
       }),
     [
       formik.values,
       event,
       eventDetail?.categories,
+      eventSponsors,
+      scheduleWaves,
+      eventDetail?.extras,
+      effectiveFeePresentation,
       previewGallery,
       heroPreviewUrl,
       bannerPreviewUrl,
@@ -1156,20 +1395,32 @@ export default function StaffEventEdit() {
       : t("staffPortal.eventEdit.publish")
     : t("staffPortal.eventEdit.submitForApproval");
 
-  const handleSaveSponsors = async (sponsors: EventSponsorInput[]) => {
-    if (!eventId || !role) return;
+  /** Returns false when a logo upload failed (pending files are kept so the user can retry). */
+  const handleSaveSponsors = async (sponsors: EventSponsorInput[]): Promise<boolean> => {
+    if (!eventId || !role) return false;
     setUploadingAssets(true);
     try {
       const next = [...sponsors];
       for (const [index, file] of sponsorPendingRef.current.entries()) {
-        const prepared = await prepareEventImageFile(file, "sponsor");
-        const url = await uploadEventAssetToCdn(
-          prepared,
-          `event_${eventId}_sponsor_${index}`,
-          isAdmin,
-          "sponsor",
-        );
-        if (next[index]) next[index] = { ...next[index], logo_url: url };
+        try {
+          const prepared = await prepareEventImageFile(file, "sponsor");
+          const url = await uploadEventAssetToCdn(
+            prepared,
+            `event_${eventId}_sponsor_${index}`,
+            isAdmin,
+            "sponsor",
+          );
+          if (next[index]) next[index] = { ...next[index], logo_url: url };
+        } catch (err) {
+          logger.error("[EventEdit] sponsor logo upload failed", { index, err });
+          toast({
+            title: t("staffPortal.eventEdit.sponsorUploadFailed", {
+              name: next[index]?.name?.trim() || `#${index + 1}`,
+            }),
+            variant: "destructive",
+          });
+          return false;
+        }
       }
       sponsorPendingRef.current.clear();
       setSponsorDrafts(next);
@@ -1180,6 +1431,7 @@ export default function StaffEventEdit() {
           sponsors: next.filter((s) => s.name.trim()),
         }),
       );
+      return true;
     } finally {
       setUploadingAssets(false);
     }
@@ -1573,11 +1825,13 @@ export default function StaffEventEdit() {
           ) : null}
         </TabsContent>
 
-          {EVENT_EDIT_DETAIL_SECTIONS.filter((section) =>
-            visibleEditTabs.has(section),
-          ).map((section) => (
+          {editorHydrated
+            ? EVENT_EDIT_DETAIL_SECTIONS.filter((section) =>
+                visibleEditTabs.has(section),
+              ).map((section) => (
             <TabsContent key={section} value={section} className="mt-0" forceMount>
               <EventEditDetailsForm
+                key={`details-${section}-${sectionKey}`}
                 section={section}
                 formik={formik}
                 t={t}
@@ -1599,6 +1853,10 @@ export default function StaffEventEdit() {
                 effectiveFeePresentation={effectiveFeePresentation}
                 eventOrganizerStripeReady={Boolean(eventOrganizerStripeReady)}
                 onFeePresentationChange={handleFeePresentationChange}
+                feePlan={event?.fee_plan ?? null}
+                checkoutProcessor={
+                  event?.organizer_payout_rail === "mercadopago" ? "mercadopago" : "stripe"
+                }
                 heroPreviewUrl={heroPreviewUrl}
                 bannerPreviewUrl={bannerPreviewUrl}
                 onHeroSelectFile={(file) => {
@@ -1633,19 +1891,26 @@ export default function StaffEventEdit() {
                 uploadingAssets={uploadingAssets}
               />
             </TabsContent>
-          ))}
+          ))
+            : null}
 
           {!isNew ? (
             <TabsContent value="categories" className="mt-0 space-y-4" forceMount>
               {eventId ? (
                 <StaffEventCategoriesSection
+                  key={`categories-${sectionKey}`}
                   eventId={eventId}
                   categories={eventDetail?.categories ?? []}
                   canManage={canManageCategories}
                   staffRole={staffRole}
                   feePresentation={effectiveFeePresentation}
                   serviceFeePercent={staffServiceFeePercent}
-                  onDirtyChange={(dirty) => setSectionDirty("categories", dirty)}
+                  feeContext={buildClientFeeContext({
+                    feePlan: event?.fee_plan ?? null,
+                    checkoutProcessor:
+                      event?.organizer_payout_rail === "mercadopago" ? "mercadopago" : "stripe",
+                  })}
+                  onDirtyChange={reportCategoriesDirty}
                 />
               ) : null}
             </TabsContent>
@@ -1655,12 +1920,13 @@ export default function StaffEventEdit() {
             <TabsContent value="extras" className="mt-0 space-y-4" forceMount>
               {eventId ? (
                 <StaffEventExtrasSection
+                  key={`extras-${sectionKey}`}
                   eventId={eventId}
                   extras={eventDetail?.extras ?? []}
                   categories={eventDetail?.categories ?? []}
                   canManage={canManageCategories}
                   staffRole={staffRole}
-                  onDirtyChange={(dirty) => setSectionDirty("extras", dirty)}
+                  onDirtyChange={reportExtrasDirty}
                 />
               ) : null}
             </TabsContent>
@@ -1669,6 +1935,7 @@ export default function StaffEventEdit() {
           {canManageSponsors ? (
             <TabsContent value="sponsors" className="mt-0 space-y-4" forceMount>
               <EventEditSponsorsSection
+                key={`sponsors-${sectionKey}`}
                 initialSponsors={sponsorDrafts}
                 sponsorPendingRef={sponsorPendingRef}
                 sponsorsError={sponsorsError}
@@ -1678,7 +1945,7 @@ export default function StaffEventEdit() {
                 onSave={handleSaveSponsors}
                 createBlobPreviewUrl={createBlobPreviewUrl}
                 t={t}
-                onDirtyChange={(dirty) => setSectionDirty("sponsors", dirty)}
+                onDirtyChange={reportSponsorsDirty}
               />
             </TabsContent>
           ) : null}
@@ -1686,6 +1953,7 @@ export default function StaffEventEdit() {
           {canManageCategories ? (
             <TabsContent value="fields" className="mt-0 space-y-4" forceMount>
               <EventEditFieldsSection
+                key={`fields-${sectionKey}`}
                 eventId={eventId}
                 initialFields={fieldDrafts}
                 categories={eventDetail?.categories ?? []}
@@ -1693,7 +1961,7 @@ export default function StaffEventEdit() {
                 savingFields={savingFields}
                 onSave={handleSaveFields}
                 t={t}
-                onDirtyChange={(dirty) => setSectionDirty("fields", dirty)}
+                onDirtyChange={reportFieldsDirty}
               />
             </TabsContent>
           ) : null}
@@ -1702,12 +1970,17 @@ export default function StaffEventEdit() {
             <TabsContent value="waiver" className="mt-0 space-y-4" forceMount>
               {eventId ? (
                 <StaffEventWaiversSection
+                  key={`waivers-${sectionKey}`}
                   eventId={eventId}
                   waivers={eventWaivers}
                   canManage={canManageCategories}
                   staffRole={staffRole}
                   isAdmin={isAdmin}
-                  onDirtyChange={(dirty) => setSectionDirty("waivers", dirty)}
+                  categories={(eventDetail?.categories ?? []).map((c) => ({
+                    id: c.id,
+                    name: c.name,
+                  }))}
+                  onDirtyChange={reportWaiversDirty}
                 />
               ) : null}
             </TabsContent>
@@ -1716,13 +1989,15 @@ export default function StaffEventEdit() {
           {canManageCategories ? (
             <TabsContent value="waves" className="mt-0 space-y-4" forceMount>
               <EventEditWavesSection
+                key={`waves-${sectionKey}`}
                 initialWaves={waveDrafts}
                 categories={eventDetail?.categories ?? []}
                 wavesError={wavesError}
                 savingWaves={savingWaves}
                 onSave={handleSaveWaves}
                 t={t}
-                onDirtyChange={(dirty) => setSectionDirty("waves", dirty)}
+                onDirtyChange={reportWavesDirty}
+                eventStartDate={event?.start_date ?? null}
               />
             </TabsContent>
           ) : null}
@@ -1757,6 +2032,7 @@ export default function StaffEventEdit() {
           {canManageCategories ? (
             <TabsContent value="discounts" className="mt-0 space-y-4" forceMount>
               <EventEditDiscountsSection
+                key={`discounts-${sectionKey}`}
                 discountCodes={discountCodes}
                 discountCodesError={discountCodesError}
                 savingDiscountCode={savingDiscountCode}
@@ -1784,7 +2060,7 @@ export default function StaffEventEdit() {
                   );
                 }}
                 t={t}
-                onDirtyChange={(dirty) => setSectionDirty("discounts", dirty)}
+                onDirtyChange={reportDiscountsDirty}
               />
             </TabsContent>
           ) : null}
@@ -1822,6 +2098,7 @@ export default function StaffEventEdit() {
                 </Button>
               </div>
               <StaffEventFolioSegmentsSection
+                key={`folios-${sectionKey}`}
                 eventId={eventId}
                 segments={folioSegments}
                 categories={eventDetail?.categories ?? []}
@@ -1830,7 +2107,7 @@ export default function StaffEventEdit() {
                 error={folioSegmentsError}
                 onSave={handleSaveFolioSegments}
                 t={t}
-                onDirtyChange={(dirty) => setSectionDirty("folios", dirty)}
+                onDirtyChange={reportFoliosDirty}
               />
             </TabsContent>
           ) : null}
@@ -1870,6 +2147,7 @@ export default function StaffEventEdit() {
           {canManageCategories ? (
             <TabsContent value="media" className="mt-0 space-y-4" forceMount>
               <EventEditMediaSection
+                key={`media-${sectionKey}`}
                 initialMedia={mediaDrafts}
                 mediaPendingRef={mediaPendingRef}
                 eventMediaError={eventMediaError}
@@ -1882,7 +2160,7 @@ export default function StaffEventEdit() {
                 createBlobPreviewUrl={createBlobPreviewUrl}
                 revokeBlobUrl={revokeBlobUrl}
                 t={t}
-                onDirtyChange={(dirty) => setSectionDirty("media", dirty)}
+                onDirtyChange={reportMediaDirty}
               />
             </TabsContent>
           ) : null}
@@ -1890,7 +2168,7 @@ export default function StaffEventEdit() {
       <EventEditDiscardDialog
         open={dialogOpen}
         intent={discardIntent}
-        onConfirm={confirmDiscard}
+        onConfirm={handleConfirmDiscard}
         onCancel={cancelDiscard}
       />
     </EventEditorLayout>

@@ -179,6 +179,17 @@ export default function EventRegisterSidebar({
               >
                 {t("eventDetail.completePayment")}
               </Button>
+              {/* A pending single checkout must not block buying for a group. */}
+              {canGroupRegister && onGroupRegister ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  onClick={onGroupRegister}
+                >
+                  {t("eventDetail.registerGroupCta")}
+                </Button>
+              ) : null}
             </div>
           ) : (
             <div className="space-y-3">

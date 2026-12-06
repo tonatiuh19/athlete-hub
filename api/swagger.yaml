@@ -41,6 +41,10 @@ paths:
     get:
       tags: [Simulation]
       summary: Load a gated simulation event for test checkout
+      description: |
+        Athlete auth optional. When a valid athlete Bearer token is sent, `myRegistration`
+        carries the athlete's confirmed registration for this simulation (same shape as the
+        public event detail), so wizards can skip "include me" for an already-registered buyer.
       parameters:
         - in: path
           name: token
@@ -48,7 +52,7 @@ paths:
           schema: { type: string }
       responses:
         "200":
-          description: Simulation event payload (categories, fields, test cards)
+          description: Simulation event payload (categories, fields, waivers, extras, test cards, myRegistration)
         "404":
           description: Not found
   /sim/{token}/stripe-config:
@@ -162,17 +166,105 @@ paths:
                   hasSocialLogin:
                     type: boolean
 
-  /auth/athlete/register:
+  /auth/athlete/request-otp:
     post:
       tags: [Auth]
-      summary: Register athlete with email and password
+      summary: Send passwordless login OTP to an existing athlete email
+      description: >
+        Accepts optional `locale` (`es`|`en`) and/or `Accept-Language`.
+        Errors return localized `error` plus stable `code` (see LocalizedError).
+        Existing accounts prefer DB `preferred_language` over body locale for OTP email language.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [email, firstName, lastName, password, dateOfBirth]
+              required: [email]
+              properties:
+                email:
+                  type: string
+                locale:
+                  $ref: '#/components/schemas/AppLocale'
+      responses:
+        "200":
+          description: Code sent
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/LocalizedSuccess'
+                  - type: object
+                    properties:
+                      ok:
+                        type: boolean
+                      email:
+                        type: string
+        "404":
+          description: No account for email
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocalizedError'
+        "409":
+          description: Social-only account — use Clerk OAuth
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocalizedError'
+        "429":
+          description: Rate limited
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocalizedError'
+
+  /auth/athlete/verify-otp:
+    post:
+      tags: [Auth]
+      summary: Verify athlete email OTP and issue session
+      description: >
+        Optional `locale`. Errors use LocalizedError (`error` + `code`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, code]
+              properties:
+                email:
+                  type: string
+                code:
+                  type: string
+                locale:
+                  $ref: '#/components/schemas/AppLocale'
+      responses:
+        "200":
+          description: Session token returned
+        "401":
+          description: Invalid or expired code
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocalizedError'
+
+  /auth/athlete/register:
+    post:
+      tags: [Auth]
+      summary: Register athlete (passwordless OTP by default; password optional for legacy)
+      description: >
+        Omitting `password` creates the athlete and emails a one-time code
+        (`requiresOtp: true`). Providing a password issues a session immediately (legacy).
+        Optional `locale` sets `preferred_language` for new accounts and localizes validation
+        errors (`names_required`, `date_of_birth_required`, `invalid_gender`, `password_policy`, etc.).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, firstName, lastName, dateOfBirth]
               properties:
                 email:
                   type: string
@@ -182,6 +274,7 @@ paths:
                   type: string
                 password:
                   type: string
+                  description: Optional — omit for passwordless OTP signup
                 dateOfBirth:
                   type: string
                   format: date
@@ -189,14 +282,52 @@ paths:
                 gender:
                   type: string
                   enum: [male, female, other, prefer_not_to_say]
+                  description: Apps collect only male/female; other / prefer_not_to_say are accepted for legacy data.
+                locale:
+                  $ref: '#/components/schemas/AppLocale'
+                theme:
+                  $ref: '#/components/schemas/AppTheme'
       responses:
         "200":
-          description: Session token returned
+          description: Session token, or requiresOtp payload for passwordless signup
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  requiresOtp:
+                    type: boolean
+                  email:
+                    type: string
+                  message:
+                    type: string
+                    description: Localized success text when requiresOtp
+                  code:
+                    type: string
+                    example: verification_code_sent
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocalizedError'
+        "409":
+          description: Account exists / social-only
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocalizedError'
 
   /auth/athlete/login:
     post:
       tags: [Auth]
-      summary: Athlete email/password login
+      summary: Athlete email/password login (legacy)
+      description: >
+        Prefer `request-otp` / `verify-otp`. If `password_hash` is null, responds with
+        `otp_required` and emails a login OTP (social-only → `social_account_exists`).
+        Optional `locale`. Errors return LocalizedError.
       requestBody:
         required: true
         content:
@@ -209,24 +340,62 @@ paths:
                   type: string
                 password:
                   type: string
+                locale:
+                  $ref: '#/components/schemas/AppLocale'
       responses:
         "200":
           description: Session token returned
         "403":
-          description: Password not set — reset email sent
+          description: Passwordless account — OTP emailed (`otp_required`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocalizedError'
+        "409":
+          description: Social-only account — use Clerk OAuth
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocalizedError'
 
   /auth/athlete/forgot-password:
     post:
       tags: [Auth]
-      summary: Request athlete password reset email
+      summary: Request athlete password reset or login OTP
+      description: >
+        Password accounts receive a reset code. Passwordless accounts receive a login OTP
+        (same as request-otp). Social-only accounts get a generic ok with no email.
+        Optional `locale`. Success message is localized (`forgot_password_instructions_sent`).
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                locale:
+                  $ref: '#/components/schemas/AppLocale'
       responses:
         "200":
           description: Always returns ok (no email enumeration)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/LocalizedSuccess'
+                  - type: object
+                    properties:
+                      ok:
+                        type: boolean
 
   /auth/athlete/reset-password:
     post:
       tags: [Auth]
       summary: Reset athlete password with email and 6-digit code from email
+      description: >
+        Optional `locale`. Validation errors use LocalizedError codes such as
+        `reset_code_required`, `password_policy`, `invalid_or_expired_reset_code`.
       requestBody:
         required: true
         content:
@@ -242,9 +411,17 @@ paths:
                   pattern: "^\\d{6}$"
                 password:
                   type: string
+                locale:
+                  $ref: '#/components/schemas/AppLocale'
       responses:
         "200":
           description: Password updated; may return session token
+        "400":
+          description: Validation or invalid reset code
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocalizedError'
 
   /auth/organizer/request-otp:
     post:
@@ -314,6 +491,8 @@ paths:
       responses:
         "200":
           description: Updated admin profile
+        "400":
+          description: No fields, or invalid preferred_language / preferred_theme (strictly validated, never coerced)
 
   /auth/admin/avatar:
     post:
@@ -363,9 +542,14 @@ paths:
                 preferred_language:
                   type: string
                   enum: [es, en]
+                preferred_theme:
+                  type: string
+                  enum: [light, dark, system]
       responses:
         "200":
           description: Updated organizer member profile
+        "400":
+          description: No fields, or invalid preferred_language / preferred_theme (strictly validated, never coerced)
 
   /auth/organizer/avatar:
     post:
@@ -520,8 +704,10 @@ paths:
                 locale:
                   type: string
                   description: >
-                    UI locale from the signup form (es|en). Drives welcome-email
-                    language and owner preferred_language. Falls back to
+                    UI locale from the signup form (es|en). Stored as the owner's
+                    preferred_language, which drives the welcome email sent after
+                    the owner's first successful code verification
+                    (POST /api/auth/staff/verify-otp). Falls back to
                     Accept-Language when omitted.
                 intake:
                   type: object
@@ -610,6 +796,11 @@ paths:
           in: query
           schema:
             type: string
+        - name: organizer
+          in: query
+          description: Organizer slug (exact match)
+          schema:
+            type: string
         - name: city
           in: query
           schema:
@@ -637,10 +828,12 @@ paths:
           description: Inclusive end of date range (compared by calendar day). Inverted ranges are normalized automatically.
         - name: minPrice
           in: query
+          description: Minimum "from" price in cents (athlete-facing, fees included)
           schema:
             type: number
         - name: maxPrice
           in: query
+          description: Maximum "from" price in cents (athlete-facing, fees included)
           schema:
             type: number
         - name: sort
@@ -767,7 +960,8 @@ paths:
       summary: Resolve vanity host to canonical /events/{slug} path
       description: >
         Returns published/completed non-simulation events with visibility
-        public or unlisted. Private events and drafts return 404.
+        public or unlisted. Reserved-but-unpublished vanity hosts return 404
+        with code `not_live`; unknown hosts return code `not_found`.
       parameters:
         - name: subdomain
           in: path
@@ -782,15 +976,32 @@ paths:
               schema:
                 $ref: "#/components/schemas/EventSubdomainResolveResponse"
         "404":
-          description: Not found
+          description: Not found or not live yet
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                    enum: [not_found, not_live]
+                  status:
+                    type: string
+                  visibility:
+                    type: string
 
   /search/suggest:
     get:
       tags: [Marketplace]
-      summary: Unified autocomplete for events, cities, and sports
+      summary: Unified autocomplete for events, cities, sports, and organizers
       description: |
         City suggestions include published event locations and matches from the
         INEGI municipio catalog (geo_cities), with geoCityId when available.
+        `organizers` lists up to 3 organizers with published public events whose
+        name matches (slug, name, logo_url, event_count); use the slug with
+        GET /events?organizer=.
       parameters:
         - name: q
           in: query
@@ -802,6 +1013,34 @@ paths:
         "200":
           description: Grouped search suggestions
 
+  /waivers/{waiverId}/pdf:
+    get:
+      tags: [Marketplace]
+      summary: Waiver PDF bytes (same-origin) for the in-wizard viewer
+      description: |
+        Streams the active waiver's PDF from an allowlisted host (Triboo CDN /
+        triboosport.com) so pdf.js can render it without CORS. Looked up by id
+        only; arbitrary URLs are never fetched. Cached for 1 hour.
+      parameters:
+        - name: waiverId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: PDF document
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: Invalid waiver id
+        "404":
+          description: Waiver not found, inactive, or PDF host not allowed
+        "502":
+          description: Upstream PDF unavailable or not a valid PDF
   /events/{slug}:
     get:
       tags: [Marketplace]
@@ -874,6 +1113,7 @@ paths:
                   type: string
                   enum: [male, female, other, prefer_not_to_say]
                   nullable: true
+                  description: Apps collect only male/female; other / prefer_not_to_say are accepted for legacy data.
                 shirt_size:
                   type: string
                   enum: [XS, S, M, L, XL, XXL]
@@ -900,7 +1140,11 @@ paths:
   /athlete/preferences:
     patch:
       tags: [Athlete]
-      summary: Update athlete preferences (language)
+      summary: Update athlete preferences (language and/or theme)
+      description: >
+        Send preferred_language and/or preferred_theme. Values are validated strictly —
+        anything else returns 400 (preferred_language_invalid / preferred_theme_invalid)
+        instead of being coerced to a default.
       security:
         - bearerAuth: []
       requestBody:
@@ -912,9 +1156,14 @@ paths:
                 preferred_language:
                   type: string
                   enum: [es, en]
+                preferred_theme:
+                  type: string
+                  enum: [light, dark, system]
       responses:
         "200":
-          description: Preferences updated
+          description: Preferences updated (echoes the saved fields)
+        "400":
+          description: Missing both fields, or an invalid language/theme value
 
   /athlete/registrations:
     get:
@@ -997,7 +1246,10 @@ paths:
         - bearerAuth: []
       responses:
         "200":
-          description: Active waitlist entries with event and category info
+          description: |
+            Active waitlist entries with event and category info. For simulation events,
+            `simulation_access_token` is included so the athlete can open the private page
+            (`/events/sim/{token}`) to claim an offered spot; null for live events.
 
   /athlete/results:
     get:
@@ -1237,6 +1489,61 @@ paths:
         "200":
           description: Achievements list
 
+  /athlete/registrations/{publicUuid}/waivers/resign:
+    post:
+      tags: [Athlete]
+      summary: Re-sign outdated event waivers for a confirmed registration
+      description: >
+        Validates and stores waiver signatures, regenerates stamped acceptance PDFs,
+        and emails the athlete the updated certificates when stamp succeeds.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: publicUuid
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [waiverSignatures]
+              properties:
+                waiverSignatures:
+                  type: array
+                  items:
+                    type: object
+                    required: [waiverId, signature]
+                    properties:
+                      waiverId:
+                        type: integer
+                      signature:
+                        type: string
+                        description: ACCEPTED checkbox token or typed name (≥3 chars)
+                      waiverVersion:
+                        type: integer
+      responses:
+        "200":
+          description: Waivers re-signed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  acceptancePdfsAttached:
+                    type: integer
+                    description: Count of stamped PDFs emailed (0 if stamp failed)
+        "400":
+          description: Invalid signatures or registration not eligible
+        "404":
+          description: Registration not found
+
   /athlete/registrations/{publicUuid}/transfer:
     post:
       tags: [Athlete]
@@ -1302,6 +1609,13 @@ paths:
               type: object
               required: [idempotencyKey]
               properties:
+                paymentMethod:
+                  type: string
+                  enum: [card, oxxo, spei]
+                  description: |
+                    v2 fee-plan events only. Method the fee is priced for (processor fees
+                    differ per method). Ignored for legacy events; disabled methods fall back to card.
+                    Mercado Pago checkouts are priced at the highest enabled method rate.
                 categoryId:
                   type: integer
                   description: Required for single-ticket checkout (omit when using lineItems)
@@ -1337,6 +1651,8 @@ paths:
                             format: date
                           gender:
                             type: string
+                            enum: [male, female]
+                            description: Required for guests — male or female (awards, gender categories, shirt cuts).
                       guardianRelationship:
                         type: string
                       categoryId:
@@ -1395,10 +1711,23 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RegistrationCheckoutResponse"
+        "400":
+          description: |
+            Validation error. Group orders return `code: invalid_participant_email` when a guest or
+            "has account" email is malformed.
         "401":
           description: Unauthorized
+        "403":
+          description: |
+            Group order: a participant does not meet the category age/gender rules.
+            Body `{ error, code: "participant_not_eligible", participant, category }` —
+            clients localize from `code` and interpolate `participant` / `category`.
         "409":
-          description: Already registered, sold out, or waitlist available (code waitlist_available)
+          description: |
+            Already registered, sold out, or waitlist available (code waitlist_available).
+            Group orders whose demand exceeds a category's remaining capacity return
+            `code` = `waitlist_available` (waitlist enabled) or `category_sold_out`, plus
+            `categoryId` and `category` (name) so clients can say which category is full.
 
   /events/{slug}/register/checkout/msi-plan:
     post:
@@ -1448,6 +1777,244 @@ paths:
         "409":
           description: Payment no longer editable
 
+  /events/{slug}/register/checkout/payment-method:
+    post:
+      tags: [Marketplace]
+      summary: Switch a pending v2 checkout between card, OXXO and SPEI (Stripe rail)
+      description: |
+        Reprices the pending payment for the selected method (Triboo fee + IVA locked at
+        checkout create, processor fee + IVA recalculated with gross-up), cancels the
+        current PaymentIntent and returns a new client secret locked to that method.
+        Rejected once an OXXO voucher / SPEI reference was issued.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [paymentPublicUuid, paymentMethod]
+              properties:
+                paymentPublicUuid:
+                  type: string
+                paymentMethod:
+                  type: string
+                  enum: [card, oxxo, spei]
+      responses:
+        "200":
+          description: Repriced checkout session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegistrationCheckoutResponse"
+        "400":
+          description: Method disabled, legacy event, or non-Stripe checkout
+        "401":
+          description: Unauthorized
+        "404":
+          description: Payment not found
+        "409":
+          description: Payment no longer editable (voucher / transfer already issued)
+
+  /events/{slug}/register/checkout/async-issued:
+    post:
+      tags: [Marketplace]
+      summary: Report that an OXXO voucher / SPEI CLABE was issued — holds the spot(s)
+      description: |
+        Server verifies with Stripe that the PaymentIntent is in requires_action with
+        oxxo_display_details or display_bank_transfer_instructions, then reserves the order's
+        spots in payment_capacity_holds until the voucher expires (default 3 days). Holds are
+        released when the payment succeeds, fails / is canceled, or the method is switched.
+        Also triggered by the payment_intent.requires_action webhook as a backup.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [paymentPublicUuid]
+              properties:
+                paymentPublicUuid: { type: string }
+      responses:
+        "200":
+          description: Whether a hold was created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  held: { type: boolean }
+        "404": { description: Payment not found }
+
+  /fee-plans/default:
+    get:
+      tags: [Marketplace]
+      summary: Current default fee plan (public pricing page calculator)
+      responses:
+        "200":
+          description: Default plan or null
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  plan:
+                    nullable: true
+                    allOf:
+                      - $ref: "#/components/schemas/FeePlan"
+
+  /admin/fee-plans:
+    get:
+      tags: [Admin]
+      summary: List fee plans (all versions) with event counts
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Fee plans
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  plans:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: "#/components/schemas/FeePlan"
+                        - type: object
+                          properties:
+                            isDefault: { type: boolean }
+                            archivedAt: { type: string, format: date-time, nullable: true }
+                            supersedesPlanId: { type: integer, nullable: true }
+                            eventCount: { type: integer }
+                            createdAt: { type: string, format: date-time }
+    post:
+      tags: [Admin]
+      summary: Create a new fee plan version (plans are immutable)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, name, tribooPercent, tribooFixedCents]
+              properties:
+                code: { type: string, pattern: "^[a-z0-9_]{2,64}$" }
+                name: { type: string }
+                tribooPercent: { type: number }
+                tribooFixedCents: { type: integer, description: Per participant, before IVA }
+                ivaRate: { type: number, default: 0.16 }
+                processorRates: { $ref: "#/components/schemas/ProcessorRates" }
+                supersedesPlanId: { type: integer, nullable: true }
+                makeDefault: { type: boolean }
+      responses:
+        "201":
+          description: Created plan
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  plan: { $ref: "#/components/schemas/FeePlan" }
+        "400":
+          description: Invalid plan
+
+  /admin/fee-plans/{planId}/default:
+    post:
+      tags: [Admin]
+      summary: Make plan the default for newly created events
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: planId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200": { description: OK }
+        "404": { description: Not found }
+
+  /admin/fee-plans/{planId}/archive:
+    post:
+      tags: [Admin]
+      summary: Archive a plan (events already using it keep it)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: planId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200": { description: OK }
+        "404": { description: Not found }
+
+  /admin/events/{eventId}/fee-plan:
+    put:
+      tags: [Admin]
+      summary: Assign a fee plan to an event (null = legacy percentage). Past payments keep their snapshot.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                feePlanId: { type: integer, nullable: true }
+      responses:
+        "200": { description: OK }
+        "400": { description: Plan not found }
+        "404": { description: Event not found }
+
+  /admin/organizers/{organizerId}/fee-plan:
+    put:
+      tags: [Admin]
+      summary: Custom fee plan for an organizer's future events (null = platform default)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: organizerId
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                feePlanId: { type: integer, nullable: true }
+      responses:
+        "200": { description: OK }
+        "400": { description: Plan not found }
+        "404": { description: Organizer not found }
+
   /events/{slug}/discount/validate:
     post:
       tags: [Marketplace]
@@ -1471,11 +2038,21 @@ paths:
                   type: string
                 categoryId:
                   type: integer
+                simulationToken:
+                  type: string
+                  description: |
+                    Required to validate codes on a simulation event (`is_simulation=1`);
+                    can also be sent as the `x-simulation-token` header. Without it only
+                    published live events are matched.
       responses:
         "200":
           description: Discount preview with adjusted price breakdown
         "400":
-          description: Invalid or inapplicable discount code
+          description: |
+            Invalid or inapplicable discount code. Body: `{ error, code }` — `error` is
+            localized (Accept-Language); `code` is one of `discount_code_required`,
+            `invalid_discount_code`, `discount_limit_reached` (also returned by
+            single and group checkout when a code is rejected).
 
   /events/{slug}/waitlist:
     post:
@@ -1499,6 +2076,9 @@ paths:
               properties:
                 categoryId:
                   type: integer
+                simulationToken:
+                  type: string
+                  description: Required to join the waitlist of a simulation event (or `x-simulation-token` header).
       responses:
         "201":
           description: Waitlist entry created
@@ -2006,7 +2586,7 @@ paths:
   /organizer/events/{eventId}/waivers:
     get:
       tags: [Organizer]
-      summary: List event waivers
+      summary: List event waivers (HTML/PDF, audience adult|minor|all, optional category_ids)
       security:
         - bearerAuth: []
       parameters:
@@ -2017,10 +2597,10 @@ paths:
             type: integer
       responses:
         "200":
-          description: Waivers list
+          description: Waivers list (includes audience, category_ids, pdf_url, content_type)
     put:
       tags: [Organizer]
-      summary: Publish new waiver version
+      summary: Sync event waivers (version bump on edit; audience + category targeting)
       security:
         - bearerAuth: []
       parameters:
@@ -2029,6 +2609,30 @@ paths:
           required: true
           schema:
             type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                waivers:
+                  type: array
+                  items:
+                    type: object
+                    required: [title]
+                    properties:
+                      id: { type: integer }
+                      title: { type: string }
+                      content_html: { type: string }
+                      pdf_url: { type: string, nullable: true }
+                      content_type: { type: string, enum: [html, pdf, both] }
+                      audience: { type: string, enum: [all, adult, minor] }
+                      category_ids:
+                        type: array
+                        items: { type: integer }
+                        nullable: true
+                      sort_order: { type: integer }
       responses:
         "200":
           description: Waiver saved
@@ -2344,7 +2948,11 @@ paths:
             type: integer
       responses:
         "200":
-          description: Results upserted
+          description: |
+            Results upserted. Skipped rows are listed in `errors` (strings) and
+            `error_details` ({ registration_number, code }) with code one of
+            `registration_not_found`, `invalid_time` (unparseable time — row not saved),
+            `invalid_status`, `missing_registration_number`. 400 when every row was skipped.
 
   /organizer/events/{eventId}/results/publish:
     post:
@@ -2690,6 +3298,10 @@ paths:
                 guest_date_of_birth:
                   type: string
                   format: date
+                guest_gender:
+                  type: string
+                  enum: [male, female]
+                  description: Required with create_guest (400 `guest_gender_required` otherwise).
                 managed_by_purchaser:
                   type: boolean
                   description: Skip claim email (auto for under-18); requires purchaser_email
@@ -2733,6 +3345,13 @@ paths:
     post:
       tags: [Organizer]
       summary: Check in a confirmed registration
+      description: |
+        Enforced against the event check-in window. `events` datetimes are stored in UTC and
+        the window is evaluated in the event's timezone (`events.timezone`).
+        Errors carry a stable `code` for client localization: `registration_not_found` (404),
+        `registration_not_confirmed` (400), `already_checked_in` (409),
+        `waiver_unsigned` / `waiver_outdated` (400), `check_in_not_yet` /
+        `check_in_window_closed` / `invalid_check_in_timezone` (403, with `window`).
       security:
         - bearerAuth: []
       parameters:
@@ -2836,8 +3455,10 @@ paths:
       summary: Export registrations as CSV (or JSON)
       description: >
         Server-side export for the full filtered event set (not just the UI page).
-        Body: columns (required column ids from export-catalog), optional statuses, optional q search, format csv|json.
-        CSV includes a UTF-8 BOM for Excel.
+        Body: columns (required column ids from export-catalog), optional statuses, optional q search, format csv|json,
+        optional locale (es|en; defaults to Accept-Language, then es). Core headers and yes/no, status and
+        gender values follow the locale. Dates of birth are YYYY-MM-DD; "Registered at" is
+        YYYY-MM-DD HH:mm:ss in the event timezone. CSV includes a UTF-8 BOM for Excel.
       security:
         - bearerAuth: []
       parameters:
@@ -2988,7 +3609,11 @@ paths:
   /organizer/preferences:
     patch:
       tags: [Organizer]
-      summary: Update organizer member preferences (language)
+      summary: Update organizer member preferences (language and/or theme)
+      description: >
+        Send preferred_language and/or preferred_theme. Values are validated strictly —
+        anything else returns 400 (preferred_language_invalid / preferred_theme_invalid)
+        instead of being coerced to a default.
       security:
         - bearerAuth: []
       requestBody:
@@ -3000,9 +3625,14 @@ paths:
                 preferred_language:
                   type: string
                   enum: [es, en]
+                preferred_theme:
+                  type: string
+                  enum: [light, dark, system]
       responses:
         "200":
-          description: Preferences updated
+          description: Preferences updated (echoes the saved fields)
+        "400":
+          description: Missing both fields, or an invalid language/theme value
 
   /organizer/events/{eventId}/sponsors:
     get:
@@ -3050,8 +3680,12 @@ paths:
                         type: string
                       logo_url:
                         type: string
+                        nullable: true
+                        description: Absolute http(s) URL (max 500 chars); anything else is stored as null.
                       website_url:
                         type: string
+                        nullable: true
+                        description: "Absolute http(s) URL (max 500 chars); javascript:, data: and blob: URLs are stored as null."
                       tier:
                         type: string
                         enum: [title, gold, silver, bronze, partner]
@@ -3389,6 +4023,10 @@ paths:
                   type: string
                 description:
                   type: string
+                rules_html:
+                  type: string
+                  nullable: true
+                  description: '"Reglamento y lineamientos" tab (rich HTML). Omit to keep the stored value; null clears it.'
                 visibility:
                   type: string
                   enum: [public, private, unlisted]
@@ -3430,9 +4068,6 @@ paths:
       responses:
         "200":
           description: Stats, 30-day metrics, top events
-
-        "200":
-          description: Registration rows with athlete info and checked_in_at
 
   /admin/athletes/{athleteId}:
     get:
@@ -3849,7 +4484,11 @@ paths:
   /admin/preferences:
     patch:
       tags: [Admin]
-      summary: Update admin preferences (language)
+      summary: Update admin preferences (language and/or theme)
+      description: >
+        Send preferred_language and/or preferred_theme. Values are validated strictly —
+        anything else returns 400 (preferred_language_invalid / preferred_theme_invalid)
+        instead of being coerced to a default.
       security:
         - bearerAuth: []
       requestBody:
@@ -3861,9 +4500,14 @@ paths:
                 preferred_language:
                   type: string
                   enum: [es, en]
+                preferred_theme:
+                  type: string
+                  enum: [light, dark, system]
       responses:
         "200":
-          description: Preferences updated
+          description: Preferences updated (echoes the saved fields)
+        "400":
+          description: Missing both fields, or an invalid language/theme value
 
   /webhooks/stripe:
     post:
@@ -4614,9 +5258,12 @@ paths:
             type: integer
         - name: status
           in: query
+          description: >
+            Omit for all non-archived organizers. `archived` lists organizers whose deleted_at is
+            set (rows include deleted_at) so they can be restored.
           schema:
             type: string
-            enum: [pending, active, suspended, inactive]
+            enum: [pending, active, suspended, inactive, archived]
         - name: sortBy
           in: query
           schema:
@@ -4664,6 +5311,85 @@ paths:
         "201":
           description: Organizer created
 
+  /admin/organizers/{organizerId}/archive-impact:
+    get:
+      tags: [Admin]
+      summary: Preview what archiving an organizer would do
+      description: >
+        Counts shown in the confirmation modal — upcoming events with confirmed registrations
+        (blockers), upcoming published events, drafts, past events, active team members and
+        total confirmed registrations. `impact.blocked` is true while blockers exist.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: organizerId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: "{ organizer: { id, name }, impact: ArchiveImpact }"
+        "404":
+          description: Organizer not found or already archived
+
+  /admin/organizers/{organizerId}/archive:
+    post:
+      tags: [Admin]
+      summary: Archive (soft-delete) an organizer
+      description: >
+        Sets organizers.deleted_at, signs out every team member and hides its events from the
+        marketplace, event pages, search and checkout. Past registrations and payments are kept.
+        Refused (409 archive_blocked) while upcoming events hold confirmed registrations.
+        Requires `confirm_name` matching the organizer name (case/accent-insensitive).
+        Stores the previous status in organizer_settings `archive_info` for restore.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: organizerId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm_name]
+              properties:
+                confirm_name:
+                  type: string
+      responses:
+        "200":
+          description: Archived
+        "400":
+          description: Invalid id or archive_confirmation_mismatch
+        "404":
+          description: Organizer not found
+        "409":
+          description: archive_blocked (includes impact) or already_archived
+
+  /admin/organizers/{organizerId}/restore:
+    post:
+      tags: [Admin]
+      summary: Restore an archived organizer
+      description: Clears deleted_at and restores the status it had before archiving (default active).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: organizerId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: "{ ok, organizerId, status }"
+        "404":
+          description: No archived organizer with that id
+
   /admin/organizers/{organizerId}:
     get:
       tags: [Admin]
@@ -4682,6 +5408,10 @@ paths:
     patch:
       tags: [Admin]
       summary: Update organizer organization
+      description: >
+        Setting status to suspended or inactive locks the organization out immediately: all team
+        sessions are revoked, sign-in returns 403 organizer_suspended, and its events are hidden
+        from the marketplace, event pages, search and checkout until it is set back to active/pending.
       security:
         - bearerAuth: []
       parameters:
@@ -4941,6 +5671,9 @@ paths:
     put:
       tags: [Admin]
       summary: Replace sponsors for any event (admin)
+      description: >
+        Same body and URL rules as PUT /organizer/events/{eventId}/sponsors — logo_url and
+        website_url must be absolute http(s) URLs, otherwise they are stored as null.
       security:
         - bearerAuth: []
       parameters:
@@ -5106,6 +5839,48 @@ components:
       scheme: bearer
       bearerFormat: JWT
   schemas:
+    AppLocale:
+      type: string
+      enum: [es, en]
+      description: >
+        App UI locale. When omitted, API uses Accept-Language then defaults to `es`.
+        For existing accounts, DB `preferred_language` wins for OTP/email language.
+    AppTheme:
+      type: string
+      enum: [light, dark, system]
+      description: >
+        UI color theme. New athlete accounts may send `theme` on register/Clerk to seed
+        `preferred_theme` from guest `localStorage` (`triboo-theme`). Auth session payloads
+        always include normalized `preferredTheme`.
+    LocalizedError:
+      type: object
+      required: [error, code]
+      description: >
+        User-facing API error. `error` is localized; `code` is stable for clients
+        (map via i18n). Auth and many athlete/registration/payment errors use this shape.
+      properties:
+        error:
+          type: string
+          description: Localized human-readable message
+        code:
+          type: string
+          description: >
+            Stable machine code (e.g. account_not_found, event_not_found,
+            waiver_required, names_required, password_policy, rate_limited).
+          example: account_not_found
+        retryAfterSec:
+          type: integer
+          description: Present for rate_limited responses
+    LocalizedSuccess:
+      type: object
+      required: [message, code]
+      description: Localized success acknowledgment (e.g. OTP / forgot-password)
+      properties:
+        message:
+          type: string
+        code:
+          type: string
+          enum: [verification_code_sent, forgot_password_instructions_sent]
     EventBibMode:
       type: string
       enum: [folio, separate]
@@ -5164,6 +5939,12 @@ components:
           type: string
         description:
           type: string
+        rules_html:
+          type: string
+          nullable: true
+          description: >
+            "Reglamento y lineamientos" tab on the public event page (rich HTML). Omit to keep
+            the stored value; null or empty clears it (tab hidden).
         visibility:
           type: string
           enum: [public, private, unlisted]
@@ -5370,6 +6151,34 @@ components:
         values:
           type: object
           additionalProperties: true
+    ProcessorRate:
+      type: object
+      properties:
+        percent: { type: number, description: Before IVA }
+        fixedCents: { type: integer, description: Before IVA }
+    ProcessorMethodRates:
+      type: object
+      properties:
+        card: { $ref: "#/components/schemas/ProcessorRate" }
+        oxxo: { $ref: "#/components/schemas/ProcessorRate" }
+        spei: { $ref: "#/components/schemas/ProcessorRate" }
+    ProcessorRates:
+      type: object
+      properties:
+        stripe: { $ref: "#/components/schemas/ProcessorMethodRates" }
+        mercadopago: { $ref: "#/components/schemas/ProcessorMethodRates" }
+    FeePlan:
+      type: object
+      description: Immutable v2 commission plan (Triboo % + fixed per participant + IVA; processor rates at cost)
+      properties:
+        id: { type: integer }
+        code: { type: string }
+        version: { type: integer }
+        name: { type: string }
+        tribooPercent: { type: number }
+        tribooFixedCents: { type: integer }
+        ivaRate: { type: number }
+        processorRates: { $ref: "#/components/schemas/ProcessorRates" }
     RegistrationCheckoutResponse:
       type: object
       properties:
@@ -5432,6 +6241,23 @@ components:
           nullable: true
           enum: [3, 6, 9]
           description: Selected MSI plan; null means pay in full (contado)
+        paymentMethod:
+          type: string
+          enum: [card, oxxo, spei]
+          description: v2 fee plan — method the fee is priced for
+        enabledPaymentMethods:
+          type: array
+          items: { type: string, enum: [card, oxxo, spei] }
+        feeBreakdown:
+          nullable: true
+          type: object
+          description: v2 itemized fees (absent on legacy events)
+          properties:
+            tribooFeeCents: { type: integer }
+            tribooFeeIvaCents: { type: integer }
+            processorFeeCents: { type: integer }
+            processorFeeIvaCents: { type: integer }
+            processor: { type: string, enum: [stripe, mercadopago] }
     EventCategoryPricing:
       type: object
       properties:

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { format } from "date-fns";
 import {
   AlertTriangle,
@@ -59,6 +59,9 @@ export default function StaffCheckInPanel({ eventId, role = "organizer" }: Staff
   const [forceDialogOpen, setForceDialogOpen] = useState(false);
   const [bypassWindowDialogOpen, setBypassWindowDialogOpen] = useState(false);
   const [lastLookupMethod, setLastLookupMethod] = useState<"qr_scan" | "manual">("manual");
+  /** Registration checked in by this desk just now — vs. one that arrived already checked in. */
+  const [justCheckedInId, setJustCheckedInId] = useState<number | null>(null);
+  const queryInputRef = useRef<HTMLInputElement>(null);
   const dateLocale = getDateFnsLocale(i18n.language);
 
   const waiverBlocked =
@@ -77,6 +80,11 @@ export default function StaffCheckInPanel({ eventId, role = "organizer" }: Staff
       : Boolean(found?.event_id && checkInWindow != null));
 
   const windowEventId = eventId ?? found?.event_id;
+
+  // Check-in state is shared with the registration sheet; start clean (runs before the fetch below).
+  useEffect(() => {
+    dispatch(clearLookup());
+  }, [dispatch, eventId]);
 
   useEffect(() => {
     if (windowEventId == null) return;
@@ -106,7 +114,7 @@ export default function StaffCheckInPanel({ eventId, role = "organizer" }: Staff
 
     if (checkInWindow.open) {
       return (
-        <div className="rounded-lg border border-accent/30 bg-accent/5 px-3 py-2 text-sm text-accent flex items-start gap-2">
+        <div className="rounded-lg border border-success/30 bg-success/5 px-3 py-2 text-sm text-success flex items-start gap-2">
           <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
           <div>
             <p className="font-medium">{t("staffPortal.checkIn.windowOpen")}</p>
@@ -169,6 +177,7 @@ export default function StaffCheckInPanel({ eventId, role = "organizer" }: Staff
 
   const runLookup = (q: string, method: "qr_scan" | "manual") => {
     if (organizerWindowLocked) return;
+    setJustCheckedInId(null);
     setLastLookupMethod(method);
     dispatch(lookupRegistration({ q, eventId, role }));
   };
@@ -192,6 +201,7 @@ export default function StaffCheckInPanel({ eventId, role = "organizer" }: Staff
       }),
     ).then((result) => {
       if (checkInRegistration.fulfilled.match(result)) {
+        setJustCheckedInId(result.payload.id);
         setForceDialogOpen(false);
         setBypassWindowDialogOpen(false);
         const refreshEventId = eventId ?? found?.event_id;
@@ -216,9 +226,14 @@ export default function StaffCheckInPanel({ eventId, role = "organizer" }: Staff
 
   const handleClear = () => {
     setQuery("");
+    setJustCheckedInId(null);
+    // Ready for the next athlete without reaching for the field.
+    window.requestAnimationFrame(() => queryInputRef.current?.focus());
     setForceDialogOpen(false);
     setBypassWindowDialogOpen(false);
     dispatch(clearLookup());
+    // clearLookup also drops the window; keep the open/closed banner visible between athletes.
+    if (windowEventId != null) void dispatch(fetchCheckInWindow({ eventId: windowEventId, role }));
   };
 
   return (
@@ -249,6 +264,7 @@ export default function StaffCheckInPanel({ eventId, role = "organizer" }: Staff
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
+            ref={queryInputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleLookup()}
@@ -306,12 +322,13 @@ export default function StaffCheckInPanel({ eventId, role = "organizer" }: Staff
       ) : null}
 
       {found ? (
-        <div className="rounded-xl border border-cyan/30 bg-cyan/5 p-4 space-y-4">
+        <div className="rounded-xl border border-border bg-card p-4 space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div>
               <h3 className="font-semibold">
                 {found.athlete_first_name} {found.athlete_last_name}
               </h3>
+              <p className="text-sm font-medium text-foreground">{found.category_name}</p>
               <p className="text-sm text-muted-foreground">{found.event_title}</p>
               <p className="text-xs text-muted-foreground mt-1">
                 {found.registration_number}
@@ -330,13 +347,34 @@ export default function StaffCheckInPanel({ eventId, role = "organizer" }: Staff
           ) : null}
 
           {found.checked_in_at ? (
-            <div className="flex items-center gap-2 text-sm text-accent">
-              <CheckCircle2 className="w-4 h-4" />
-              {t("staffPortal.checkIn.alreadyCheckedIn", {
-                time: format(new Date(found.checked_in_at), "d MMM yyyy HH:mm", {
-                  locale: dateLocale,
-                }),
-              })}
+            <div className="space-y-3">
+              {justCheckedInId === found.id ? (
+                <div
+                  role="status"
+                  className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/10 px-3 py-2.5 text-sm font-semibold text-success animate-in fade-in-0 zoom-in-95"
+                >
+                  <CheckCircle2 className="w-5 h-5 shrink-0" />
+                  {t("staffPortal.checkIn.checkedInNow", {
+                    time: format(new Date(found.checked_in_at), "HH:mm", { locale: dateLocale }),
+                  })}
+                </div>
+              ) : (
+                // Duplicate scan: the QR was already used — staff must notice, not wave through.
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2.5 text-sm font-semibold text-primary"
+                >
+                  <AlertTriangle className="w-5 h-5 shrink-0" />
+                  {t("staffPortal.checkIn.alreadyCheckedInWarning", {
+                    time: format(new Date(found.checked_in_at), "d MMM yyyy HH:mm", {
+                      locale: dateLocale,
+                    }),
+                  })}
+                </div>
+              )}
+              <Button variant="outline" className="w-full" onClick={handleClear}>
+                {t("staffPortal.checkIn.next")}
+              </Button>
             </div>
           ) : (
             <>
@@ -346,7 +384,7 @@ export default function StaffCheckInPanel({ eventId, role = "organizer" }: Staff
                     found.waiver_outdated
                       ? "text-xs text-destructive font-medium"
                       : found.waiver_signed_at
-                        ? "text-xs text-accent"
+                        ? "text-xs font-medium text-success"
                         : "text-xs text-destructive font-medium"
                   }
                 >

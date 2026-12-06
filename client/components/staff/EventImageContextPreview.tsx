@@ -41,7 +41,11 @@ function EventImageContextPreview({
         )}
       >
         <div
-          className="relative w-full overflow-hidden bg-muted/30"
+          className={cn(
+            "relative w-full overflow-hidden",
+            // Same white chip the public page uses, so organizers see real brand colors.
+            context.variant.startsWith("sponsor-") ? "bg-logo-surface" : "bg-muted/30",
+          )}
           style={aspectRatioStyle(context.aspect)}
         >
           {showImage ? (
@@ -50,11 +54,7 @@ function EventImageContextPreview({
                 src={imageSrc!}
                 alt=""
                 draggable={false}
-                className={cn(
-                  context.objectFit === "contain" && "p-2",
-                  context.variant.startsWith("sponsor-") &&
-                    "brightness-0 invert opacity-80",
-                )}
+                className={cn(context.objectFit === "contain" && "p-2")}
                 style={cropAreaToImageStyle(croppedArea!)}
               />
             </div>
@@ -109,7 +109,7 @@ function EventImageContextPreview({
           ) : null}
 
           {context.variant.startsWith("sponsor-") ? (
-            <div className="pointer-events-none absolute inset-0 rounded-md border border-border/60 bg-background/50" />
+            <div className="pointer-events-none absolute inset-0 rounded-md border border-border/60" />
           ) : null}
 
           {context.variant === "gallery-standard" || context.variant === "gallery-featured" ? (

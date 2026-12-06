@@ -4,6 +4,12 @@ import { WAIVER_ACCEPTANCE_SIGNATURE } from "../../shared/waiverConstants";
 import { GroupRegistrationMemoryPool } from "../helpers/groupRegistrationMemoryPool";
 import { SCENARIO } from "../helpers/scenarioDb";
 
+/**
+ * Always ~6 months ahead: a fixed date made every case fail with "registration closed"
+ * once that day passed. Ages in the fixtures stay valid (minors remain minors).
+ */
+const EVENT_START_DATE = new Date(Date.now() + 180 * 86_400_000).toISOString().slice(0, 10);
+
 const waiverSig = [
   {
     waiverId: 1,
@@ -17,7 +23,7 @@ describe("validateAndPriceGroupCheckout edge cases", () => {
     const pool = new GroupRegistrationMemoryPool().asPool();
     const result = await validateAndPriceGroupCheckout(pool, {
       eventId: SCENARIO.eventId,
-      eventStartDate: "2026-12-01",
+      eventStartDate: EVENT_START_DATE,
       purchaserAthleteId: SCENARIO.athleteId,
       maxPerOrder: 10,
       feePercent: 11,
@@ -33,7 +39,7 @@ describe("validateAndPriceGroupCheckout edge cases", () => {
     const pool = new GroupRegistrationMemoryPool({ maxPerOrder: 2 }).asPool();
     const result = await validateAndPriceGroupCheckout(pool, {
       eventId: SCENARIO.eventId,
-      eventStartDate: "2026-12-01",
+      eventStartDate: EVENT_START_DATE,
       purchaserAthleteId: SCENARIO.athleteId,
       maxPerOrder: 2,
       feePercent: 11,
@@ -55,7 +61,7 @@ describe("validateAndPriceGroupCheckout edge cases", () => {
     const pool = new GroupRegistrationMemoryPool().asPool();
     const result = await validateAndPriceGroupCheckout(pool, {
       eventId: SCENARIO.eventId,
-      eventStartDate: "2026-12-01",
+      eventStartDate: EVENT_START_DATE,
       purchaserAthleteId: SCENARIO.athleteId,
       maxPerOrder: 10,
       feePercent: 11,
@@ -77,7 +83,7 @@ describe("validateAndPriceGroupCheckout edge cases", () => {
     memory.addConfirmedRegistration(SCENARIO.athleteId);
     const result = await validateAndPriceGroupCheckout(memory.asPool(), {
       eventId: SCENARIO.eventId,
-      eventStartDate: "2026-12-01",
+      eventStartDate: EVENT_START_DATE,
       purchaserAthleteId: SCENARIO.athleteId,
       maxPerOrder: 10,
       feePercent: 11,
@@ -97,7 +103,7 @@ describe("validateAndPriceGroupCheckout edge cases", () => {
     const pool = new GroupRegistrationMemoryPool().asPool();
     const result = await validateAndPriceGroupCheckout(pool, {
       eventId: SCENARIO.eventId,
-      eventStartDate: "2026-12-01",
+      eventStartDate: EVENT_START_DATE,
       purchaserAthleteId: SCENARIO.athleteId,
       maxPerOrder: 10,
       feePercent: 11,
@@ -124,7 +130,7 @@ describe("validateAndPriceGroupCheckout edge cases", () => {
     memory.addConfirmedRegistration(1002);
     const result = await validateAndPriceGroupCheckout(memory.asPool(), {
       eventId: SCENARIO.eventId,
-      eventStartDate: "2026-12-01",
+      eventStartDate: EVENT_START_DATE,
       purchaserAthleteId: SCENARIO.athleteId,
       maxPerOrder: 10,
       feePercent: 11,
@@ -153,7 +159,7 @@ describe("validateAndPriceGroupCheckout edge cases", () => {
     memory.addConfirmedRegistration(SCENARIO.athleteId + 50);
     const result = await validateAndPriceGroupCheckout(memory.asPool(), {
       eventId: SCENARIO.eventId,
-      eventStartDate: "2026-12-01",
+      eventStartDate: EVENT_START_DATE,
       purchaserAthleteId: SCENARIO.athleteId,
       maxPerOrder: 10,
       feePercent: 11,
@@ -174,7 +180,7 @@ describe("validateAndPriceGroupCheckout edge cases", () => {
     const pool = new GroupRegistrationMemoryPool().asPool();
     const result = await validateAndPriceGroupCheckout(pool, {
       eventId: SCENARIO.eventId,
-      eventStartDate: "2026-12-01",
+      eventStartDate: EVENT_START_DATE,
       purchaserAthleteId: SCENARIO.athleteId,
       maxPerOrder: 10,
       feePercent: 11,
@@ -206,7 +212,7 @@ describe("validateAndPriceGroupCheckout edge cases", () => {
     const pool = new GroupRegistrationMemoryPool().asPool();
     const result = await validateAndPriceGroupCheckout(pool, {
       eventId: SCENARIO.eventId,
-      eventStartDate: "2026-12-01",
+      eventStartDate: EVENT_START_DATE,
       purchaserAthleteId: SCENARIO.athleteId,
       maxPerOrder: 10,
       feePercent: 11,
@@ -242,7 +248,7 @@ describe("validateAndPriceGroupCheckout edge cases", () => {
     const pool = new GroupRegistrationMemoryPool({ requiresWaiver: true }).asPool();
     const result = await validateAndPriceGroupCheckout(pool, {
       eventId: SCENARIO.eventId,
-      eventStartDate: "2026-12-01",
+      eventStartDate: EVENT_START_DATE,
       purchaserAthleteId: SCENARIO.athleteId,
       maxPerOrder: 10,
       feePercent: 11,
@@ -257,7 +263,7 @@ describe("validateAndPriceGroupCheckout edge cases", () => {
 
     const ok = await validateAndPriceGroupCheckout(pool, {
       eventId: SCENARIO.eventId,
-      eventStartDate: "2026-12-01",
+      eventStartDate: EVENT_START_DATE,
       purchaserAthleteId: SCENARIO.athleteId,
       maxPerOrder: 10,
       feePercent: 11,

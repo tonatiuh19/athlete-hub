@@ -1,3 +1,4 @@
+import { assignFeePlanToNewEvent } from "./feePlans.js";
 import crypto from "crypto";
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import {
@@ -386,6 +387,7 @@ export async function createSimulationEvent(
     let bibMode = "folio";
     let maxPerOrder = 10;
     let feePresentation: string | null = null;
+    let msiEnabled = 0;
     let serviceFeePercent: number | null = null;
     let locationCity: string | null = null;
     let locationState: string | null = null;
@@ -404,13 +406,18 @@ export async function createSimulationEvent(
       const src = srcRows[0];
       sportTypeId = Number(src.sport_type_id);
       title = String(input.title || `${src.title} (SIM)`).slice(0, 255);
-      startDate = String(src.start_date);
+      // mysql2 returns DATETIME as Date; String(Date) ("Sat Dec 12 …") is rejected by MySQL.
+      startDate =
+        src.start_date instanceof Date
+          ? toMysqlDatetime(src.start_date)
+          : String(src.start_date);
       shortDescription = src.short_description != null ? String(src.short_description) : null;
       description = src.description != null ? String(src.description) : null;
       requiresWaiver = Number(src.requires_waiver) ? 1 : 0;
       bibMode = String(src.bib_mode ?? "folio");
       maxPerOrder = Number(src.max_registrations_per_order) || 10;
       feePresentation = src.fee_presentation != null ? String(src.fee_presentation) : null;
+      msiEnabled = Number(src.msi_enabled) === 1 ? 1 : 0;
       serviceFeePercent =
         src.service_fee_percent != null ? Number(src.service_fee_percent) : null;
       locationCity = src.location_city != null ? String(src.location_city) : null;
@@ -437,11 +444,11 @@ export async function createSimulationEvent(
          public_uuid, organizer_id, sport_type_id, slug, title, short_description, description,
          status, visibility, featured, start_date, end_date,
          location_name, location_city, location_state, location_country, location_lat, location_lng,
-         hero_image_url, banner_image_url, service_fee_percent, fee_presentation,
+         hero_image_url, banner_image_url, service_fee_percent, fee_presentation, msi_enabled,
          requires_waiver, max_registrations_per_order, bib_mode,
          is_simulation, simulation_access_token, simulation_expires_at, simulation_last_activity_at,
          cloned_from_event_id
-       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [
         input.newPublicUuid(),
         input.organizerId,
@@ -465,6 +472,7 @@ export async function createSimulationEvent(
         banner,
         serviceFeePercent,
         feePresentation,
+        msiEnabled,
         requiresWaiver,
         maxPerOrder,
         bibMode,
@@ -478,6 +486,23 @@ export async function createSimulationEvent(
     const eventId = ins.insertId;
 
     if (input.cloneFromEventId) {
+      // Simulations mirror the source event's pricing model (legacy or v2 plan + methods).
+      await conn.query<ResultSetHeader>(
+        `UPDATE events e JOIN events src ON src.id = ?
+         SET e.fee_plan_id = src.fee_plan_id, e.enabled_payment_methods = src.enabled_payment_methods
+         WHERE e.id = ?`,
+        [input.cloneFromEventId, eventId],
+      );
+    } else {
+      await assignFeePlanToNewEvent(conn, eventId, input.organizerId);
+    }
+
+    if (input.cloneFromEventId) {
+      // Rules tab ("Reglamento y lineamientos") travels with the clone.
+      await conn.query<ResultSetHeader>(
+        `UPDATE events e JOIN events src ON src.id = ? SET e.rules_html = src.rules_html WHERE e.id = ?`,
+        [input.cloneFromEventId, eventId],
+      );
       await cloneEventChildren(conn, input.cloneFromEventId, eventId, input.newPublicUuid);
     }
 
@@ -489,6 +514,22 @@ export async function createSimulationEvent(
   } finally {
     conn.release();
   }
+}
+
+/** mysql2 returns JSON columns parsed or as text depending on driver config. */
+function parseJsonIdArray(raw: unknown): number[] {
+  if (raw == null) return [];
+  let value = raw;
+  if (typeof raw === "string") {
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  }
+  return Array.isArray(value)
+    ? value.map(Number).filter((n) => Number.isInteger(n) && n > 0)
+    : [];
 }
 
 async function cloneEventChildren(
@@ -662,21 +703,30 @@ async function cloneEventChildren(
     [fromId],
   );
   for (const w of waivers) {
+    // Keep adult/minor audience and category targeting (remapped to the
+    // cloned category ids) so the simulation shows athletes the same waivers.
+    const sourceCategoryIds = parseJsonIdArray(w.category_ids);
+    const mappedCategoryIds = sourceCategoryIds
+      .map((id) => categoryIdMap.get(id))
+      .filter((id): id is number => id != null);
     await conn.query(
       `INSERT INTO event_waivers (
-         event_id, title, content_html, pdf_url, content_type, version, is_active, sort_order
-       ) VALUES (?,?,?,?,?,?,?,?)`,
+         event_id, title, content_html, pdf_url, content_type, audience, category_ids,
+         version, is_active, sort_order
+       ) VALUES (?,?,?,?,?,?,?,?,?,?)`,
       [
         toId,
         w.title,
         w.content_html,
         w.pdf_url,
         w.content_type ?? "html",
+        w.audience ?? "all",
+        mappedCategoryIds.length > 0 ? JSON.stringify(mappedCategoryIds) : null,
         w.version ?? 1,
         w.is_active ?? 1,
         w.sort_order ?? 0,
       ],
-    ).catch(() => undefined);
+    );
   }
 }
 

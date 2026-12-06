@@ -1,5 +1,6 @@
 import axios, { type AxiosRequestHeaders } from "axios";
 import { normalizeLocale, LOCALE_HTML_LANG } from "@shared/i18n";
+import i18n from "@/i18n";
 
 const api = axios.create({
   baseURL: "/api",
@@ -24,11 +25,17 @@ export function clearStaffSession() {
 export function shouldClearStaffSessionOn401(
   url: string,
   errorMessage: unknown,
+  errorCode?: unknown,
 ): boolean {
   const msg = typeof errorMessage === "string" ? errorMessage : "";
+  const code = typeof errorCode === "string" ? errorCode : "";
   const isHydrate =
     url.includes("/auth/admin/me") || url.includes("/auth/organizer/me");
-  return isHydrate || msg === "Session expired";
+  const sessionExpired =
+    code === "session_expired" ||
+    /^session expired$/i.test(msg) ||
+    /^sesión expirada$/i.test(msg);
+  return isHydrate || sessionExpired;
 }
 
 export function getAthleteToken() {
@@ -78,11 +85,8 @@ api.interceptors.request.use((config) => {
     if (!config.headers) config.headers = {} as AxiosRequestHeaders;
     config.headers.Authorization = `Bearer ${token}`;
   }
-  const locale = normalizeLocale(
-    typeof localStorage !== "undefined"
-      ? localStorage.getItem("athlete_hub_locale") || undefined
-      : undefined,
-  );
+  // The language the user is currently seeing (already resolved from account/device/browser).
+  const locale = normalizeLocale(i18n.language);
   if (!config.headers) config.headers = {} as AxiosRequestHeaders;
   config.headers["Accept-Language"] = LOCALE_HTML_LANG[locale];
   return config;
@@ -91,13 +95,26 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (res) => res,
   (err) => {
+    // Organization suspended / archived by an admin: sign the team out with an explanation.
+    const blockedCode = err?.response?.data?.code;
+    if (
+      err?.response?.status === 403 &&
+      (blockedCode === "organizer_suspended" || blockedCode === "organizer_archived")
+    ) {
+      clearStaffSession();
+      if (typeof window !== "undefined" && !window.location.pathname.startsWith("/staff/login")) {
+        window.location.href = `/staff/login?blocked=${blockedCode}`;
+      }
+      return Promise.reject(err);
+    }
     if (err?.response?.status === 401) {
       const url: string = err?.config?.url || "";
       const realm = err?.config?.headers?.["X-Auth-Realm"];
       const staffContext = realm === "staff" || (!realm && isStaffRoute(url));
       if (staffContext) {
         const errorMessage = err?.response?.data?.error;
-        if (shouldClearStaffSessionOn401(url, errorMessage)) {
+        const errorCode = err?.response?.data?.code;
+        if (shouldClearStaffSessionOn401(url, errorMessage, errorCode)) {
           clearStaffSession();
           if (!window.location.pathname.startsWith("/staff/login")) {
             window.location.href = "/staff/login";

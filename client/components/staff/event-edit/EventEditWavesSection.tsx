@@ -1,5 +1,5 @@
 import { useFormik, getIn } from "formik";
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 import { Loader2, Plus, Save, Trash2 } from "lucide-react";
 import {
   DraftListRow,
@@ -15,6 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useFormikDirtyReport } from "@/hooks/use-formik-dirty-report";
 import {
   scheduleWavesFormSchema,
   type ScheduleWavesFormValues,
@@ -35,6 +36,8 @@ export interface EventEditWavesSectionProps {
   onSave: (waves: StaffScheduleWaveInput[]) => void;
   t: EventEditWavesTranslate;
   onDirtyChange?: (dirty: boolean) => void;
+  /** Event start (ISO) — wave pickers open on the event's month. */
+  eventStartDate?: string | null;
 }
 
 function fieldError(
@@ -56,7 +59,13 @@ export default function EventEditWavesSection({
   onSave,
   t,
   onDirtyChange,
+  eventStartDate,
 }: EventEditWavesSectionProps) {
+  const eventStartMonth = useMemo(() => {
+    if (!eventStartDate) return undefined;
+    const d = new Date(eventStartDate);
+    return Number.isNaN(d.getTime()) ? undefined : d;
+  }, [eventStartDate]);
   const formik = useFormik<ScheduleWavesFormValues>({
     initialValues: { waves: initialWaves },
     enableReinitialize: true,
@@ -72,17 +81,11 @@ export default function EventEditWavesSection({
   const waves = formik.values.waves as StaffScheduleWaveInput[];
 
   const wavesDirty = useMemo(
-    () => formik.dirty || stableJson(waves) !== stableJson(initialWaves),
-    [formik.dirty, waves, initialWaves],
+    () => stableJson(waves) !== stableJson(initialWaves),
+    [waves, initialWaves],
   );
 
-  useEffect(() => {
-    onDirtyChange?.(wavesDirty);
-  }, [onDirtyChange, wavesDirty]);
-
-  useEffect(() => {
-    return () => onDirtyChange?.(false);
-  }, [onDirtyChange]);
+  useFormikDirtyReport(wavesDirty, onDirtyChange);
 
   const setWaves = (next: StaffScheduleWaveInput[]) => {
     void formik.setFieldValue("waves", next);
@@ -143,6 +146,7 @@ export default function EventEditWavesSection({
                 <DateTimePickerField
                   className="sm:col-span-3"
                   value={w.starts_at}
+                  defaultMonth={eventStartMonth}
                   onChange={(v) => {
                     const next = [...waves];
                     next[i] = { ...next[i], starts_at: v };

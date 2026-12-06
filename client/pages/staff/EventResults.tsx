@@ -71,6 +71,7 @@ export default function StaffEventResults() {
     savingResults,
     publishingResults,
     resultsError,
+    resultsImportIssues,
     resultSplits,
     loadingSplits,
     savingSplits,
@@ -118,7 +119,8 @@ export default function StaffEventResults() {
     if (results.length === 0) return;
     const result = await dispatch(upsertEventResults({ eventId, results, role: staffRole }));
     if (upsertEventResults.fulfilled.match(result)) {
-      setCsvText("");
+      // Keep the CSV when rows were skipped so the organizer can fix and re-import them.
+      if (result.payload.issues.length === 0) setCsvText("");
       reload();
     }
   };
@@ -139,7 +141,7 @@ export default function StaffEventResults() {
         ],
       }),
     );
-    if (upsertEventResults.fulfilled.match(result)) {
+    if (upsertEventResults.fulfilled.match(result) && result.payload.issues.length === 0) {
       setSingleFolio("");
       setSingleTime("");
       setSingleRank("");
@@ -205,6 +207,26 @@ export default function StaffEventResults() {
       )}
 
       <PortalErrorAlert error={resultsError} onRetry={reload} />
+      {resultsImportIssues.length > 0 ? (
+        <div
+          role="alert"
+          className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+        >
+          <p className="font-medium">
+            {t("staffPortal.results.importSkipped", { count: resultsImportIssues.length })}
+          </p>
+          <ul className="mt-1 space-y-0.5 text-xs">
+            {resultsImportIssues.map((issue, i) => (
+              <li key={`${issue.registration_number}-${i}`}>
+                <span className="font-mono">{issue.registration_number || "—"}</span>:{" "}
+                {t(`staffPortal.results.importIssues.${issue.code}`, {
+                  defaultValue: t("staffPortal.results.importIssues.generic"),
+                })}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       <div className="grid lg:grid-cols-2 gap-4">
         <div className="card-sport p-5 space-y-4">

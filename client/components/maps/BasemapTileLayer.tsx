@@ -1,25 +1,24 @@
-import { useEffect, useState } from "react";
-import { useTheme } from "next-themes";
+import { useEffect, useMemo, useState } from "react";
+import { useTheme } from "@/components/ThemeProvider";
 import { TileLayer, useMap } from "react-leaflet";
 import { logger } from "@/utils/logger";
 import {
-  CARTO_DARK_TILE_URL,
-  CARTO_TILE_ATTRIBUTION,
-  CARTO_VOYAGER_TILE_URL,
   OSM_TILE_ATTRIBUTION,
   OSM_TILE_URL,
-} from "@/components/maps/LeafletMapHelpers";
+  readCartoApiKeyFromEnv,
+  resolveBasemapTileConfig,
+} from "@/utils/basemapTiles";
 
 interface BasemapTileLayerProps {
   /** Label for dev console traces */
   traceLabel?: string;
 }
 
-/** Theme-aware Carto basemap with OpenStreetMap fallback if tiles fail. */
+/** Theme-aware basemap: OSM by default; CARTO when `VITE_CARTO_API_KEY` is set. */
 export default function BasemapTileLayer({ traceLabel = "map" }: BasemapTileLayerProps) {
   const { resolvedTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
-  const [useFallback, setUseFallback] = useState(false);
+  const [forceOsmFallback, setForceOsmFallback] = useState(false);
 
   useEffect(() => setMounted(true), []);
 
@@ -30,30 +29,43 @@ export default function BasemapTileLayer({ traceLabel = "map" }: BasemapTileLaye
       typeof document !== "undefined" &&
       document.documentElement.classList.contains("dark"));
 
-  const primaryUrl = isDark ? CARTO_DARK_TILE_URL : CARTO_VOYAGER_TILE_URL;
-  const url = useFallback ? OSM_TILE_URL : primaryUrl;
-  const attribution = useFallback ? OSM_TILE_ATTRIBUTION : CARTO_TILE_ATTRIBUTION;
+  const config = useMemo(() => {
+    if (forceOsmFallback) {
+      return {
+        provider: "osm" as const,
+        url: OSM_TILE_URL,
+        attribution: OSM_TILE_ATTRIBUTION,
+        subdomains: "abc",
+        maxZoom: 19,
+      };
+    }
+    return resolveBasemapTileConfig({
+      isDark,
+      cartoApiKey: readCartoApiKeyFromEnv(),
+    });
+  }, [forceOsmFallback, isDark]);
 
   return (
     <TileLayer
-      key={`${url}-${isDark ? "dark" : "light"}`}
-      attribution={attribution}
-      url={url}
-      subdomains={useFallback ? "abc" : "abcd"}
-      maxZoom={20}
+      key={`${config.provider}-${config.url}-${isDark ? "dark" : "light"}`}
+      attribution={config.attribution}
+      url={config.url}
+      subdomains={config.subdomains}
+      maxZoom={config.maxZoom}
       eventHandlers={{
         tileerror: (e) => {
           logger.warn(`[Map:${traceLabel}] tile error`, {
             url: "url" in e.tile ? String((e.tile as HTMLImageElement).src) : undefined,
-            usingFallback: useFallback,
+            provider: config.provider,
+            forceOsmFallback,
           });
-          if (!useFallback) {
+          if (config.provider === "carto" && !forceOsmFallback) {
             logger.info(`[Map:${traceLabel}] switching to OSM fallback`);
-            setUseFallback(true);
+            setForceOsmFallback(true);
           }
         },
         tileload: () => {
-          logger.debug(`[Map:${traceLabel}] tile loaded (${useFallback ? "OSM" : "Carto"})`);
+          logger.debug(`[Map:${traceLabel}] tile loaded (${config.provider})`);
         },
         loading: () => logger.debug(`[Map:${traceLabel}] tiles loading…`),
         load: () => logger.info(`[Map:${traceLabel}] all visible tiles loaded`),
@@ -63,7 +75,13 @@ export default function BasemapTileLayer({ traceLabel = "map" }: BasemapTileLaye
 }
 
 /** Dev diagnostics: container size, transform ancestors, map events. */
-export function MapDiagnostics({ traceLabel = "map", active = true }: { traceLabel?: string; active?: boolean }) {
+export function MapDiagnostics({
+  traceLabel = "map",
+  active = true,
+}: {
+  traceLabel?: string;
+  active?: boolean;
+}) {
   const map = useMap();
 
   useEffect(() => {
@@ -109,7 +127,9 @@ export function MapDiagnostics({ traceLabel = "map", active = true }: { traceLab
     };
 
     logLayout("mount");
-    const timers = [100, 500, 1500].map((ms) => window.setTimeout(() => logLayout(`t+${ms}ms`), ms));
+    const timers = [100, 500, 1500].map((ms) =>
+      window.setTimeout(() => logLayout(`t+${ms}ms`), ms),
+    );
 
     const onResize = () => logLayout("resize");
     window.addEventListener("resize", onResize);

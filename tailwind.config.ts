@@ -73,6 +73,8 @@ export default {
         "bg-dark": "#05070D",
         "surface-dark": "#0c1019",
         success: "#22c55e",
+        /** Sponsor logo chips stay white in both themes so brand colors read correctly. */
+        "logo-surface": "#ffffff",
       },
       borderRadius: {
         lg: "var(--radius)",

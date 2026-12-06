@@ -36,7 +36,9 @@ describe("HTTP smoke: registration discount in payment flow", () => {
       .send({ code: "NOTREAL", categoryId: SCENARIO.categoryId });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/invalid|expired/i);
+    // Message is localized (es/en); assert the stable code instead.
+    expect(res.body.code).toBe("invalid_discount_code");
+    expect(typeof res.body.error).toBe("string");
   });
 
   it("rejects checkout when discount code is invalid", async () => {
@@ -53,7 +55,9 @@ describe("HTTP smoke: registration discount in payment flow", () => {
       });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/invalid|expired/i);
+    // Message is localized (es/en); assert the stable code instead.
+    expect(res.body.code).toBe("invalid_discount_code");
+    expect(typeof res.body.error).toBe("string");
   });
 
   it("idempotent checkout replay updates stored amount when discount is added", async () => {

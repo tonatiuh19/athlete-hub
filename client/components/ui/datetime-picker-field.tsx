@@ -43,6 +43,8 @@ export interface DateTimePickerFieldProps {
   minuteStep?: DateTimeMinuteStep;
   minDate?: Date;
   maxDate?: Date;
+  /** Month the calendar opens on when nothing is selected yet (e.g. the event's month). Defaults to today. */
+  defaultMonth?: Date;
   className?: string;
   triggerClassName?: string;
   showIcon?: boolean;
@@ -68,6 +70,7 @@ export default function DateTimePickerField({
   minuteStep = 15,
   minDate,
   maxDate,
+  defaultMonth,
   className,
   triggerClassName,
   showIcon = true,
@@ -216,9 +219,12 @@ export default function DateTimePickerField({
           </p>
           {activeDate ? (
             <p className="text-sm font-semibold truncate sm:text-sm">
-              {format(activeDate, panel === "date" ? "PPP" : "PPp", {
-                locale,
-              })}
+              {/* Time panel shows the full committed value (date + chosen hour), not the bare picked day. */}
+              {format(
+                panel === "time" ? (selected ?? activeDate) : activeDate,
+                panel === "date" ? "PPP" : "PPp",
+                { locale },
+              )}
             </p>
           ) : null}
         </div>
@@ -244,10 +250,10 @@ export default function DateTimePickerField({
           locale={locale}
           selected={activeDate ?? undefined}
           onSelect={handleDateSelect}
-          defaultMonth={activeDate ?? new Date()}
+          defaultMonth={activeDate ?? defaultMonth ?? new Date()}
           disabled={disabledMatcher}
           initialFocus={!isMobile}
-          className="mx-auto w-full max-w-[22rem] [--cell-size:2.75rem] [--calendar-nav-size:2.75rem] sm:max-w-none sm:[--cell-size:2.25rem] sm:[--calendar-nav-size:2rem] sm:w-[calc(var(--cell-size)*7+1.5rem)]"
+          className="mx-auto w-full max-w-[22rem] [--cell-size:2.75rem] [--calendar-nav-size:2.75rem] sm:max-w-none sm:[--cell-size:2.25rem] sm:[--calendar-nav-size:2rem] sm:w-auto"
         />
       ) : (
         <div className="space-y-4 p-3 sm:space-y-3">
@@ -301,11 +307,27 @@ export default function DateTimePickerField({
               })}
             </div>
           </div>
+          {/* "Listo" confirms the picked date/time; "now" is a secondary shortcut so it's never mistaken for "accept". */}
           <Button
             type="button"
-            variant="outline"
             size="sm"
             className="h-11 w-full touch-manipulation sm:h-9"
+            onClick={() =>
+              commit(
+                combineDateWithTime(
+                  draftDate ?? selected ?? new Date(),
+                  activeHours,
+                  activeMinutes,
+                ),
+                true,
+              )
+            }
+          >
+            {t("common.dateTimePicker.done")}
+          </Button>
+          <button
+            type="button"
+            className="mx-auto block min-h-9 touch-manipulation text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline sm:min-h-0"
             onClick={() => {
               const now = new Date();
               const snapped = snapMinute(now.getMinutes(), minuteStep);
@@ -326,7 +348,7 @@ export default function DateTimePickerField({
             }}
           >
             {t("common.dateTimePicker.useNow")}
-          </Button>
+          </button>
         </div>
       )}
 
@@ -370,7 +392,7 @@ export default function DateTimePickerField({
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent
-        className="w-[calc(2.25rem*7+1.5rem)] max-w-[calc(100vw-1.5rem)] overflow-hidden border-border/60 bg-card p-0 shadow-xl"
+        className="w-auto max-w-[calc(100vw-1.5rem)] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto overscroll-contain border-border/60 bg-card p-0 shadow-xl"
         align="start"
         sideOffset={6}
         collisionPadding={12}

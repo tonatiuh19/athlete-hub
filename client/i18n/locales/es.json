@@ -19,8 +19,7 @@
     "invalidPhone": "Teléfono inválido",
     "retry": "Reintentar",
     "sixDigits": "6 dígitos",
-    "language": "Idioma",
-    "copyright": "© {{year}} Athlete Hub",
+    "copyright": "© {{year}} Triboo Sport",
     "noPassword": "Contraseña segura",
     "instantQr": "QR instantáneo",
     "exploreEvents": "Explorar eventos sin cuenta",
@@ -38,17 +37,17 @@
       "changeDate": "Cambiar fecha",
       "hour": "Hora",
       "minute": "Minutos ({{step}})",
-      "useNow": "Usar ahora",
+      "useNow": "Usar fecha y hora actual",
+      "done": "Listo",
       "clear": "Limpiar"
     },
+    "locationPin": {
+      "hintPlace": "Toca el mapa para marcar el lugar exacto del evento.",
+      "hintAdjust": "Arrastra el pin o toca el mapa para ajustar el lugar exacto (salida o venue)."
+    },
+    "phoneCountry": "País del teléfono",
     "fieldHelp": "Más información",
     "staff": "Staff",
-    "theme": {
-      "light": "Tema claro",
-      "dark": "Tema oscuro",
-      "system": "Tema del sistema",
-      "cycleHint": "Toca para alternar claro, oscuro y sistema"
-    },
     "copied": "Copiado",
     "next": "Siguiente",
     "close": "Cerrar",
@@ -65,10 +64,21 @@
       "titleRegister": "Crea tu",
       "titleRegisterHighlight": "perfil",
       "subtitleIdentify": "Ingresa tu email para iniciar sesión o crear tu cuenta de atleta.",
-      "subtitleEmailOnly": "Ingresa tu email para continuar con contraseña o red social.",
-      "subtitleLogin": "Ingresa tu contraseña para {{email}}",
+      "subtitleEmailOnly": "Ingresa tu email — te enviamos un código (sin contraseña). O continúa con Google.",
+      "subtitleLogin": "Ingresa el código que enviamos a {{email}}",
+      "otpRequiredLegacy": "Esta cuenta usa códigos por email. Revisa tu bandeja para el código de un solo uso.",
       "subtitleRegister": "Parece que eres nuevo. Cuéntanos tu nombre para crear tu perfil de atleta.",
       "subtitleRegisterPassword": "Crea tu perfil con una contraseña segura para proteger tu cuenta.",
+      "subtitleRegisterPasswordless": "Crea tu perfil — te enviamos un código por correo (sin contraseña).",
+      "titleOtp": "Revisa tu bandeja",
+      "subtitleOtp": "Ingresa el código de 6 dígitos que enviamos a {{email}}",
+      "otpInvalid": "Ingresa el código de 6 dígitos",
+      "verifying": "Verificando…",
+      "verifyContinue": "Verificar y continuar",
+      "resendCode": "Reenviar código",
+      "resendingCode": "Enviando…",
+      "sendingCode": "Enviando código…",
+      "sendCodeContinue": "Enviar código y continuar",
       "subtitleCode": "Enviamos un código a {{destination}}",
       "firstNameLabel": "Nombre",
       "lastNameLabel": "Apellido",
@@ -99,7 +109,7 @@
       "testimonial2Quote": "Por fin una plataforma que entiende al corredor: resultados, inscripciones y tu Triboo en un solo lugar.",
       "testimonial2Name": "Carlos R.",
       "testimonial2Detail": "Trail Running",
-      "testimonial3Quote": "Cada carrera es un capítulo nuevo. Athlete Hub me ayuda a no perderme ninguno.",
+      "testimonial3Quote": "Cada carrera es un capítulo nuevo. Triboo Sport me ayuda a no perderme ninguno.",
       "testimonial3Name": "Ana T.",
       "testimonial3Detail": "Hyrox Open",
       "otpError": "No pudimos enviar el código. Intenta de nuevo.",
@@ -109,17 +119,32 @@
       "dobRequired": "La fecha de nacimiento es obligatoria",
       "dobInvalid": "Ingresa una fecha de nacimiento válida",
       "genderLabel": "Género",
-      "genderOptional": "Omitir por ahora",
       "genderSelect": "Selecciona género",
-      "genderRequired": "Selecciona una opción de género",
-      "genderHint": "Opcional — solo se requiere en categorías con restricción de género.",
+      "genderRequired": "Selecciona Masculino o Femenino",
+      "genderHint": "Se usa para la premiación, las categorías por género y las tallas de playera.",
       "genderInvalid": "Género inválido",
       "socialOnlyTitle": "Inicia con cuenta social",
-      "socialOnlySubtitle": "{{email}} está vinculado a inicio social. Continúa con tu proveedor abajo, o define una contraseña por correo.",
+      "socialOnlySubtitle": "{{email}} está vinculado a inicio social. Continúa con Google o tu proveedor abajo.",
       "oauthAccountPickerHint": "Podrás elegir qué cuenta usar.",
       "setPasswordViaEmail": "Definir contraseña por correo"
     },
     "rateLimited": "Demasiados intentos. Vuelve a intentar en {{seconds}} segundos.",
+    "errors": {
+      "validEmailRequired": "Se requiere un correo válido",
+      "emailAndCodeRequired": "Se requieren correo y código",
+      "emailAndPasswordRequired": "Se requieren correo y contraseña",
+      "accountNotFound": "No hay cuenta con ese correo. Crea tu perfil primero.",
+      "socialAccountExists": "Este correo está vinculado a inicio de sesión social. Continúa con Google o tu proveedor.",
+      "accountExists": "Ya existe una cuenta con este correo",
+      "invalidOrExpiredCode": "Código inválido o expirado",
+      "invalidCredentials": "Correo o contraseña incorrectos",
+      "clerkNotConfigured": "El inicio de sesión social no está configurado",
+      "invalidClerkSession": "Sesión social inválida o expirada. Intenta de nuevo.",
+      "profileIncomplete": "Completa tu perfil (fecha de nacimiento y género) antes de inscribirte en esta categoría",
+      "staffAccountNotFound": "No hay cuenta de staff con ese correo.",
+      "organizerAccountNotFound": "No hay cuenta de organizador con ese correo.",
+      "generic": "Algo salió mal. Intenta de nuevo."
+    },
     "password": {
       "label": "Contraseña",
       "placeholder": "Tu contraseña",
@@ -140,6 +165,7 @@
       "resetTitle": "Elige una nueva contraseña",
       "resetSubtitle": "Usa una contraseña fuerte que no uses en otros sitios.",
       "resetSubtitleCode": "Ingresa el código de 6 dígitos del correo y elige una nueva contraseña.",
+      "preferOtpHint": "¿Prefieres sin contraseña? Inicia con un código por email.",
       "resetCodeLabel": "Código de restablecimiento",
       "resetInvalid": "Este enlace expiró o no es válido. Solicita uno nuevo desde inicio de sesión.",
       "savePassword": "Guardar contraseña",
@@ -160,7 +186,7 @@
     },
     "staff": {
       "metaTitle": "Staff Console",
-      "metaDescription": "Acceso para administradores y organizadores de Athlete Hub.",
+      "metaDescription": "Acceso para administradores y organizadores de Triboo Sport.",
       "titleUnified": "Consola",
       "titleUnifiedHighlight": "Staff",
       "titleCode": "Verifica tu email",
@@ -225,8 +251,8 @@
     },
     "completeProfile": {
       "title": "Completa tu perfil de atleta",
-      "subtitle": "Necesitamos tu fecha de nacimiento para recomendarte la categoría correcta y verificar elegibilidad.",
-      "wizardHint": "Agrega tu fecha de nacimiento para continuar con la inscripción.",
+      "subtitle": "Necesitamos tu fecha de nacimiento y género para recomendarte la categoría correcta, verificar elegibilidad y la premiación.",
+      "wizardHint": "Confirma tu fecha de nacimiento y género para continuar con la inscripción.",
       "submit": "Guardar y continuar"
     },
     "dashboard": {
@@ -281,7 +307,8 @@
       "viewEvent": "Ver evento",
       "claimSpot": "Reclamar cupo",
       "offerExpiresIn": "La oferta expira en {{time}}",
-      "offerExpired": "Oferta expirada"
+      "offerExpired": "Oferta expirada",
+      "claimFailed": "No se pudo abrir el evento para reclamar el cupo. Intenta de nuevo."
     },
     "transfer": {
       "title": "Transferir inscripción",
@@ -342,8 +369,6 @@
       "notSpecified": "No especificado",
       "saveProfile": "Guardar perfil",
       "profileSaved": "Perfil actualizado correctamente",
-      "language": "Idioma preferido",
-      "languageSaved": "Idioma actualizado",
       "manageCards": "Administrar métodos de pago",
       "avatarLabel": "Foto de perfil",
       "avatarHint": "JPG, PNG o WebP · máx. 180 KB después de comprimir",
@@ -414,6 +439,7 @@
   "staffPortal": {
     "errors": {
       "generic": "Algo salió mal. Intenta de nuevo.",
+      "restoreSession": "No pudimos restaurar tu sesión de staff. Revisa tu conexión e intenta de nuevo — no deberías necesitar un código nuevo.",
       "loadDashboard": "No se pudo cargar el panel",
       "loadAnalytics": "No se pudieron cargar las analíticas",
       "loadChartData": "No se pudieron cargar los datos del gráfico",
@@ -469,7 +495,7 @@
       "acceptPayoutTerms": "No se pudieron aceptar los términos de pagos",
       "connectNotEnabled": "La verificación de cobros no está disponible aún. Pide a un administrador de Triboo que active la cuenta de pagos de la plataforma.",
       "startPayoutVerification": "No se pudo iniciar la verificación de cobros",
-      "stripePublishableKeyMissing": "La configuración de pagos aún no está lista. Pide a un administrador de Triboo que habilite los payouts.",
+      "stripePublishableKeyMissing": "La configuración de pagos aún no está lista. Pide a un administrador de Triboo que habilite los depósitos.",
       "syncPayoutStatus": "No se pudo sincronizar el estado de pagos",
       "openPayoutDashboard": "No se pudo abrir el panel de cobros",
       "loadConnectStatus": "No se pudo cargar el estado de la cuenta de cobros",
@@ -541,7 +567,7 @@
     "dashboard": {
       "titleAdmin": "Panel de plataforma",
       "titleOrganizer": "Tu hub de eventos",
-      "welcomeAdmin": "Bienvenido, {{name}}. Visión global de Athlete Hub.",
+      "welcomeAdmin": "Bienvenido, {{name}}. Visión global de Triboo Sport.",
       "welcomeOrganizer": "Bienvenido, {{name}}. Gestiona inscripciones y operaciones.",
       "statAthletes": "Atletas",
       "statOrganizers": "Organizadores",
@@ -756,7 +782,7 @@
       "tabRegistrations": "Inscripciones",
       "tabWaitlist": "Lista de espera",
       "tabCheckIn": "Check-in",
-      "tabSponsorAnalytics": "Analítica sponsors",
+      "tabSponsorAnalytics": "Analítica de patrocinadores",
       "statConfirmed": "Confirmadas",
       "statPending": "Pago pendiente",
       "statCheckedIn": "Check-in hecho",
@@ -802,16 +828,16 @@
         "comunicacion": "Comunicación",
         "results": "Resultados",
         "cobros": "Cobros y pagos",
-        "insights": "Insights",
+        "insights": "Estadísticas",
         "advanced": "Avanzado"
       },
       "cobros": {
         "title": "Cobros y pagos",
-        "subtitle": "Conecta payouts y revisa pagos de este evento.",
-        "payoutsTitle": "Payouts",
-        "payoutsHint": "Cuenta bancaria, verificación y listo para cobrar viven en la página de payouts de la organización.",
-        "payoutsHintAdmin": "Los admins revisan el estado de payouts en el perfil del organizador — no en la página de payouts de autoservicio.",
-        "openPayouts": "Abrir payouts",
+        "subtitle": "Configura tus depósitos y revisa los pagos de este evento.",
+        "payoutsTitle": "Depósitos",
+        "payoutsHint": "Cuenta bancaria, verificación y estado de cobro están en la página de depósitos de la organización.",
+        "payoutsHintAdmin": "Los admins revisan el estado de depósitos en el perfil del organizador — no en la página de depósitos de autoservicio.",
+        "openPayouts": "Abrir depósitos",
         "openPayoutsAdmin": "Abrir organizadores",
         "paymentsTitle": "Pagos",
         "paymentsHint": "Revisa cargos y ventas (filtra por evento #{{eventId}} en la página de pagos).",
@@ -820,16 +846,16 @@
         "openPaymentsFiltered": "Ver pagos del evento",
         "paymentsReady": "Pagos en línea listos",
         "paymentsBlocked": "Pagos en línea bloqueados",
-        "payoutReady": "Payouts listos",
-        "payoutPending": "Payouts incompletos",
+        "payoutReady": "Depósitos listos",
+        "payoutPending": "Depósitos incompletos",
         "eventFilter": "Filtro de evento",
         "filteredByEvent": "Evento #{{eventId}}",
         "recordSaleCta": "Registrar venta",
         "manualSaleEventLocked": "Venta para {{title}}"
       },
       "insights": {
-        "title": "Insights",
-        "subtitle": "Engagement de sponsors en la página pública, más analítica de la organización.",
+        "title": "Estadísticas",
+        "subtitle": "Interacción con tus patrocinadores en la página pública y analítica de la organización.",
         "orgAnalytics": "Analítica de la organización"
       },
       "comunicacion": {
@@ -876,12 +902,12 @@
       },
       "advanced": {
         "title": "Avanzado",
-        "subtitle": "Enlaces públicos, listado, sponsors y herramientas de simulación.",
+        "subtitle": "Enlaces públicos, listado, patrocinadores y herramientas de simulación.",
         "publicLinks": "Enlaces públicos",
         "publicLinksDraft": "Los enlaces públicos y de subdominio se habilitan al publicar el evento.",
-        "sponsorsTitle": "Sponsors",
-        "sponsorsHint": "Administra logos y niveles de sponsors en el editor del evento.",
-        "openSponsors": "Editar sponsors"
+        "sponsorsTitle": "Patrocinadores",
+        "sponsorsHint": "Administra logos y niveles de patrocinadores en el editor del evento.",
+        "openSponsors": "Editar patrocinadores"
       }
     },
     "adminCreate": {
@@ -1005,6 +1031,13 @@
           "formTitle": "¿Listo para lanzar?",
           "formHint": "Verificamos lo esencial antes de que tu evento esté en el marketplace.",
           "backLabel": "Atrás: Personalizar"
+        },
+        "extras": {
+          "label": "Complementos",
+          "hint": "Extras y experiencias",
+          "heading": "Ofrece complementos",
+          "subtitle": "Opcional — playeras, medallas, fotos o experiencias que los atletas agregan al inscribirse.",
+          "backLabel": "Atrás: Complementos"
         }
       },
       "preview": {
@@ -1041,13 +1074,16 @@
         "info": "Sé claro con el título y revisa la fecha de inicio — los atletas las usan para planear.",
         "tickets": "Manténlo simple: 2–3 tipos de boleto base. Ondas, cupones y folios pueden ir después.",
         "customize": "Una buena portada aumenta inscripciones. La vista previa se actualiza mientras escribes.",
-        "publish": "Los boletos de pago requieren cobros configurados. Puedes guardar borrador y terminar cobros antes."
+        "publish": "Los boletos de pago requieren cobros configurados. Puedes guardar borrador y terminar cobros antes.",
+        "extras": "Los complementos suben el ingreso por atleta. Empieza con 1–2 (playera oficial o paquete de fotos); puedes ajustar precios y cupos después."
       },
       "publish": {
         "checkDetails": "Título, deporte y fecha de inicio",
         "checkLocation": "Ubicación con coordenadas en mapa",
         "checkCategories": "Al menos un tipo de boleto",
         "checkPayouts": "Cuenta de cobros lista para entradas pagadas",
+        "fixIt": "Completar",
+        "advancedHint": "Tu avance se guarda. El editor avanzado abre en “Progreso del evento”, con esta misma lista y el botón “Enviar para aprobación” — también lo encuentras en Editar.",
         "notReady": "Completa los puntos de arriba antes de enviar a aprobación."
       },
       "errors": {
@@ -1069,7 +1105,9 @@
           "taken": "Ya está en uso — prueba otro.",
           "network": "No se pudo comprobar. Intenta de nuevo."
         }
-      }
+      },
+      "backTo": "Atrás: {{step}}",
+      "skipExtras": "Omitir por ahora"
     },
     "eventSetup": {
       "metaTitle": "Configurar {{title}} — Triboo",
@@ -1125,7 +1163,7 @@
         },
         "payouts": {
           "title": "Cobros",
-          "body": "Conecta payouts bancarios para vender boletos de pago."
+          "body": "Configura tus depósitos bancarios para vender boletos de pago."
         },
         "discounts": {
           "title": "Cupones",
@@ -1192,10 +1230,10 @@
         "categoriesLabel": "Tipos de boleto activos",
         "noCategories": "Aún no hay tipos de boleto — agrega al menos uno para publicar.",
         "manageCategories": "Administrar tipos de boleto",
-        "payoutsTitle": "Payouts",
-        "payoutsReady": "Payouts bancarios listos para boletos de pago.",
-        "payoutsPending": "Termina la configuración de payouts antes de publicar boletos de pago.",
-        "openPayouts": "Abrir payouts",
+        "payoutsTitle": "Depósitos",
+        "payoutsReady": "Depósitos bancarios listos para boletos de pago.",
+        "payoutsPending": "Termina la configuración de depósitos antes de publicar boletos de pago.",
+        "openPayouts": "Abrir depósitos",
         "recommendedTitle": "Recomendado antes del lanzamiento",
         "advancedTitle": "Configuración avanzada",
         "advancedHint": "Herramientas opcionales — cupones, folios, oleadas, patrocinadores y más. Omite lo que no necesites."
@@ -1221,7 +1259,7 @@
       "fieldBannerHint": "Imagen ancha 21:9 para el hero del detalle del evento y vistas sociales. Si está vacía, se usa el hero.",
       "fieldBannerUrlFallback": "O pega URL del banner",
       "savingAssets": "Subiendo archivos…",
-      "sponsorsHelp": "Sube logos (PNG/JPG) o pega URLs. Los logos se suben al CDN al guardar patrocinadores.",
+      "sponsorsHelp": "Sube el logo en cualquier formato (JPG, PNG, SVG, WebP o HEIC). Se muestra completo y a color sobre un recuadro blanco. Los logos se suben al guardar.",
       "checklistTitle": "Listo para publicar",
       "checklistRequiredPending": "Completa los requisitos antes de publicar.",
       "checklistRequiredDone": "Requisitos listos · {{done}}/{{total}} recomendados completos",
@@ -1297,7 +1335,8 @@
           "ultraWide": "Ultra ancho (3:1)",
           "logoWide": "Logo ancho (3:1)",
           "free": "Recorte libre",
-          "standard": "Galería (4:3)"
+          "standard": "Galería (4:3)",
+          "logoFit": "Logo completo (3:1)"
         },
         "preview": {
           "marketplaceCard": "Tarjeta en explorar eventos",
@@ -1315,14 +1354,14 @@
         "roleHint": {
           "hero": "Las imágenes hero alimentan tarjetas del marketplace, eventos destacados en inicio, búsqueda y listas compactas. Mantén el sujeto principal centrado.",
           "banner": "Los banners llenan el hero del detalle del evento y las vistas sociales. Usa un recorte ancho con espacio seguro abajo para el título.",
-          "sponsor": "Los logos se muestran sobre fondos oscuros con estilo invertido. Prefiere PNG transparente y centra el logo.",
+          "sponsor": "Los logos se muestran a color sobre un recuadro blanco. “Logo completo” lo encaja sin recortarlo; el espacio sobrante queda transparente (se ve blanco).",
           "gallery": "Las imágenes de galería aparecen en la cuadrícula y también pueden usarse en tarjetas. Evita texto pequeño cerca de los bordes."
         }
       },
       "imageRecommended": {
         "hero": "Recomendado: {{width}}×{{height}} px ({{ratio}}). Ideal para tarjetas de eventos, inicio y búsqueda.",
         "banner": "Recomendado: {{width}}×{{height}} px ({{ratio}}). Ideal para el hero del detalle y vistas sociales.",
-        "sponsor": "Recomendado: {{width}}×{{height}} px ({{ratio}}). PNG con fondo transparente funciona mejor.",
+        "sponsor": "Cualquier formato: JPG, PNG, SVG o WebP (ideal {{width}}×{{height}} px, {{ratio}}). Lo mostramos completo y a color sobre fondo blanco.",
         "gallery": "Recomendado: {{width}}×{{height}} px ({{ratio}}). Se usa en la galería de medios del evento."
       },
       "assetUpload": "Subir archivo",
@@ -1373,7 +1412,7 @@
       "tabCategories": "Tipos de boleto",
       "tabExtras": "Extras",
       "tabSponsors": "Patrocinadores",
-      "tabSponsorAnalytics": "Analítica sponsors",
+      "tabSponsorAnalytics": "Analítica de patrocinadores",
       "fieldTitle": "Título del evento",
       "fieldSport": "Tipo de deporte",
       "fieldStart": "Fecha de inicio",
@@ -1401,9 +1440,9 @@
         "categoryPrice": "Ingresa un precio válido (0 o más)"
       },
       "fieldCheckInSection": "Ventana de check-in QR",
-      "fieldCheckInSectionHint": "Cuándo se puede escanear a los atletas en el venue. Deja ambos vacíos para abrir a medianoche del primer día y cerrar a la hora de fin del evento.",
-      "fieldCheckInOpens": "Check-in abre",
-      "fieldCheckInCloses": "Check-in cierra",
+      "fieldCheckInSectionHint": "Opcional — si los dejas vacíos, el check-in abre a medianoche del primer día del evento y cierra a la hora de fin. Llénalos solo si quieres un horario distinto para escanear a los atletas.",
+      "fieldCheckInOpens": "Check-in abre (opcional)",
+      "fieldCheckInCloses": "Check-in cierra (opcional)",
       "fieldCheckInAutoHint": "Ventana automática si se deja vacío: {{opens}} → {{closes}} (hora local del evento)",
       "fieldCheckInCapHint": "El check-in cerrará a la hora de fin del evento ({{closes}}) aunque configures un cierre posterior.",
       "fieldCoordErrorPair": "Ingresa latitud y longitud, o deja ambos campos vacíos.",
@@ -1609,7 +1648,7 @@
         "spectatorPassDesc": "Acceso a zona VIP de espectadores para familia y amigos."
       },
       "extraTypes": {
-        "merch": "Merchandise",
+        "merch": "Artículo oficial",
         "addon": "Complemento",
         "folio": "Folio / upgrade de número",
         "service": "Servicio",
@@ -1748,12 +1787,27 @@
       "waiverPdf": "Documento PDF",
       "waiverPdfUploaded": "PDF cargado",
       "waiverVersion": "Versión actual v{{version}}",
+      "waiverAudience": "Audiencia",
+      "waiverAudienceAll": "Todos",
+      "waiverAudienceAdult": "Solo adultos (18+)",
+      "waiverAudienceMinor": "Solo menores (menos de 18)",
+      "waiverCategories": "Tipos de boleto",
+      "waiverCategoriesHint": "Deja todo sin marcar para mostrar esta responsiva en todos los tipos de boleto.",
+      "waiverPreviewAthlete": "Vista previa del atleta",
+      "waiverPreviewTitle": "Vista previa de responsivas",
+      "waiverPreviewDesc": "Así leen y firman los atletas estas responsivas al inscribirse. Usa tu borrador actual (guarda para publicar).",
+      "waiverPreviewAs": "Previsualizar como",
+      "waiverPreviewAdult": "Adulto (18+)",
+      "waiverPreviewMinor": "Menor (menos de 18)",
+      "waiverPreviewCategory": "Tipo de boleto",
+      "waiverPreviewCategoryFirst": "Primer tipo de boleto (predeterminado)",
+      "waiverPreviewCount": "{{count}} responsiva(s) para este atleta",
       "addWaiver": "Agregar responsiva",
       "saveWaivers": "Guardar responsivas",
       "saveWaiver": "Guardar responsiva",
       "sponsorsTitle": "Patrocinadores del evento",
       "sponsorName": "Nombre del patrocinador",
-      "sponsorLogo": "URL del logo",
+      "sponsorLogo": "URL de la imagen del logo",
       "addSponsor": "Agregar patrocinador",
       "saveSponsors": "Guardar patrocinadores",
       "fieldOptions": "Opciones del menú",
@@ -1791,7 +1845,25 @@
       "deactivateDiscount": "Desactivar",
       "activateDiscount": "Activar",
       "deleteDiscount": "Eliminar código de descuento",
-      "extraScopeGoToTicketTypes": "Ir a Tipos de boleto"
+      "extraScopeGoToTicketTypes": "Ir a Tipos de boleto",
+      "sponsorWebsite": "Sitio web (opcional)",
+      "sponsorWebsitePlaceholder": "Sitio web (opcional) · marca.com",
+      "sponsorLogoUseUrl": "Usar una URL de imagen en lugar de subir archivo",
+      "sponsorLogoUrlPlaceholder": "https://… URL de la imagen del logo",
+      "sponsorNoLogo": "Sin logo",
+      "removeSponsor": "Quitar patrocinador",
+      "sponsorUploadFailed": "No se pudo subir el logo de {{name}}. Revisa tu conexión e intenta de nuevo; los demás cambios no se guardaron.",
+      "fieldRules": "Reglamento y lineamientos (opcional)",
+      "fieldRulesHint": "Derechos del corredor, requisitos y reglamento. Se muestra en su propia pestaña de la página del evento para no saturar la descripción.",
+      "fieldRulesPlaceholder": "Ej. Derechos del corredor, requisitos, reglamento, políticas de cancelación…",
+      "paymentMethods": {
+        "title": "Métodos de pago",
+        "hint": "La tarjeta siempre está activa. Cada método tiene su propia comisión de procesamiento: revisa el impacto abajo.",
+        "cardHint": "Tarjetas de crédito y débito (MSI disponible si lo activas).",
+        "oxxoHint": "Efectivo en OXXO. Se confirma al pagar (hasta 3 días).",
+        "speiHint": "Transferencia bancaria. Se confirma cuando llega la transferencia."
+      },
+      "minPaidPriceHint": "Los boletos de pago deben costar al menos {{amount}} (usa $0 para boletos gratuitos)."
     },
     "folioSegments": {
       "title": "Reglas de folio personalizado",
@@ -1932,6 +2004,8 @@
       "careerStartUnset": "Sin salida — ingresa coordenadas o colócala en el mapa",
       "hintStart": "Haz clic en el mapa para fijar la salida de la carrera",
       "undo": "Deshacer",
+      "clearRoute": "Borrar ruta",
+      "confirmClearRoute": "¿Borrar toda la ruta?",
       "importGpx": "Importar GPX",
       "distance": "Distancia",
       "elevation": "Desnivel",
@@ -2015,7 +2089,14 @@
       "bypassWindow": "Admin: check-in fuera de ventana",
       "bypassWindowTitle": "¿Anular ventana de check-in?",
       "bypassWindowDescription": "Este evento está fuera de su ventana de check-in. Úsalo solo para pruebas autorizadas o casos excepcionales. La acción queda registrada.",
-      "bypassWindowConfirm": "Check-in de todos modos"
+      "bypassWindowConfirm": "Check-in de todos modos",
+      "errors": {
+        "alreadyCheckedIn": "Este participante ya hizo check-in",
+        "notConfirmed": "Solo inscripciones confirmadas pueden hacer check-in"
+      },
+      "checkedInNow": "¡Check-in registrado! · {{time}}",
+      "alreadyCheckedInWarning": "Este pase ya se usó — check-in el {{time}}. Verifica la identidad antes de entregar el kit.",
+      "next": "Siguiente atleta"
     },
     "results": {
       "title": "Resultados del evento",
@@ -2032,7 +2113,7 @@
       "listTitle": "Lista de resultados",
       "publishAll": "Publicar para atletas",
       "empty": "Sin resultados. Importa o agrega tiempos.",
-      "colRank": "Rank",
+      "colRank": "Posición",
       "colAthlete": "Atleta",
       "colTime": "Tiempo",
       "colStatus": "Estado",
@@ -2044,7 +2125,15 @@
       "splitElapsedMs": "Transcurrido (ms)",
       "splitOrder": "Orden",
       "addSplit": "Agregar parcial",
-      "saveSplits": "Guardar parciales"
+      "saveSplits": "Guardar parciales",
+      "importSkipped": "{{count}} fila(s) no se guardaron:",
+      "importIssues": {
+        "registration_not_found": "folio no encontrado o inscripción no confirmada",
+        "invalid_time": "tiempo inválido (usa H:MM:SS o MM:SS)",
+        "invalid_status": "estado inválido (finished, dnf, dns, dq)",
+        "missing_registration_number": "falta el folio",
+        "generic": "no se pudo guardar"
+      }
     },
     "team": {
       "title": "Equipo",
@@ -2288,7 +2377,12 @@
       "bulkBibSelectEvent": "Filtra por un solo evento arriba para importar dorsales.",
       "bulkBibImport": "Importar dorsales",
       "bulkBibSuccess": "Se actualizaron {{count}} dorsales",
-      "bulkBibErrors": "{{count}} errores",
+      "bulkBibErrors": {
+        "missing_fields": "falta folio o dorsal",
+        "registration_not_found": "folio no encontrado en este evento",
+        "bib_duplicate": "ese dorsal ya está asignado a otra persona",
+        "generic": "no se pudo importar"
+      },
       "detailTitle": "Detalle de inscripción",
       "detailSubtitle": "Pago, waiver, campos personalizados e historial",
       "source": "Origen",
@@ -2327,7 +2421,11 @@
       "modePaid": "Venta manual pagada",
       "athleteEmail": "Email del atleta",
       "purchaserEmail": "Email del comprador (invitados gestionados)",
-      "purchaserEmailHint": "Obligatorio para menores / gestionados para que los QR aparezcan en su billetera de pases."
+      "purchaserEmailHint": "Obligatorio para menores / gestionados para que los QR aparezcan en su billetera de pases.",
+      "waiverAcceptedCheckbox": "Aceptada con casilla de verificación",
+      "modeLabel": "Tipo de registro",
+      "bulkBibSkipped": "{{count}} fila(s) no se importaron:",
+      "bulkBibSuccess_one": "Se actualizó 1 dorsal"
     },
     "finance": {
       "title": "Pagos",
@@ -2357,7 +2455,7 @@
       "connectNone": "Sin conectar",
       "serviceFee": "Comisión de servicio",
       "feePresentation": "Modo de comisión",
-      "organizerTransfer": "Transferencia de payout al organizador",
+      "organizerTransfer": "Depósito al organizador",
       "listPrice": "Precio de lista / público",
       "displayIva": "IVA informativo",
       "fiscalNet": "Neto fiscal organizador",
@@ -2406,7 +2504,7 @@
         "restart": "Empezar de nuevo",
         "overviewTitle": "Cobra tus inscripciones",
         "overviewIntro": "Los atletas pagan a Triboo. El ingreso de tus inscripciones se deposita en tu banco tras la verificación. Completas identidad y CLABE una vez dentro de Triboo — nuestro socio de pagos seguro maneja la conexión en segundo plano.",
-        "autoTransferHint": "Tras cada pago exitoso del atleta, tu monto de inscripción se transfiere según el calendario estándar de payouts.",
+        "autoTransferHint": "Tras cada pago exitoso del atleta, tu monto de inscripción se transfiere según el calendario estándar de depósitos.",
         "autoTransferBullet": "Depósito automático tras cada pago exitoso — sin paso manual de “enviar dinero”.",
         "manualOverviewBullet1": "Comisión Triboo competitiva en inscripciones con tarjeta.",
         "manualOverviewBullet2": "El dinero llega a tu banco verificado tras la revisión de Triboo.",
@@ -2420,7 +2518,7 @@
         "mpBullet2": "Cartera Mercado Pago familiar para atletas que prefieren efectivo o saldo.",
         "mpBullet3": "OXXO en efectivo puede tardar unos 3 días en confirmar la inscripción.",
         "whyMoreExpensiveTitle": "¿Por qué Mercado Pago es más caro?",
-        "whyMoreExpensiveBody": "Los payouts con tarjeta son {{stripeFee}}% y Mercado Pago {{mpFee}}%. El mix de Mercado Pago en México (sobre todo efectivo en tienda como OXXO) cuesta más procesar y liquidar, por eso la comisión de plataforma de Triboo es mayor ahí. Los rieles de tarjeta son más baratos de operar para Triboo, así que te queda más de cada inscripción.",
+        "whyMoreExpensiveBody": "Los depósitos con tarjeta son {{stripeFee}}% y Mercado Pago {{mpFee}}%. El mix de Mercado Pago en México (sobre todo efectivo en tienda como OXXO) cuesta más procesar y liquidar, por eso la comisión de plataforma de Triboo es mayor ahí. Los rieles de tarjeta son más baratos de operar para Triboo, así que te queda más de cada inscripción.",
         "chooseTitle": "Elige tu proveedor de cobro",
         "chooseHint": "Puedes cambiarlo después, antes de publicar. La calculadora usa el proveedor seleccionado.",
         "stripeShort": "Menor comisión · depósito bancario vía Triboo",
@@ -2468,8 +2566,8 @@
       "bankVerificationSectionTitle": "Verificación bancaria",
       "bankVerificationSectionHint": "La identidad y la cuenta bancaria las verifica tu proveedor de pagos. Triboo no puede omitir este paso.",
       "railTitle": "Proveedor de cobro preferido",
-      "railHint": "Elige payouts con tarjeta o Mercado Pago. Si el preferido no está listo, usamos el otro si está disponible.",
-      "railHintStripeOnly": "Las inscripciones de pago usan payouts con tarjeta por ahora. Mercado Pago estará disponible pronto.",
+      "railHint": "Elige depósitos con tarjeta o Mercado Pago. Si el preferido no está listo, usamos el otro si está disponible.",
+      "railHintStripeOnly": "Las inscripciones de pago usan depósitos con tarjeta por ahora. Mercado Pago estará disponible pronto.",
       "railStripe": "Tarjeta y banco",
       "railMercadoPago": "Mercado Pago",
       "timingTitle": "¿Cuánto tarda el dinero?",
@@ -2478,7 +2576,7 @@
       "timingMpOxxo": "Mercado Pago en tienda (OXXO): el atleta paga en efectivo; suele acreditarse en unos 3 días. La inscripción se confirma solo cuando paguen.",
       "usingFallbackRail": "Usando el proveedor alterno",
       "mpComingSoonBadge": "Próximamente",
-      "mpComingSoonBody": "Mercado Pago aún no está disponible. Completa la configuración de payouts bancarios por ahora; desbloquearemos Mercado Pago cuando esté listo.",
+      "mpComingSoonBody": "Mercado Pago aún no está disponible. Completa la configuración de depósitos bancarios por ahora; desbloquearemos Mercado Pago cuando esté listo.",
       "mpComingSoonCta": "Próximamente",
       "mpSectionTitle": "Paso 3 — Mercado Pago",
       "mpSectionHint": "Conecta Mercado Pago para cobrar con tarjeta, saldo y pago en tienda (comisión Triboo 13%).",
@@ -2613,8 +2711,6 @@
     "settings": {
       "title": "Configuración",
       "subtitle": "Preferencias de cuenta e idioma",
-      "language": "Idioma preferido",
-      "languageSaved": "Idioma actualizado",
       "accountNote": "Contacta a un super admin para cambiar tu rol o acceso a la organización."
     },
     "profile": {
@@ -2797,7 +2893,7 @@
       },
       "taxRegime": "Régimen fiscal",
       "adminSectionTitle": "Revisión de Cuenta de Pago",
-      "adminSectionHint": "Verifica cuentas bancarias enviadas para liquidación SPEI. Revela la CLABE solo al procesar un payout.",
+      "adminSectionHint": "Verifica cuentas bancarias enviadas para liquidación SPEI. Revela la CLABE solo al procesar un depósito.",
       "adminEmpty": "Aún no hay Cuenta de Pago enviada.",
       "adminVerified": "Cuenta de Pago verificada",
       "adminRejected": "Cuenta de Pago rechazada",
@@ -2811,6 +2907,119 @@
       "adminUnverified": "Cuenta de Pago desverificada",
       "unverifyCta": "Desverificar",
       "unverifyReasonPlaceholder": "Motivo de desverificación (opcional)"
+    },
+    "status": {
+      "active": "Activo",
+      "archived": "Archivado",
+      "cancelled": "Cancelada",
+      "complete": "Completo",
+      "completed": "Completado",
+      "confirmed": "Confirmada",
+      "converted": "Convertida",
+      "deleted": "Eliminado",
+      "dnf": "DNF",
+      "dns": "DNS",
+      "dq": "Descalificado",
+      "draft": "Borrador",
+      "expired": "Expirada",
+      "failed": "Fallido",
+      "finished": "Finalizado",
+      "ignored": "Ignorado",
+      "inactive": "Inactivo",
+      "invited": "Invitado",
+      "issued": "Emitida",
+      "offered": "Ofrecido",
+      "partial": "Parcial",
+      "partially_refunded": "Reembolso parcial",
+      "pending": "Pendiente",
+      "pending_approval": "En revisión",
+      "pending_payment": "Pago pendiente",
+      "processed": "Procesado",
+      "processing": "Procesando",
+      "published": "Publicado",
+      "received": "Recibido",
+      "refunded": "Reembolsado",
+      "rejected": "Rechazado",
+      "scheduled": "Programado",
+      "sent": "Enviado",
+      "submitted": "Enviado",
+      "succeeded": "Pagado",
+      "suspended": "Suspendido",
+      "transferred": "Transferida",
+      "verified": "Verificado",
+      "waiting": "En espera",
+      "running": "En curso"
+    },
+    "archive": {
+      "errors": {
+        "load": "No pudimos cargar el impacto. Inténtalo de nuevo.",
+        "archive": "No pudimos archivar la organización.",
+        "blocked": "No se puede archivar: tiene eventos próximos con atletas inscritos.",
+        "mismatch": "El nombre no coincide.",
+        "already": "Esta organización ya estaba archivada.",
+        "restore": "No pudimos restaurar la organización."
+      },
+      "title": "¿Archivar {{name}}?",
+      "subtitle": "La organización deja de operar en Triboo Sport. Revisa lo que pasará antes de continuar.",
+      "loadingImpact": "Revisando eventos, inscripciones y equipo…",
+      "blockedTitle": "Aún no se puede archivar",
+      "blockedBody": "Estos eventos próximos tienen atletas con lugar confirmado. Archivar dejaría a esas personas sin su evento.",
+      "confirmedCount_one": "{{count}} inscrito",
+      "confirmedCount_other": "{{count}} inscritos",
+      "blockedHint": "Cancela o reembolsa esos eventos (o espera a que terminen) y vuelve a intentarlo. Si solo necesitas pausar a la organización, usa el estado «Suspendido».",
+      "whatHappens": "Qué va a pasar",
+      "teamSignedOut_one": "Se cierra la sesión de {{count}} miembro del equipo y ya no podrá entrar.",
+      "teamSignedOut_other": "Se cierra la sesión de {{count}} miembros del equipo y ya no podrán entrar.",
+      "eventsHidden_one": "{{count}} evento publicado deja de mostrarse y de aceptar inscripciones.",
+      "eventsHidden_other": "{{count}} eventos publicados dejan de mostrarse y de aceptar inscripciones.",
+      "draftsFrozen_one": "{{count}} borrador queda congelado.",
+      "draftsFrozen_other": "{{count}} borradores quedan congelados.",
+      "historyKept": "Se conserva el historial: {{events}} eventos pasados y {{registrations}} inscripciones confirmadas siguen en reportes y en el portal de los atletas.",
+      "paymentsNote": "No se tocan pagos ni saldos de Stripe / Mercado Pago; resuelve cualquier pago pendiente por separado.",
+      "reversible": "Es reversible: puedes restaurarla desde el filtro «Archivados».",
+      "confirmLabel": "Para confirmar, escribe el nombre de la organización:",
+      "confirmRequired": "Escribe el nombre para confirmar.",
+      "confirmMismatch": "El nombre no coincide.",
+      "cancel": "Cancelar",
+      "confirmButton": "Archivar organización",
+      "dangerZone": "Zona de peligro",
+      "dangerHint": "Archivar oculta la organización y sus eventos y bloquea a su equipo. Se puede restaurar.",
+      "openButton": "Archivar organización…",
+      "archivedToast": "{{name}} fue archivada",
+      "restoredToast": "{{name}} fue restaurada",
+      "restoreButton": "Restaurar",
+      "emptyArchived": "No hay organizaciones archivadas."
+    },
+    "suspend": {
+      "title_suspended": "¿Suspender {{name}}?",
+      "title_inactive": "¿Desactivar {{name}}?",
+      "subtitle": "Esto entra en efecto en cuanto guardes.",
+      "teamSignedOut": "Todo el equipo pierde la sesión y no podrá volver a entrar.",
+      "eventsHidden": "Sus eventos dejan de mostrarse en Triboo Sport.",
+      "checkoutPaused": "Se pausan las inscripciones y pagos de sus eventos. Las inscripciones existentes se conservan.",
+      "reversible": "Para reactivarla, vuelve a poner el estado en «Activo».",
+      "confirm_suspended": "Suspender",
+      "confirm_inactive": "Desactivar"
+    },
+    "feePlans": {
+      "title": "Planes de comisión",
+      "subtitle": "Los planes no se pueden editar una vez guardados: crea una nueva versión. Los eventos conservan su plan a menos que los cambies.",
+      "default": "Predeterminado para eventos nuevos",
+      "archived": "Archivado",
+      "eventCount_one": "{{count}} evento",
+      "eventCount_other": "{{count}} eventos",
+      "newVersion": "Nueva versión",
+      "makeDefault": "Hacer predeterminado",
+      "archive": "Archivar",
+      "newVersionTitle": "Crear versión del plan",
+      "immutableNote": "Se crea una nueva versión; los eventos existentes y los pagos pasados no se modifican.",
+      "code": "Código del plan",
+      "name": "Nombre",
+      "tribooPercent": "% Triboo",
+      "tribooFixed": "Fijo por participante (MXN)",
+      "iva": "% IVA",
+      "makeDefaultForNew": "Usar como predeterminado para eventos nuevos",
+      "create": "Crear versión"
     }
   },
   "mobileNav": {
@@ -2835,7 +3044,7 @@
     },
     "navEvents": "Eventos",
     "navBlog": "Blog",
-    "navCommunities": "Mi Tribbo",
+    "navCommunities": "Mi Triboo",
     "navLeaderboards": "Rankings",
     "navChallenges": "Retos",
     "hero": {
@@ -2898,7 +3107,33 @@
       "worldwide": "en todo el mundo",
       "joinUpcoming": "Eventos destacados",
       "exploreAll": "Explorar todos",
-      "signUp": "Regístrate"
+      "signUp": "Regístrate",
+      "compactTitle": "Tu próxima meta",
+      "compactTitleHighlight": "empieza aquí.",
+      "nearMe": "Cerca de mí",
+      "nearMeUnavailable": "Tu navegador no permite obtener tu ubicación.",
+      "nearMeDenied": "No pudimos obtener tu ubicación. Revisa los permisos del navegador.",
+      "registerNow": "Inscríbete",
+      "ctaExplore": "Explorar eventos",
+      "today": "¡Hoy!",
+      "inDays_one": "En {{count}} día",
+      "inDays_other": "En {{count}} días",
+      "featuredNow": "Destacados ahora",
+      "viewAllEvents": "Ver todos los eventos",
+      "prev": "Evento anterior",
+      "next": "Siguiente evento",
+      "goToSlide": "Ir al evento {{n}}",
+      "searchSubtitle": "Carreras, triatlones, trails y más en México. Inscríbete en minutos.",
+      "trustSecure": "Pago seguro",
+      "trustInstant": "Confirmación inmediata",
+      "trustOrganizers": "Tarjeta y Mercado Pago",
+      "typingHints": [
+        "Maratón en Ciudad de México",
+        "Trail en Monterrey",
+        "Triatlón este mes",
+        "Carreras cerca de mí",
+        "Ciclismo en Jalisco"
+      ]
     },
     "disciplines": {
       "running": "Running",
@@ -3019,6 +3254,21 @@
       "newsletter": "Suscríbete",
       "newsletterHint": "Recibe novedades de eventos y de tu Triboo.",
       "emailPlaceholder": "Tu correo"
+    },
+    "about": {
+      "eyebrow": "Conoce Triboo",
+      "storyCta": "Nuestra historia"
+    },
+    "rail": {
+      "title": "Próximos eventos"
+    },
+    "rows": {
+      "viewAll": "Ver todos",
+      "featured": "Destacados",
+      "upcoming": "Próximos eventos",
+      "closingSoon": "Cierran pronto",
+      "closingSoonHint": "Las inscripciones terminan esta semana",
+      "bySport": "Por deporte"
     }
   },
   "faq": {
@@ -3039,7 +3289,13 @@
       "eyebrow": "Ayuda y soporte",
       "title": "¿En qué podemos ayudarte?",
       "subtitle": "Explora las preguntas más comunes sobre Triboo Sport. Si necesitas ayuda personal, nuestro equipo está a un clic.",
-      "categoryNav": "Categorías de ayuda"
+      "categoryNav": "Categorías de ayuda",
+      "searchPlaceholder": "Busca tu duda: pago, QR, lista de espera…",
+      "searchClear": "Borrar búsqueda",
+      "searchResults_one": "{{count}} resultado",
+      "searchResults_other": "{{count}} resultados",
+      "searchEmptyTitle": "No encontramos esa pregunta",
+      "searchEmptyHint": "Prueba con otras palabras o escríbenos y te ayudamos."
     },
     "categories": {
       "registration": "Inscripción y eventos",
@@ -3077,7 +3333,7 @@
       },
       "waitlistHowItWorks": {
         "question": "¿Qué pasa cuando una categoría está agotada?",
-        "answer": "Si el organizador activó lista de espera, puedes Unirme a la lista cuando la categoría esté llena. Verás tu posición y recibirás un correo cuando se libere un lugar. Desde Mis inscripciones, usa Reclamar lugar para completar el pago antes de que expire la oferta."
+        "answer": "Si el organizador activó la <strong>lista de espera</strong>, puedes unirte a la lista aún cuando la categoría esté llena. Verás tu posición y recibirás un correo cuando se libere un lugar. Desde Mis inscripciones, usa «Reclamar lugar» para completar el pago antes de que expire la oferta."
       },
       "waiverRequirement": {
         "question": "¿Debo firmar un waiver para inscribirme?",
@@ -3137,7 +3393,7 @@
       },
       "hostEventOnTriboo": {
         "question": "Quiero organizar una carrera—¿por dónde empiezo?",
-        "answer": "Visita Organiza un evento para conocer cómo Triboo maneja inscripciones, pagos seguros y check-in con QR. Pulsa Empezar gratis para el registro de organizador; los eventos se revisan antes de publicarse en el marketplace."
+        "answer": "Visita <organize>Organiza un evento</organize> para conocer cómo Triboo maneja inscripciones, pagos seguros y check-in con QR. Pulsa <signup>Empezar gratis</signup> para registrarte como organizador; los eventos se revisan antes de publicarse en el marketplace."
       },
       "contactAthleteSupport": {
         "question": "¿Cómo contacto a Triboo para ayuda?",
@@ -3174,11 +3430,11 @@
         "subtitle": "Todo lo que necesitas para lanzar y operar una carrera profesional—sin armar tu propio stack.",
         "console": {
           "title": "Una consola moderna",
-          "body": "Tipos de boleto, precios, waivers, sponsors e inscripciones—desde un portal staff pensado para el día de la carrera."
+          "body": "Tipos de boleto, precios, responsivas, patrocinadores e inscripciones—desde un portal staff pensado para el día de la carrera."
         },
         "payments": {
           "title": "Pagos seguros con tarjeta",
-          "body": "Los atletas pagan en línea con confianza. Tú tienes registros claros y herramientas de payout cuando estés listo."
+          "body": "Los atletas pagan en línea con confianza. Tú tienes registros claros y herramientas de depósito cuando estés listo."
         },
         "checkIn": {
           "title": "Check-in con QR en sitio",
@@ -3221,7 +3477,8 @@
       "hint": "Club, empresa de cronometraje o nombre de la carrera — la ciudad debe estar en nuestro catálogo.",
       "name": "Nombre de la organización",
       "emailOptional": "Correo de la organización (opcional)",
-      "emailPlaceholder": "Por defecto usa tu correo de acceso",
+      "emailPlaceholder": "contacto@tuorganizacion.com",
+      "emailHint": "Si lo dejas vacío, usaremos tu correo de acceso.",
       "phoneOptional": "Teléfono de la organización (opcional)"
     },
     "intake": {
@@ -3246,7 +3503,8 @@
     },
     "errors": {
       "invalidCity": "Selecciona una ciudad de la lista.",
-      "eventNameTooLong": "El nombre del evento debe tener 200 caracteres o menos."
+      "eventNameTooLong": "El nombre del evento debe tener 200 caracteres o menos.",
+      "roughDatePast": "Elige este mes o uno futuro."
     },
     "onboarding": {
       "metaTitle": "Bienvenido — organizador Triboo",
@@ -3282,8 +3540,8 @@
     },
     "consent": {
       "athleteRegister": "He leído y acepto los",
-      "checkout": "Esta inscripción es con el organizador del evento. Triboo Sport solo facilita la tecnología y no es responsable del evento. Al pagar confirmas que aceptas los",
-      "organizerRegister": "Acepto los"
+      "checkout": "Esta inscripción es con el organizador del evento. Triboo Sport no es dueño ni organizador del evento: solo facilita la tecnología y el cobro. Toda responsabilidad del evento es del organizador. Al pagar confirmas que aceptas los",
+      "organizerRegister": "Declaro que soy el único responsable de mis eventos y acepto los"
     },
     "errors": {
       "mustAccept": "Debes aceptar los términos legales para continuar."
@@ -3431,7 +3689,10 @@
     "msiAvailable": "MSI",
     "fromPrice": "Desde {{price}}",
     "onMap": "{{count}} en el mapa",
-    "sportCarouselLabel": "Filtrar por deporte"
+    "sportCarouselLabel": "Filtrar por deporte",
+    "filtersSheetHint": "Los resultados se actualizan al instante.",
+    "viewSwitchLabel": "Cambiar vista",
+    "removeFilter": "Quitar filtro {{label}}"
   },
   "communities": {
     "meta": {
@@ -3535,7 +3796,8 @@
     "notFound": "Evento no encontrado o ya no está disponible.",
     "vanity": {
       "redirecting": "Abriendo evento…",
-      "notFound": "Este enlace aún no está disponible. Te llevamos a Triboo…"
+      "notFound": "Este enlace aún no está disponible. Te llevamos a Triboo…",
+      "notLive": "Este evento aún no está publicado. Te llevamos a Triboo…"
     },
     "backToEvents": "Volver a eventos",
     "attendeesRegistered": "inscritos",
@@ -3647,7 +3909,18 @@
     "blogSectionSubtitle": "Consejos de entrenamiento y noticias sobre este evento.",
     "blogSectionSubtitleOrganizer": "De {{organizer}} — consejos y noticias del evento.",
     "blogViewAll": "Ver todos los artículos",
-    "blogLinkedToEvent": "Artículo del evento"
+    "blogLinkedToEvent": "Artículo del evento",
+    "groupPromptTitle": "¿Vas con más personas?",
+    "groupPromptBody": "Inscribe a tu familia o grupo en una sola compra.",
+    "extrasTitle": "Complementos disponibles",
+    "extrasHint": "Agrégalos al inscribirte.",
+    "wavesTitle": "Horarios de salida",
+    "tabRules": "Reglamento y lineamientos",
+    "howToGetThere": "Cómo llegar",
+    "expandMap": "Ampliar",
+    "viewOnMap": "Ver en el mapa",
+    "directionsGoogle": "Google Maps",
+    "directionsWaze": "Waze"
   },
   "groupRegistration": {
     "title": "Inscripción familiar / grupal",
@@ -3675,10 +3948,6 @@
     "lastName": "Apellido",
     "dateOfBirth": "Fecha de nacimiento",
     "gender": "Género",
-    "genderMale": "Masculino",
-    "genderFemale": "Femenino",
-    "genderOther": "Otro",
-    "genderPreferNot": "Prefiero no decir",
     "guardianRelationship": "Relación del tutor (menores)",
     "guardianPlaceholder": "ej. Padre, madre, tutor legal",
     "participantProgress": "Participante {{current}} de {{total}}",
@@ -3686,10 +3955,9 @@
     "nextParticipant": "Siguiente participante",
     "reviewOrder": "Revisar pedido",
     "you": "Tú",
-    "discountCode": "Código de descuento (todo el pedido)",
+    "discountCode": "Código de descuento",
     "preparingCheckout": "Preparando checkout…",
     "continueToPayment": "Continuar al pago",
-    "orderSummary": "{{count}} inscripciones",
     "confirmFree": "Confirmar inscripción",
     "resultSuccessTitle": "¡Inscripción grupal confirmada!",
     "resultSuccessHint": "Se enviaron correos de confirmación a cada participante. Tu recibo se envió a {{email}}.",
@@ -3697,12 +3965,42 @@
     "managedByPurchaser": "Gestionado por mí (sin correo de reclamo — para niños o dependientes)",
     "managedByPurchaserHint": "Entran con tu billetera de QR. No necesitan cuenta Triboo.",
     "resultWalletTitle": "Billetera de pases",
-    "resultWalletHint": "Conserva estos QR para quien no reclame su propia cuenta."
+    "resultWalletHint": "Conserva estos QR para quien no reclame su propia cuenta.",
+    "stepAccount": "Cuenta",
+    "stepPeople": "Personas",
+    "stepParticipants": "Participantes",
+    "stepReview": "Revisión",
+    "stepPayment": "Pago",
+    "personN": "Persona {{n}}",
+    "fewerPeople": "Una persona menos",
+    "morePeople": "Una persona más",
+    "peopleUnit_one": "persona",
+    "peopleUnit_other": "personas",
+    "guestShort": "Invitado",
+    "hasAccountShort": "Tiene cuenta",
+    "guestHint": "Sin cuenta Triboo — recibirá un correo para reclamar su inscripción.",
+    "accountHint": "Usaremos su perfil de Triboo (edad y género) con este correo.",
+    "ineligibleAge": "No coincide con su edad",
+    "ineligibleGender": "No coincide con su género",
+    "selectedIneligibleAge": "Esta categoría no corresponde a la edad de esta persona.",
+    "selectedIneligibleGender": "Esta categoría no corresponde al género de esta persona.",
+    "ageRange": "{{min}}–{{max}} años",
+    "edit": "Editar",
+    "editParticipant": "Editar a {{name}}",
+    "applyDiscount": "Aplicar",
+    "removeDiscount": "Quitar código",
+    "subtotal": "Subtotal",
+    "continueToPaymentTotal": "Pagar {{total}}",
+    "orderSummary_one": "{{count}} inscripción",
+    "orderSummary_other": "{{count}} inscripciones",
+    "editYourself": "Editar tus datos",
+    "categorySoldOut": "{{category}} ya no tiene lugares para todas las personas de tu pedido. Elige otra categoría o quita a alguien de esa categoría."
   },
   "registrationWizard": {
     "title": "Inscripción al evento",
     "claimTitle": "Reclama tu cupo",
     "close": "Cerrar",
+    "back": "Atrás",
     "steps": {
       "auth": "Cuenta",
       "waiver": "Responsiva",
@@ -3719,7 +4017,7 @@
       "subtitle": "Verifica tu identidad para asegurar tu lugar y recibir tu confirmación.",
       "perk1": "Inscripción vinculada a tu perfil de atleta",
       "perk2": "Confirmación instantánea y bib digital",
-      "perk3": "Contraseña segura protege tu perfil",
+      "perk3": "Acceso con código por email — sin contraseña",
       "sendCode": "Continuar",
       "signIn": "Iniciar sesión y continuar",
       "verify": "Verificar y continuar",
@@ -3727,6 +4025,9 @@
       "changeEmail": "Usar otro email",
       "registerSubtitle": "Crea tu perfil de atleta para continuar.",
       "registerSubtitlePassword": "Crea tu perfil con una contraseña segura para continuar.",
+      "registerSubtitlePasswordless": "Crea tu perfil — te enviamos un código (sin contraseña).",
+      "subtitlePasswordless": "Te enviamos un código para asegurar tu lugar. O continúa con Google.",
+      "otpSubtitle": "Ingresa el código de 6 dígitos enviado a {{email}}",
       "loginSubtitle": "Inicia sesión con tu contraseña para asegurar tu inscripción.",
       "firstNameLabel": "Nombre",
       "lastNameLabel": "Apellido",
@@ -3736,13 +4037,13 @@
     "extras": {
       "title": "Mejora tu experiencia",
       "subtitle": "Extras opcionales del organizador. Ajusta cantidades antes de pagar.",
-      "feeNote": "incluye comisión de servicio",
+      "feeNote": "comisión de servicio",
       "soldOut": "Agotado",
       "free": "Gratis",
       "lineTotal": "{{total}} por {{qty}}",
       "addOnsSubtotal": "Subtotal de extras",
       "skip": "Omitir extras",
-      "continue": "Continuar al checkout",
+      "continue": "Continuar",
       "questionsTitle": "Detalles de este extra",
       "useProfile": "Usar mi perfil",
       "selectPlaceholder": "Selecciona…",
@@ -3753,14 +4054,16 @@
         "colonia": "Colonia",
         "postalCode": "C.P.",
         "references": "Referencias de entrega (opcional)"
-      }
+      },
+      "decrease": "Quitar uno de {{name}}",
+      "increase": "Agregar uno de {{name}}",
+      "detailsRequired": "Completa los detalles de este extra para continuar."
     },
     "checkout": {
       "prerequisites": "Datos de inscripción",
       "prerequisitesHint": "Información requerida por el organizador del evento.",
       "selectOption": "Selecciona una opción",
       "continueToPayment": "Continuar al pago",
-      "backToDetails": "Volver a los datos de inscripción",
       "summaryExpand": "Ver detalle",
       "summaryCollapse": "Ocultar",
       "paymentSectionHint": "Aplica un código promocional si tienes uno y luego ingresa los datos de tu tarjeta.",
@@ -3772,7 +4075,6 @@
       "discountPlaceholder": "PROMO2026",
       "discountApply": "Aplicar",
       "discountApplied": "Descuento",
-      "extrasSubtotal": "Extras",
       "finalPrice": "Precio final (IVA incl.)",
       "invoicePreviewToggle": "Desglose para factura (informativo)",
       "invoiceServiceFee": "Comisión de servicio (11%)",
@@ -3799,7 +4101,11 @@
         "eventPassed": "Las inscripciones están cerradas — este evento ya se llevó a cabo.",
         "paymentsUnavailable": "El pago en línea no está disponible temporalmente para este evento. Intenta más tarde o contacta al organizador.",
         "paymentSetupFailed": "No pudimos iniciar el pago en línea. Intenta de nuevo en unos minutos."
-      }
+      },
+      "tribooFee": "Cargo por servicio Triboo",
+      "processingFee": "Procesamiento de pago ({{processor}})",
+      "feesIncludeIva": "Las comisiones incluyen IVA.",
+      "paymentSectionHintAsync": "Aplica un código promocional si tienes uno y luego elige cómo pagar."
     },
     "waiver": {
       "titleMultiple": "{{count}} responsivas por firmar",
@@ -3809,12 +4115,31 @@
       "mustAcceptAll": "Debes aceptar todas las responsivas para continuar",
       "acceptAllLabel": "He leído y acepto todas las responsivas listadas arriba",
       "viewPdf": "Ver documento PDF",
+      "openPdfNewTab": "Abrir PDF en una pestaña nueva",
+      "tribooDisclaimer": "Triboo no es parte de esta responsiva y no es responsable de sus términos. El organizador del evento es el único responsable de este acuerdo.",
       "signatureMin": "La firma debe tener al menos 3 caracteres",
       "version": "Versión {{version}}",
       "acceptLabel": "He leído y acepto los términos de esta responsiva",
       "signatureLabel": "Escribe tu nombre completo como firma",
       "signaturePlaceholder": "Tu nombre legal completo",
-      "continue": "Continuar al checkout"
+      "continue": "Continuar",
+      "previewBanner": "Vista previa del staff — no se envía nada",
+      "previewEmpty": "Ninguna responsiva aplica para este atleta (revisa audiencia y tipo de boleto).",
+      "previewContinue": "Continuar (vista previa)",
+      "previewSignedHint": "Así se ve la aceptación antes del pago. No se crea ninguna inscripción.",
+      "pdfLoading": "Cargando documento…",
+      "pageCount_one": "{{count}} página",
+      "pageCount_other": "{{count}} páginas",
+      "openReader": "Ampliar",
+      "openPage": "Abrir página {{page}} ampliada",
+      "tapToZoom": "Toca para ampliar",
+      "pageOf": "Página {{current}} de {{total}}",
+      "zoomIn": "Acercar",
+      "zoomOut": "Alejar",
+      "closeReader": "Cerrar documento",
+      "doneReading": "Listo",
+      "pdfError": "No pudimos mostrar el documento aquí. Toca para abrirlo.",
+      "acceptedBadge": "Aceptada"
     },
     "payment": {
       "title": "Pago",
@@ -3838,7 +4163,8 @@
       "completeAuthentication": "Completar verificación",
       "authenticationFailed": "La verificación de la tarjeta falló o fue cancelada.",
       "tryAgain": "Intenta de nuevo o usa otro método de pago.",
-      "sessionExpired": "La sesión de checkout expiró"
+      "sessionExpired": "La sesión de checkout expiró",
+      "completeCardDetails": "Completa los datos de tu tarjeta para pagar."
     },
     "msi": {
       "title": "Meses sin intereses",
@@ -3877,6 +4203,27 @@
         "linkCopied": "¡Enlace de invitación copiado!",
         "linkCopyFailed": "No se pudo copiar el enlace. Intenta de nuevo."
       }
+    },
+    "paymentMethod": {
+      "title": "¿Cómo quieres pagar?",
+      "hint": "La comisión de procesamiento varía por método; el total se actualiza al instante.",
+      "asyncNote": {
+        "oxxo": "Recibirás una ficha para pagar en efectivo en cualquier OXXO en un plazo de 3 días. Tu lugar se confirma cuando se recibe el pago.",
+        "spei": "Recibirás una CLABE para transferir desde tu banco. Tu lugar se confirma cuando llega la transferencia."
+      },
+      "pendingTitle": {
+        "oxxo": "Tu ficha OXXO está lista",
+        "spei": "Tus datos de transferencia están listos"
+      },
+      "pendingBody": {
+        "oxxo": "Paga en cualquier OXXO antes de que venza la ficha. Te enviaremos tu confirmación por correo en cuanto se reciba el pago.",
+        "spei": "Transfiere el monto exacto a la CLABE indicada. Te enviaremos tu confirmación por correo en cuanto llegue la transferencia."
+      },
+      "openInstructions": {
+        "oxxo": "Abrir ficha",
+        "spei": "Abrir instrucciones de transferencia"
+      },
+      "spotHeldUntil": "Tu lugar está apartado hasta el {{date}}."
     }
   },
   "notFound": {
@@ -3961,5 +4308,258 @@
     "manageInHub": "Gestionar simulación",
     "regCount": "{{count}} inscripciones de prueba",
     "expires": "Expira {{date}}"
+  },
+  "api": {
+    "errors": {
+      "namesRequired": "Se requieren nombre y apellido",
+      "dateOfBirthRequired": "Se requiere fecha de nacimiento (AAAA-MM-DD)",
+      "dateOfBirthInvalid": "La fecha de nacimiento debe ser AAAA-MM-DD",
+      "invalidGender": "Género inválido",
+      "passwordPolicy": "La contraseña no cumple los requisitos de seguridad",
+      "resetCodeRequired": "Se requiere un código de restablecimiento de 6 dígitos",
+      "invalidOrExpiredResetCode": "Código de restablecimiento inválido o expirado",
+      "unauthorized": "No autorizado",
+      "sessionExpired": "Sesión expirada",
+      "forbidden": "Prohibido",
+      "notFound": "No encontrado",
+      "databaseNotConfigured": "Base de datos no configurada",
+      "eventNotFound": "Evento no encontrado",
+      "eventNotLive": "El evento no está publicado",
+      "categoryNotFound": "Categoría no encontrada",
+      "athleteNotFound": "Atleta no encontrado",
+      "registrationNotFound": "Inscripción no encontrada",
+      "paymentNotFound": "Pago no encontrado",
+      "checkoutNotFound": "Checkout no encontrado",
+      "checkoutOutdated": "Esta sesión de pago está desactualizada. Empieza de nuevo.",
+      "checkoutExpired": "La sesión de pago expiró — empieza de nuevo",
+      "sponsorNotFound": "Patrocinador no encontrado",
+      "resultNotFound": "Resultado no encontrado",
+      "orderNotFound": "Pedido no encontrado",
+      "adminNotFound": "Administrador no encontrado",
+      "organizerMemberNotFound": "Miembro organizador no encontrado",
+      "noAdminAccount": "No hay cuenta de administrador.",
+      "categorySoldOut": "La categoría está agotada",
+      "categoryNotSoldOut": "La categoría no está agotada",
+      "alreadyRegistered": "Ya estás inscrito en este evento",
+      "alreadyOnWaitlist": "Ya estás en la lista de espera de esta categoría",
+      "waitlistNotEnabled": "La lista de espera no está habilitada para esta categoría",
+      "waiverRequired": "Se requiere aceptar la carta responsiva",
+      "paymentUnavailable": "Servicio de pago no disponible",
+      "paymentInitFailed": "No se pudo iniciar el pago. Intenta de nuevo.",
+      "paymentNotInitialized": "Pago no inicializado",
+      "paymentPublicUuidRequired": "Se requiere el id de pago",
+      "categoryIdRequired": "Se requiere la categoría",
+      "codeRequired": "Se requiere código",
+      "discountCodeRequired": "Se requiere código de descuento",
+      "invalidDiscountCode": "Código de descuento inválido o expirado",
+      "discountLimitReached": "El código de descuento alcanzó su límite de uso",
+      "invalidExtraSelection": "Selección de extra inválida",
+      "invalidExtraQuantity": "Cantidad de extra inválida",
+      "ageRequirementNotMet": "No cumples los requisitos de edad para esta categoría",
+      "genderRequirementNotMet": "No cumples los requisitos de género para esta categoría",
+      "phoneInUse": "El número de teléfono ya está en uso",
+      "registrationNotConfirmed": "La inscripción no está confirmada",
+      "notYourRegistration": "No es tu inscripción",
+      "cannotTransferToSelf": "No puedes transferirte a ti mismo",
+      "transfersNotAllowed": "Las transferencias no están permitidas para este evento",
+      "recipientAlreadyRegistered": "El destinatario ya está inscrito en este evento",
+      "recipientAthleteNotFound": "Atleta destinatario no encontrado",
+      "registrationIdRequired": "Se requiere el id de inscripción",
+      "validRecipientEmailRequired": "Se requiere un correo de destinatario válido",
+      "stripeNotConfigured": "Stripe no está configurado",
+      "mercadoPagoNotAvailable": "Mercado Pago no está disponible",
+      "mercadoPagoNotConfigured": "Mercado Pago no está configurado",
+      "mercadoPagoInitFailed": "No se pudo iniciar el checkout de Mercado Pago",
+      "mercadoPagoNotCompleted": "El pago de Mercado Pago aún no está completado",
+      "additionalAuthRequired": "Se requiere autenticación adicional",
+      "msiStripeOnly": "MSI solo está disponible con checkout de Stripe",
+      "msiNotAvailable": "MSI no está disponible para este checkout",
+      "paymentMethodNotAvailable": "Este método de pago no está disponible para este checkout",
+      "msiGroupNotAvailable": "MSI aún no está disponible para checkout grupal",
+      "installmentUpdateFailed": "No se pudo actualizar el plan de meses. Intenta de nuevo.",
+      "organizerContextMissing": "Falta el contexto del organizador",
+      "invalidEventId": "Id de evento inválido",
+      "insufficientPermissions": "Permisos insuficientes para editar eventos",
+      "sessionTokenRequired": "Se requiere token de sesión",
+      "idempotencyKeyRequired": "Se requiere clave de idempotencia (máx. 64 caracteres)",
+      "firstNameRequired": "Se requiere el nombre (máx. 100 caracteres)",
+      "lastNameRequired": "Se requiere el apellido (máx. 100 caracteres)",
+      "phoneTooLong": "Teléfono: máximo 20 caracteres",
+      "invalidShirtSize": "Talla de playera inválida",
+      "countryRequired": "Se requiere país",
+      "cityTooLong": "Ciudad: máximo 100 caracteres",
+      "emergencyContactNameTooLong": "Nombre de contacto de emergencia: máximo 200 caracteres",
+      "emergencyContactPhoneTooLong": "Teléfono de contacto de emergencia: máximo 20 caracteres",
+      "preferredLanguageOrThemeRequired": "Se requiere idioma y/o tema preferido",
+      "couldNotSendVerificationEmail": "No se pudo enviar el correo de verificación. Intenta de nuevo.",
+      "accountNotFoundGeneric": "Cuenta no encontrada",
+      "invalidPaymentMetadata": "Metadatos de pago inválidos",
+      "paymentNotEditable": "El pago ya no se puede editar",
+      "invalidResultId": "Id de resultado inválido",
+      "invalidRegistrationId": "Id de inscripción inválido",
+      "serverError": "Ocurrió un error en el servidor",
+      "invalidAvatarDataUrl": "La imagen debe ser un data URL (solo jpeg, png o webp)",
+      "invalidAvatarFormat": "Formato de imagen inválido (solo jpeg, png, webp)",
+      "avatarTooLarge": "Imagen demasiado grande (máx. 180KB)",
+      "avatarPayloadTooLarge": "La imagen es demasiado grande",
+      "socialAccountLinked": "Esta cuenta social ya está vinculada a otro perfil.",
+      "socialLinkFailed": "No se pudo vincular la cuenta social. Prueba con correo o contacta soporte.",
+      "setupNotCompleted": "Configuración incompleta",
+      "participantNotEligible": "{{participant}} no cumple los requisitos de edad o género de {{category}}",
+      "invalidParticipantEmail": "El correo de un participante no es válido. Revísalo e intenta de nuevo.",
+      "preferredLanguageInvalid": "Idioma no válido. Usa es o en.",
+      "preferredThemeInvalid": "Tema no válido. Usa claro, oscuro o sistema.",
+      "organizerSuspended": "Esta organización está suspendida. Contacta a soporte de Triboo Sport para recuperar el acceso.",
+      "organizerArchived": "Esta organización fue archivada y ya no tiene acceso. Contacta a soporte de Triboo Sport."
+    },
+    "success": {
+      "verificationCodeSent": "Código de verificación enviado.",
+      "forgotPasswordInstructionsSent": "Si existe una cuenta con ese correo, enviamos instrucciones de acceso o restablecimiento."
+    }
+  },
+  "globalSearch": {
+    "title": "Buscar eventos",
+    "description": "Busca eventos, ciudades y organizadores y filtra por deporte, fecha o precio.",
+    "placeholder": "Busca eventos, ciudades u organizadores",
+    "open": "Abrir búsqueda",
+    "close": "Cerrar búsqueda",
+    "cancel": "Cancelar",
+    "refine": "Afina tu búsqueda",
+    "clearFilters": "Limpiar",
+    "clearAll": "Limpiar todo",
+    "recent": "Búsquedas recientes",
+    "clearRecent": "Borrar",
+    "popular": "Destinos populares",
+    "cities": "Ciudades",
+    "organizers": "Organizadores",
+    "events": "Eventos",
+    "upcoming": "Próximos eventos",
+    "eventsCount_one": "{{count}} evento",
+    "eventsCount_other": "{{count}} eventos",
+    "noResults": "No encontramos eventos con esa búsqueda. Prueba otra palabra o quita algún filtro.",
+    "free": "Gratis",
+    "hint": "Enter para ver todos los resultados · ↑ ↓ para navegar · Esc para cerrar",
+    "viewAll_one": "Ver {{count}} evento",
+    "viewAll_other": "Ver {{count}} eventos",
+    "viewAllEvents": "Ver todos los eventos",
+    "when": "¿Cuándo?",
+    "price": "Precio",
+    "date": {
+      "weekend": "Este fin de semana",
+      "month": "Este mes",
+      "next3months": "Próximos 3 meses"
+    },
+    "priceBucket": {
+      "free": "Gratis",
+      "under500": "Hasta $500",
+      "500to1000": "$500 – $1,000",
+      "over1000": "Más de $1,000"
+    }
+  },
+  "eventCard": {
+    "closingSoon": "Cierran pronto",
+    "from": "Desde",
+    "seeDetails": "Ver detalles"
+  },
+  "preferences": {
+    "title": "Idioma y apariencia",
+    "hintDevice": "Se guarda en este dispositivo.",
+    "hintAccount": "Se guarda en tu cuenta y se aplica en todos tus dispositivos.",
+    "language": "Idioma",
+    "theme": "Tema",
+    "saving": "Guardando…",
+    "saveFailed": "No pudimos guardar tu preferencia. Inténtalo de nuevo.",
+    "systemHint": "Sigue la configuración de tu teléfono o computadora y cambia automáticamente.",
+    "themeOption": {
+      "light": "Claro",
+      "dark": "Oscuro",
+      "system": "Sistema"
+    }
+  },
+  "feeCalculator": {
+    "ticketPrice": "Precio del boleto",
+    "participants": "Participantes",
+    "fewerParticipants": "Menos participantes",
+    "moreParticipants": "Más participantes",
+    "whoPays": "¿Quién paga las comisiones?",
+    "athletePays": "El atleta paga comisiones",
+    "organizerAbsorbs": "Comisiones incluidas en el precio",
+    "processor": "Procesador de pagos",
+    "processors": {
+      "stripe": "Stripe",
+      "mercadopago": "Mercado Pago"
+    },
+    "method": "Método de pago",
+    "methods": {
+      "card": "Tarjeta",
+      "oxxo": "OXXO",
+      "spei": "SPEI"
+    },
+    "athleteTotal": "Paga el atleta",
+    "youReceive": "Recibes",
+    "lines": {
+      "organizer": "Recibes",
+      "triboo": "Comisión Triboo ({{percent}}% + {{fixed}} por participante)",
+      "tribooIva": "IVA de comisión Triboo ({{iva}}%)",
+      "processor": "Procesamiento {{processor}} ({{procPercent}}% + {{procFixed}})",
+      "processorIva": "IVA de procesamiento ({{iva}}%)"
+    },
+    "passThroughNote": "Las comisiones se suman a tu precio, así recibes el precio completo de tu boleto.",
+    "absorbNote": "Tu precio es el precio final; las comisiones se descuentan de lo que recibes.",
+    "compareTitle": "Compara todos los métodos de pago",
+    "ratesDisclaimer": "Las tarifas de procesamiento son las tarifas estándar publicadas por cada proveedor en México y pueden cambiar. Los montos finales se muestran al pagar.",
+    "negativeNetWarning": "Con este precio las comisiones superan el precio del boleto: recibirías un monto negativo. Sube el precio o haz que el atleta pague las comisiones."
+  },
+  "pricingPage": {
+    "metaTitle": "Precios para organizadores | Triboo Sport",
+    "metaDescription": "Precios simples y transparentes: comisión Triboo + comisión del procesador, con IVA desglosado. Calcula exactamente cuánto recibes por boleto.",
+    "eyebrow": "Precios para organizadores",
+    "title": "Pagas solo cuando vendes",
+    "tribooFeeLabel": "Comisión Triboo por boleto",
+    "tribooFeeSub": "+ {{iva}}% IVA · sin mensualidades",
+    "subtitle": "Las comisiones de procesamiento con tarjeta, OXXO y SPEI se muestran por separado y a costo. Elige si tus atletas pagan las comisiones o las incluyes en tu precio.",
+    "calculatorTitle": "Calculadora de comisiones",
+    "calculatorSubtitle": "Mueve el precio, cambia de método y ve cada peso: lo que paga el atleta, lo que toman Triboo y el procesador, y lo que recibes.",
+    "ratesTitle": "Tarifas del procesador (a costo)",
+    "ratesSubtitle": "Las cobra Stripe o Mercado Pago, más {{iva}}% de IVA. Triboo no agrega margen encima.",
+    "processorNote": {
+      "stripe": "Depósitos a tu banco con Stripe Connect.",
+      "mercadopago": "Se depositan en tu propia cuenta de Mercado Pago."
+    },
+    "highlights": {
+      "noMonthly": {
+        "title": "Sin mensualidades",
+        "body": "Sin costo de alta ni suscripción. Las inscripciones gratuitas también son gratis para ti."
+      },
+      "transparent": {
+        "title": "Cada peso desglosado",
+        "body": "Atletas y organizadores ven la comisión Triboo, la comisión de procesamiento y el IVA en líneas separadas."
+      },
+      "payouts": {
+        "title": "Depósitos seguros",
+        "body": "Los fondos se dividen automáticamente al momento del pago con Stripe Connect o Mercado Pago."
+      }
+    },
+    "faqTitle": "Preguntas frecuentes",
+    "faq": {
+      "who": {
+        "q": "¿Quién paga las comisiones?",
+        "a": "Tú decides por evento: el atleta paga las comisiones sobre el precio del boleto (recibes tu precio completo) o las incluyes en un precio final."
+      },
+      "iva": {
+        "q": "¿Cómo se maneja el IVA?",
+        "a": "El IVA se calcula por separado sobre la comisión Triboo y sobre la comisión del procesador. El precio de tu boleto no se ve afectado."
+      },
+      "free": {
+        "q": "¿Y los eventos gratuitos?",
+        "a": "Las inscripciones gratuitas no tienen comisión Triboo ni de procesamiento."
+      },
+      "invoice": {
+        "q": "¿Recibo factura?",
+        "a": "Sí. Triboo emite un CFDI por su comisión y por el cargo de procesamiento que paga en tu nombre."
+      }
+    },
+    "footerLink": "Precios",
+    "seePricing": "Ver precios y calculadora de comisiones"
   }
 }

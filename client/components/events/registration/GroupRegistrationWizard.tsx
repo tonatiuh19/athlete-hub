@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { buildClientFeeContext } from "@/utils/clientFeeContext";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronLeft, ChevronRight, Users } from "lucide-react";
+import { registrationEventPath } from "@/utils/registrationSessionStorage";
+import { ChevronRight, Users } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -8,16 +10,30 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import WizardAuthStep from "@/components/events/registration/WizardAuthStep";
+import { WizardFooterSlotContext } from "@/components/events/registration/WizardStickyFooter";
+import WizardBackButton from "@/components/events/registration/WizardBackButton";
+import WizardStickyFooter from "@/components/events/registration/WizardStickyFooter";
+import WizardProgress from "@/components/events/registration/WizardProgress";
+import GroupParticipantProfileStep from "@/components/events/registration/group/GroupParticipantProfileStep";
+import GroupOrderReview from "@/components/events/registration/group/GroupOrderReview";
+import QuantityStepper from "@/components/ui/quantity-stepper";
+import { previewGroupOrder } from "@/utils/groupOrderPreview";
+import { formatPriceMxn } from "@/utils/eventFormat";
 import WizardWaiverStep from "@/components/events/registration/WizardWaiverStep";
 import WizardExtrasStep from "@/components/events/registration/WizardExtrasStep";
 import WizardRegistrationFieldsForm from "@/components/events/registration/WizardRegistrationFieldsForm";
 import WizardGroupCheckoutStep from "@/components/events/registration/WizardGroupCheckoutStep";
 import WizardGroupResultStep from "@/components/events/registration/WizardGroupResultStep";
-import { REGISTRATION_WIZARD_DIALOG_CONTENT_CLASS, REGISTRATION_WIZARD_HEADER_CLASS, REGISTRATION_WIZARD_TITLE_CLASS } from "@/utils/registrationWizardDialog";
+import {
+  REGISTRATION_WIZARD_BODY_CLASS,
+  REGISTRATION_WIZARD_FOOTER_SLOT_CLASS,
+  REGISTRATION_WIZARD_DIALOG_CONTENT_CLASS,
+  REGISTRATION_WIZARD_HEADER_CLASS,
+  REGISTRATION_WIZARD_TITLE_CLASS,
+} from "@/utils/registrationWizardDialog";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   closeGroupRegistrationWizard,
@@ -25,38 +41,53 @@ import {
   initGroupParticipants,
   openGroupRegistrationWizard,
   setCurrentParticipantIndex,
-  setGroupDiscountCode,
   setGroupIncludeSelf,
   setGroupParticipantCount,
   setGroupWizardStep,
   setGroupWaiverForCurrent,
   updateCurrentParticipant,
   type GroupParticipantDraft,
+  selectGroupAppliedDiscountCode,
 } from "@/store/slices/groupRegistrationCheckoutSlice";
 import { fetchPaymentConfig } from "@/store/slices/registrationCheckoutSlice";
 import { fetchEventDetail } from "@/store/slices/marketplaceSlice";
 import { fetchAthleteRegistrations } from "@/store/slices/athletePortalSlice";
 import {
   eventRequiresWaiver,
-  getRegistrationWaivers,
+  getApplicableRegistrationWaivers,
   isWaiverMisconfigured,
 } from "@/utils/eventRegistrationWaivers";
 import { filterRegistrationFieldsForCategory } from "@shared/registrationFields";
-import type { EventCategory, GroupCheckoutLineItemInput } from "@shared/api";
+import type { GroupCheckoutLineItemInput } from "@shared/api";
 import { cn } from "@/lib/utils";
 import { isCategoryPaidCheckoutBlocked } from "@/utils/eventPaymentAvailability";
+import { athleteNeedsEventProfileCompletion } from "@/utils/athleteProfileCompletion";
+import { useEnsureAthleteProfile } from "@/hooks/useEnsureAthleteProfile";
 
 export { openGroupRegistrationWizard };
 
 type ParticipantSubStep = "profile" | "fields" | "waiver" | "extras";
 
+/** "Tú" only for yourself; others fall back to "Persona N" until named. */
 function participantDisplayName(
   p: GroupParticipantDraft,
-  youLabel: string,
+  index: number,
+  t: (key: string, opts?: Record<string, unknown>) => string,
 ): string {
-  if (p.participantType === "self") return youLabel;
-  if (p.participantType === "account") return p.accountEmail?.trim() || youLabel;
-  return `${p.guest?.firstName ?? ""} ${p.guest?.lastName ?? ""}`.trim() || youLabel;
+  if (p.participantType === "self") return t("groupRegistration.you");
+  const fallback = t("groupRegistration.personN", { n: index + 1 });
+  if (p.participantType === "account") return p.accountEmail?.trim() || fallback;
+  return `${p.guest?.firstName ?? ""} ${p.guest?.lastName ?? ""}`.trim() || fallback;
+}
+
+function participantDateOfBirth(
+  p: GroupParticipantDraft | undefined,
+  selfDob: string | null | undefined,
+): string | null | undefined {
+  if (!p) return null;
+  if (p.participantType === "self") return selfDob;
+  if (p.participantType === "guest") return p.guest?.dateOfBirth || null;
+  return null;
 }
 
 function nextAfter(
@@ -78,7 +109,7 @@ function prevBefore(
 }
 
 export default function GroupRegistrationWizard() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const dispatch = useAppDispatch();
   const { eventDetail } = useAppSelector((s) => s.marketplace);
   const { token, user } = useAppSelector((s) => s.athleteAuth);
@@ -93,12 +124,14 @@ export default function GroupRegistrationWizard() {
     participants,
     checkout,
     confirmResult,
-    discountCode,
+    discountPreview,
     loadingCheckout,
     paymentFailed,
     failureMessage,
     error,
   } = useAppSelector((s) => s.groupRegistration);
+  const appliedDiscountCode = useAppSelector(selectGroupAppliedDiscountCode);
+  const athleteProfileReady = useEnsureAthleteProfile(open);
 
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
   const [subStep, setSubStep] = useState<ParticipantSubStep>("profile");
@@ -108,14 +141,28 @@ export default function GroupRegistrationWizard() {
     const paymentsOk = eventDetail?.payments_available ?? true;
     return all.filter((c) => !isCategoryPaidCheckoutBlocked(c, paymentsOk));
   }, [eventDetail?.categories, eventDetail?.payments_available]);
-  const registrationWaivers = useMemo(
-    () => getRegistrationWaivers(eventDetail),
-    [eventDetail],
-  );
-  const needsWaiver = eventRequiresWaiver(eventDetail) && registrationWaivers.length > 0;
-  const waiverMisconfigured = isWaiverMisconfigured(eventDetail);
   const current = participants[currentParticipantIndex];
   const currentCategory = categories.find((c) => c.id === current?.categoryId);
+  const currentParticipantDob = participantDateOfBirth(current, user?.dateOfBirth);
+  const registrationWaivers = useMemo(
+    () =>
+      getApplicableRegistrationWaivers(eventDetail, {
+        categoryId: current?.categoryId ?? 0,
+        dateOfBirth: currentParticipantDob,
+        eventStartDate: eventDetail?.event.start_date,
+      }),
+    [eventDetail, current?.categoryId, currentParticipantDob],
+  );
+  /** No waivers apply for this participant despite event requiring one (bad targeting). */
+  const participantWaiverEmpty =
+    eventRequiresWaiver(eventDetail) &&
+    Boolean(currentParticipantDob) &&
+    Boolean(current?.categoryId) &&
+    registrationWaivers.length === 0;
+  const needsWaiver =
+    eventRequiresWaiver(eventDetail) &&
+    (registrationWaivers.length > 0 || participantWaiverEmpty);
+  const waiverMisconfigured = isWaiverMisconfigured(eventDetail);
 
   const registrationFields = useMemo(() => {
     const all = eventDetail?.registrationFields ?? [];
@@ -133,6 +180,22 @@ export default function GroupRegistrationWizard() {
     });
   }, [eventDetail?.extras, currentCategory?.id]);
 
+  const groupFeeContext = useMemo(() => buildClientFeeContext(eventDetail), [eventDetail]);
+
+  const orderPreview = useMemo(
+    () =>
+      previewGroupOrder({
+        participants,
+        categories,
+        eventExtras: eventDetail?.extras ?? [],
+        serviceFeePercent: eventDetail?.serviceFeePercent ?? 0,
+        feePresentation: eventDetail?.feePresentation ?? "pass_through",
+        discount: discountPreview,
+        feeContext: groupFeeContext,
+      }),
+    [participants, categories, eventDetail?.extras, eventDetail?.serviceFeePercent, eventDetail?.feePresentation, discountPreview, groupFeeContext],
+  );
+
   const hasFields = registrationFields.length > 0;
   const hasExtras = registrationExtras.length > 0;
   const maxPerOrder = eventDetail?.event?.max_registrations_per_order ?? 10;
@@ -146,8 +209,23 @@ export default function GroupRegistrationWizard() {
     return steps;
   }, [hasFields, needsWaiver, hasExtras]);
 
+  const groupSteps = useMemo(
+    () => [
+      { key: "auth", label: t("groupRegistration.stepAccount") },
+      { key: "quantity", label: t("groupRegistration.stepPeople") },
+      { key: "participant", label: t("groupRegistration.stepParticipants") },
+      { key: "review", label: t("groupRegistration.stepReview") },
+      { key: "checkout", label: t("groupRegistration.stepPayment") },
+    ],
+    [t],
+  );
+  const groupStepIndex = Math.max(
+    0,
+    groupSteps.findIndex((s) => s.key === step),
+  );
+
   const currentParticipantLabel = current
-    ? participantDisplayName(current, t("groupRegistration.you"))
+    ? participantDisplayName(current, currentParticipantIndex, t)
     : "";
 
   useEffect(() => {
@@ -172,11 +250,22 @@ export default function GroupRegistrationWizard() {
     if (!open) setSubStep("profile");
   }, [open, currentParticipantIndex]);
 
+  const wizardBodyRef = useRef<HTMLDivElement>(null);
+  const [footerSlot, setFooterSlot] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    wizardBodyRef.current?.scrollTo({ top: 0, behavior: "auto" });
+  }, [open, step, subStep, currentParticipantIndex]);
+
   useEffect(() => {
     if (!open || !token || step !== "auth") return;
+    // The buyer's own line needs DOB/gender for eligibility; wait for the profile.
+    if (!athleteProfileReady) return;
+    // Auth step shows the profile completion form (DOB + male/female) first.
+    if (athleteNeedsEventProfileCompletion(user)) return;
     if (buyerRegistered) dispatch(setGroupIncludeSelf(false));
     dispatch(setGroupWizardStep("quantity"));
-  }, [open, token, step, buyerRegistered, dispatch]);
+  }, [open, token, step, buyerRegistered, dispatch, user, athleteProfileReady]);
 
   useEffect(() => {
     if (!open || !confirmResult?.success) return;
@@ -266,7 +355,7 @@ export default function GroupRegistrationWizard() {
         slug: eventSlug,
         lineItems: lineItemsForCheckout,
         idempotencyKey,
-        discountCode: discountCode.trim() || undefined,
+        discountCode: appliedDiscountCode,
         simulationToken: simulationToken || undefined,
       }),
     );
@@ -305,24 +394,45 @@ export default function GroupRegistrationWizard() {
     >
       <DialogContent className={REGISTRATION_WIZARD_DIALOG_CONTENT_CLASS}>
         <DialogHeader className={REGISTRATION_WIZARD_HEADER_CLASS}>
-          <div className={REGISTRATION_WIZARD_TITLE_CLASS}>
-            <DialogTitle className="flex items-center gap-2 text-lg sm:text-base">
-              <Users className="w-5 h-5 text-primary" />
-              {t("groupRegistration.title")}
-            </DialogTitle>
-            {step === "participant" && (
-              <p className="text-sm sm:text-xs text-muted-foreground">
-                {t("groupRegistration.participantProgress", {
-                  current: currentParticipantIndex + 1,
-                  total: participants.length,
-                })}
-                {currentParticipantLabel ? ` · ${currentParticipantLabel}` : ""}
-              </p>
-            )}
+          <div className={`${REGISTRATION_WIZARD_TITLE_CLASS} flex items-start justify-between gap-2`}>
+            <div className="min-w-0 flex-1">
+              <DialogTitle className="flex items-center gap-2 text-base">
+                <Users className="w-5 h-5 text-primary shrink-0" />
+                <span className="min-w-0 truncate">{t("groupRegistration.title")}</span>
+              </DialogTitle>
+              {step === "participant" && (
+                <p className="text-xs text-muted-foreground min-w-0 truncate">
+                  {t("groupRegistration.participantProgress", {
+                    current: currentParticipantIndex + 1,
+                    total: participants.length,
+                  })}
+                  {currentParticipantLabel ? ` · ${currentParticipantLabel}` : ""}
+                </p>
+              )}
+            </div>
           </div>
+          {step !== "result" && !waiverMisconfigured ? (
+            <WizardProgress
+              steps={groupSteps}
+              currentIndex={groupStepIndex}
+              stepOfLabel={t("registrationWizard.steps.stepOf", {
+                current: groupStepIndex + 1,
+                total: groupSteps.length,
+              })}
+              nextStepHint={
+                groupStepIndex < groupSteps.length - 1
+                  ? t("registrationWizard.steps.nextStep", {
+                      label: groupSteps[groupStepIndex + 1]?.label ?? "",
+                    })
+                  : null
+              }
+              variant="compact"
+            />
+          ) : null}
         </DialogHeader>
 
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5">
+        <WizardFooterSlotContext.Provider value={footerSlot}>
+        <div ref={wizardBodyRef} className={REGISTRATION_WIZARD_BODY_CLASS}>
           {waiverMisconfigured && step !== "result" ? (
             <div className="py-6 text-center space-y-3">
               <p className="text-sm text-destructive">{t("eventDetail.waiverNotConfigured")}</p>
@@ -334,6 +444,9 @@ export default function GroupRegistrationWizard() {
 
           {!waiverMisconfigured && step === "auth" && (
             <WizardAuthStep
+              returnTo={
+                eventSlug ? registrationEventPath({ eventSlug, simulationToken }) : undefined
+              }
               onAuthed={() => {
                 if (buyerRegistered) dispatch(setGroupIncludeSelf(false));
                 dispatch(setGroupWizardStep("quantity"));
@@ -343,48 +456,49 @@ export default function GroupRegistrationWizard() {
 
           {!waiverMisconfigured && step === "quantity" && (
             <div className="space-y-5">
-              <div>
-                <Label htmlFor="group-count">{t("groupRegistration.howMany")}</Label>
-                <Input
+              <div className="space-y-2">
+                <Label htmlFor="group-count" className="text-base font-semibold">
+                  {t("groupRegistration.howMany")}
+                </Label>
+                <QuantityStepper
                   id="group-count"
-                  type="number"
+                  value={participantCount}
                   min={1}
                   max={maxPerOrder}
-                  value={participantCount}
-                  onChange={(e) => {
-                    const n = Number(e.target.value) || 1;
-                    dispatch(
-                      setGroupParticipantCount(Math.min(maxPerOrder, Math.max(1, n))),
-                    );
-                  }}
-                  className="mt-1.5"
+                  onChange={(n) => dispatch(setGroupParticipantCount(n))}
+                  decreaseLabel={t("groupRegistration.fewerPeople")}
+                  increaseLabel={t("groupRegistration.morePeople")}
+                  unitLabel={t("groupRegistration.peopleUnit", { count: participantCount })}
                 />
-                <p className="text-xs text-muted-foreground mt-1">
+                <p className="text-xs text-muted-foreground">
                   {t("groupRegistration.maxPerOrder", { max: maxPerOrder })}
                 </p>
               </div>
               {!buyerRegistered && (
-                <label className="flex items-center gap-2 text-sm cursor-pointer">
-                  <input
-                    type="checkbox"
+                <div className="flex items-center gap-3 rounded-xl border border-border bg-card/60 p-3">
+                  <Checkbox
+                    id="group-include-me"
                     checked={includeSelf}
-                    onChange={(e) => dispatch(setGroupIncludeSelf(e.target.checked))}
-                    className="rounded border-border"
+                    onCheckedChange={(v) => dispatch(setGroupIncludeSelf(v === true))}
                   />
-                  {t("groupRegistration.includeMe")}
-                </label>
+                  <Label htmlFor="group-include-me" className="cursor-pointer">
+                    {t("groupRegistration.includeMe")}
+                  </Label>
+                </div>
               )}
               {error && <p className="text-sm text-destructive">{error}</p>}
-              <Button
-                className="w-full btn-primary"
-                onClick={() => {
-                  dispatch(initGroupParticipants());
-                  dispatch(setGroupWizardStep("participant"));
-                }}
-              >
-                {t("groupRegistration.continue")}
-                <ChevronRight className="w-4 h-4 ml-1" />
-              </Button>
+              <WizardStickyFooter>
+                <Button
+                  className="flex-1 btn-primary"
+                  onClick={() => {
+                    dispatch(initGroupParticipants());
+                    dispatch(setGroupWizardStep("participant"));
+                  }}
+                >
+                  {t("groupRegistration.continue")}
+                  <ChevronRight className="w-4 h-4 ml-1" />
+                </Button>
+              </WizardStickyFooter>
             </div>
           )}
 
@@ -421,274 +535,22 @@ export default function GroupRegistrationWizard() {
                 </nav>
               ) : null}
 
-              {subStep === "profile" && (
-                <>
-                  <div>
-                    <Label>{t("groupRegistration.category")}</Label>
-                    <select
-                      className="mt-1.5 w-full h-11 rounded-xl border border-input bg-card px-3 text-sm"
-                      value={current.categoryId || ""}
-                      onChange={(e) =>
-                        dispatch(
-                          updateCurrentParticipant({
-                            categoryId: Number(e.target.value),
-                            fieldValues: {},
-                          }),
-                        )
-                      }
-                    >
-                      <option value="">{t("groupRegistration.selectCategory")}</option>
-                      {categories.map((cat: EventCategory) => (
-                        <option key={cat.id} value={cat.id}>
-                          {cat.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {current.participantType === "self" ? (
-                    <p className="text-sm text-muted-foreground rounded-lg border border-border bg-card/50 px-3 py-2">
-                      {t("groupRegistration.registeringAsYou", {
-                        email: user?.email ?? "",
-                      })}
-                    </p>
-                  ) : (
-                    <>
-                      <div>
-                        <Label>{t("groupRegistration.participantType")}</Label>
-                        <select
-                          className="mt-1.5 w-full h-11 rounded-xl border border-input bg-card px-3 text-sm"
-                          value={current.participantType}
-                          onChange={(e) =>
-                            dispatch(
-                              updateCurrentParticipant({
-                                participantType: e.target.value as "account" | "guest",
-                                accountEmail: undefined,
-                                guest: undefined,
-                              }),
-                            )
-                          }
-                        >
-                          <option value="account">{t("groupRegistration.hasAccount")}</option>
-                          <option value="guest">{t("groupRegistration.guest")}</option>
-                        </select>
-                      </div>
-
-                      {current.participantType === "account" && (
-                        <div>
-                          <Label>{t("common.email")}</Label>
-                          <Input
-                            className="mt-1"
-                            type="email"
-                            value={current.accountEmail ?? ""}
-                            onChange={(e) =>
-                              dispatch(
-                                updateCurrentParticipant({ accountEmail: e.target.value }),
-                              )
-                            }
-                          />
-                        </div>
-                      )}
-
-                      {current.participantType === "guest" && (
-                        <div className="space-y-3">
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div>
-                              <Label>{t("groupRegistration.firstName")}</Label>
-                              <Input
-                                className="mt-1"
-                                value={current.guest?.firstName ?? ""}
-                                onChange={(e) =>
-                                  dispatch(
-                                    updateCurrentParticipant({
-                                      guest: {
-                                        ...(current.guest ?? {
-                                          firstName: "",
-                                          lastName: "",
-                                          email: "",
-                                          dateOfBirth: "",
-                                          gender: "prefer_not_to_say",
-                                        }),
-                                        firstName: e.target.value,
-                                      },
-                                    }),
-                                  )
-                                }
-                              />
-                            </div>
-                            <div>
-                              <Label>{t("groupRegistration.lastName")}</Label>
-                              <Input
-                                className="mt-1"
-                                value={current.guest?.lastName ?? ""}
-                                onChange={(e) =>
-                                  dispatch(
-                                    updateCurrentParticipant({
-                                      guest: {
-                                        ...(current.guest ?? {
-                                          firstName: "",
-                                          lastName: "",
-                                          email: "",
-                                          dateOfBirth: "",
-                                          gender: "prefer_not_to_say",
-                                        }),
-                                        lastName: e.target.value,
-                                      },
-                                    }),
-                                  )
-                                }
-                              />
-                            </div>
-                          </div>
-                          <div>
-                            <Label>{t("common.email")}</Label>
-                            <Input
-                              className="mt-1"
-                              type="email"
-                              value={current.guest?.email ?? ""}
-                              onChange={(e) =>
-                                dispatch(
-                                  updateCurrentParticipant({
-                                    guest: {
-                                      ...(current.guest ?? {
-                                        firstName: "",
-                                        lastName: "",
-                                        email: "",
-                                        dateOfBirth: "",
-                                        gender: "prefer_not_to_say",
-                                      }),
-                                      email: e.target.value,
-                                    },
-                                  }),
-                                )
-                              }
-                            />
-                          </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div>
-                              <Label>{t("groupRegistration.dateOfBirth")}</Label>
-                              <Input
-                                className="mt-1"
-                                type="date"
-                                value={current.guest?.dateOfBirth ?? ""}
-                                onChange={(e) =>
-                                  dispatch(
-                                    updateCurrentParticipant({
-                                      guest: {
-                                        ...(current.guest ?? {
-                                          firstName: "",
-                                          lastName: "",
-                                          email: "",
-                                          dateOfBirth: "",
-                                          gender: "prefer_not_to_say",
-                                        }),
-                                        dateOfBirth: e.target.value,
-                                      },
-                                    }),
-                                  )
-                                }
-                              />
-                            </div>
-                            <div>
-                              <Label>{t("groupRegistration.gender")}</Label>
-                              <select
-                                className="mt-1 w-full h-11 rounded-xl border border-input bg-card px-3 text-sm"
-                                value={current.guest?.gender ?? "prefer_not_to_say"}
-                                onChange={(e) =>
-                                  dispatch(
-                                    updateCurrentParticipant({
-                                      guest: {
-                                        ...(current.guest ?? {
-                                          firstName: "",
-                                          lastName: "",
-                                          email: "",
-                                          dateOfBirth: "",
-                                        }),
-                                        gender: e.target.value as
-                                          | "male"
-                                          | "female"
-                                          | "other"
-                                          | "prefer_not_to_say",
-                                      },
-                                    }),
-                                  )
-                                }
-                              >
-                                <option value="male">{t("groupRegistration.genderMale")}</option>
-                                <option value="female">
-                                  {t("groupRegistration.genderFemale")}
-                                </option>
-                                <option value="other">{t("groupRegistration.genderOther")}</option>
-                                <option value="prefer_not_to_say">
-                                  {t("groupRegistration.genderPreferNot")}
-                                </option>
-                              </select>
-                            </div>
-                          </div>
-                          <div>
-                            <Label>{t("groupRegistration.guardianRelationship")}</Label>
-                            <Input
-                              className="mt-1"
-                              value={current.guardianRelationship ?? ""}
-                              onChange={(e) =>
-                                dispatch(
-                                  updateCurrentParticipant({
-                                    guardianRelationship: e.target.value,
-                                  }),
-                                )
-                              }
-                              placeholder={t("groupRegistration.guardianPlaceholder")}
-                            />
-                          </div>
-                          <label className="flex items-start gap-2 text-sm pt-1">
-                            <Checkbox
-                              checked={Boolean(current.managedByPurchaser)}
-                              onCheckedChange={(v) =>
-                                dispatch(
-                                  updateCurrentParticipant({
-                                    managedByPurchaser: Boolean(v),
-                                  }),
-                                )
-                              }
-                            />
-                            <span className="leading-snug">
-                              <span className="font-medium text-foreground">
-                                {t("groupRegistration.managedByPurchaser")}
-                              </span>
-                              <span className="block text-xs text-muted-foreground mt-0.5">
-                                {t("groupRegistration.managedByPurchaserHint")}
-                              </span>
-                            </span>
-                          </label>
-                        </div>
-                      )}
-                    </>
-                  )}
-
-                  <div className="flex gap-2 pt-2">
-                    {currentParticipantIndex > 0 ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="flex-1"
-                        onClick={goPrevParticipantSubStep}
-                      >
-                        <ChevronLeft className="w-4 h-4 mr-1" />
-                        {t("common.back")}
-                      </Button>
-                    ) : null}
-                    <Button
-                      type="button"
-                      className="flex-1 btn-primary"
-                      disabled={!current.categoryId}
-                      onClick={goNextParticipantSubStep}
-                    >
-                      {profileContinueLabel}
-                      <ChevronRight className="w-4 h-4 ml-1" />
-                    </Button>
-                  </div>
-                </>
-              )}
+              {subStep === "profile" && eventDetail ? (
+                <GroupParticipantProfileStep
+                  key={current.lineId}
+                  participant={current}
+                  user={user}
+                  categories={categories}
+                  eventStartDate={String(eventDetail.event.start_date)}
+                  serviceFeePercent={eventDetail.serviceFeePercent}
+                  feeContext={groupFeeContext}
+                  feePresentation={eventDetail.feePresentation ?? "pass_through"}
+                  continueLabel={profileContinueLabel}
+                  onChange={(patch) => dispatch(updateCurrentParticipant(patch))}
+                  onContinue={goNextParticipantSubStep}
+                  onBack={currentParticipantIndex > 0 ? goPrevParticipantSubStep : undefined}
+                />
+              ) : null}
 
               {subStep === "fields" && hasFields ? (
                 <WizardRegistrationFieldsForm
@@ -706,19 +568,36 @@ export default function GroupRegistrationWizard() {
                 />
               ) : null}
 
-              {subStep === "waiver" && registrationWaivers.length > 0 && (
+              {subStep === "waiver" && participantWaiverEmpty ? (
+                <div className="py-6 text-center space-y-3 min-w-0">
+                  <p className="text-sm text-destructive">{t("eventDetail.waiverNotConfigured")}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {t("eventDetail.waiverNotConfiguredHint")}
+                  </p>
+                  <WizardBackButton
+                    onClick={goPrevParticipantSubStep}
+                    className="w-full sm:w-auto"
+                  />
+                </div>
+              ) : null}
+
+              {subStep === "waiver" && registrationWaivers.length > 0 ? (
                 <WizardWaiverStep
+                  key={current.lineId}
                   waivers={registrationWaivers}
+                  acceptedSignatures={current.waiverSignatures}
+                  onBack={goPrevParticipantSubStep}
                   onAccepted={(signatures) => {
                     dispatch(setGroupWaiverForCurrent(signatures));
                     goNextParticipantSubStep();
                   }}
                 />
-              )}
+              ) : null}
 
               {subStep === "extras" && currentCategory && (
                 <WizardExtrasStep
                   extras={registrationExtras}
+                  feeContext={groupFeeContext}
                   serviceFeePercent={eventDetail.serviceFeePercent}
                   feePresentation={eventDetail.feePresentation ?? "pass_through"}
                   initialSelection={Object.fromEntries(
@@ -735,6 +614,7 @@ export default function GroupRegistrationWizard() {
                         }
                       : undefined
                   }
+                  onBack={goPrevParticipantSubStep}
                   onComplete={({ selectedExtras, extraFieldAnswers }) => {
                     dispatch(
                       updateCurrentParticipant({
@@ -749,60 +629,30 @@ export default function GroupRegistrationWizard() {
             </div>
           )}
 
-          {!waiverMisconfigured && step === "review" && (
+          {!waiverMisconfigured && step === "review" && eventDetail && eventSlug && (
             <div className="space-y-4">
-              <ul className="space-y-2">
-                {participants.map((p, i) => {
-                  const cat = categories.find((c) => c.id === p.categoryId);
-                  const label = participantDisplayName(p, t("groupRegistration.you"));
-                  const answeredCount = Object.values(p.fieldValues ?? {}).filter((v) =>
-                    typeof v === "boolean" ? v : String(v ?? "").trim(),
-                  ).length;
-                  return (
-                    <li
-                      key={p.lineId}
-                      className="rounded-xl border border-border bg-card/60 px-3 py-2.5 text-sm"
-                    >
-                      <div className="flex flex-wrap items-baseline justify-between gap-2">
-                        <div>
-                          <span className="font-medium text-foreground">
-                            {i + 1}. {label}
-                          </span>
-                          <span className="text-muted-foreground"> · {cat?.name}</span>
-                        </div>
-                        {answeredCount > 0 ? (
-                          <span className="text-[11px] font-semibold text-primary">
-                            {t("groupRegistration.fieldsAnswered", { count: answeredCount })}
-                          </span>
-                        ) : null}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-              <div>
-                <Label>{t("groupRegistration.discountCode")}</Label>
-                <Input
-                  className="mt-1"
-                  value={discountCode}
-                  onChange={(e) => dispatch(setGroupDiscountCode(e.target.value))}
-                />
-              </div>
+              <GroupOrderReview
+                slug={eventSlug}
+                participants={participants}
+                categories={categories}
+                feePresentation={eventDetail.feePresentation ?? "pass_through"}
+                preview={orderPreview}
+                participantLabel={(p, i) => participantDisplayName(p, i, t)}
+                onEditParticipant={(i) => {
+                  setSubStep("profile");
+                  dispatch(setCurrentParticipantIndex(i));
+                  dispatch(setGroupWizardStep("participant"));
+                }}
+              />
               {error && <p className="text-sm text-destructive">{error}</p>}
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="flex-1"
+              <WizardStickyFooter>
+                <WizardBackButton
                   onClick={() => {
                     setSubStep("profile");
                     dispatch(setCurrentParticipantIndex(Math.max(0, participants.length - 1)));
                     dispatch(setGroupWizardStep("participant"));
                   }}
-                >
-                  <ChevronLeft className="w-4 h-4 mr-1" />
-                  {t("common.back")}
-                </Button>
+                />
                 <Button
                   className="flex-1 btn-primary"
                   disabled={loadingCheckout}
@@ -810,9 +660,13 @@ export default function GroupRegistrationWizard() {
                 >
                   {loadingCheckout
                     ? t("groupRegistration.preparingCheckout")
-                    : t("groupRegistration.continueToPayment")}
+                    : orderPreview.totalCents <= 0
+                      ? t("common.continue")
+                      : t("groupRegistration.continueToPaymentTotal", {
+                        total: formatPriceMxn(orderPreview.totalCents, i18n.language),
+                      })}
                 </Button>
-              </div>
+              </WizardStickyFooter>
             </div>
           )}
 
@@ -826,6 +680,7 @@ export default function GroupRegistrationWizard() {
           {step === "result" && (
             <WizardGroupResultStep
               success={!paymentFailed && Boolean(confirmResult?.success)}
+              showInvite={!simulationToken}
               failureMessage={failureMessage}
               confirmationEmail={confirmResult?.confirmationEmail ?? user?.email ?? null}
               eventTitle={eventDetail.event.title}
@@ -836,6 +691,8 @@ export default function GroupRegistrationWizard() {
             />
           )}
         </div>
+          <div ref={setFooterSlot} className={REGISTRATION_WIZARD_FOOTER_SLOT_CLASS} />
+        </WizardFooterSlotContext.Provider>
       </DialogContent>
     </Dialog>
   );

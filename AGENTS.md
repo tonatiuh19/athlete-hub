@@ -38,6 +38,8 @@
 
 ### Running Migrations (TiDB Cloud)
 
+**Preferred:** `npm run db:migrate` (applies pending files in order, tracked with checksums in `schema_migrations`; asks first). `npm run db:migrate:status` lists applied / pending / edited-after-apply. `npm run deploy:prod` refuses to ship with pending migrations and offers to apply them. Never edit an applied migration — add a new file. The manual `mysql` commands below still work for one-off checks.
+
 DB credentials are in `.env` at the project root. To apply a migration:
 
 ```bash

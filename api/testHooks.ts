@@ -68,6 +68,11 @@ export interface CapturedTestEmail {
   subject: string;
   html: string;
   text?: string;
+  attachments?: Array<{
+    filename: string;
+    content: Buffer | Uint8Array;
+    contentType?: string;
+  }>;
 }
 
 const capturedTestEmails: CapturedTestEmail[] = [];

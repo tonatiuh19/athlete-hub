@@ -1,15 +1,19 @@
 import { createAsyncThunk, createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import api, { athleteAuthHeaders, getAthleteToken, setAthleteToken } from "@/lib/api";
-import { getStoredLocale, normalizeLocale } from "@shared/i18n";
+import { normalizeLocale } from "@shared/i18n";
 import { normalizeTheme } from "@shared/theme";
+import { explicitAthleteTheme, explicitRealmLocale } from "@shared/preferences";
 import type {
   AthleteAuthSessionResponse,
   AthleteCheckEmailResponse,
+  AthleteOtpSentResponse,
   AthleteProfileUpdateRequest,
   AthleteUser,
 } from "@shared/api";
 import { mapAthleteApiRow } from "@shared/api";
 import i18n from "@/i18n";
+
+import { extractApiErrorMessage } from "@/utils/apiError";
 
 function athleteAuthRejectMessage(e: unknown, fallback: string): string {
   const err = e as {
@@ -23,7 +27,24 @@ function athleteAuthRejectMessage(e: unknown, fallback: string): string {
       seconds: data.retryAfterSec ?? 60,
     });
   }
-  return data?.error || fallback;
+  if (data?.code === "otp_required") {
+    return data.error
+      ? extractApiErrorMessage(e, fallback)
+      : i18n.t("auth.athlete.otpRequiredLegacy");
+  }
+  return extractApiErrorMessage(e, fallback);
+}
+
+/** Only send locale when user/browser preference is already cached — else Accept-Language. */
+function authLocaleBody(): { locale?: string } {
+  const locale = explicitRealmLocale("athlete");
+  return locale ? { locale } : {};
+}
+
+/** Send stored theme on register/Clerk so new accounts inherit guest preference. */
+function authThemeBody(): { theme?: string } {
+  const theme = explicitAthleteTheme();
+  return theme ? { theme } : {};
 }
 
 interface AthleteAuthState {
@@ -35,6 +56,9 @@ interface AthleteAuthState {
   checkingEmail: boolean;
   signingIn: boolean;
   registering: boolean;
+  requestingOtp: boolean;
+  verifyingOtp: boolean;
+  otpSentTo: string | null;
   resettingPassword: boolean;
   syncingClerk: boolean;
   error: string | null;
@@ -50,6 +74,9 @@ const initialState: AthleteAuthState = {
   checkingEmail: false,
   signingIn: false,
   registering: false,
+  requestingOtp: false,
+  verifyingOtp: false,
+  otpSentTo: null,
   resettingPassword: false,
   syncingClerk: false,
   error: null,
@@ -79,6 +106,50 @@ export const checkAthleteEmail = createAsyncThunk<
   }
 });
 
+export const requestAthleteOtp = createAsyncThunk<
+  AthleteOtpSentResponse,
+  { email: string },
+  { rejectValue: string }
+>("athleteAuth/requestOtp", async (payload, { rejectWithValue }) => {
+  try {
+    const { data } = await api.post<AthleteOtpSentResponse>(
+      "/auth/athlete/request-otp",
+      {
+        email: payload.email.trim().toLowerCase(),
+        ...authLocaleBody(),
+      },
+    );
+    return data;
+  } catch (e: unknown) {
+    return rejectWithValue(
+      athleteAuthRejectMessage(e, "Could not send verification code"),
+    );
+  }
+});
+
+export const verifyAthleteOtp = createAsyncThunk<
+  AthleteAuthSessionResponse,
+  { email: string; code: string },
+  { rejectValue: string }
+>("athleteAuth/verifyOtp", async (payload, { rejectWithValue }) => {
+  try {
+    const { data } = await api.post<AthleteAuthSessionResponse>(
+      "/auth/athlete/verify-otp",
+      {
+        email: payload.email.trim().toLowerCase(),
+        code: payload.code.trim(),
+        ...authLocaleBody(),
+      },
+    );
+    setAthleteToken(data.token);
+    return data;
+  } catch (e: unknown) {
+    return rejectWithValue(
+      athleteAuthRejectMessage(e, "Invalid or expired code"),
+    );
+  }
+});
+
 export const loginAthlete = createAsyncThunk<
   AthleteAuthSessionResponse,
   { email: string; password: string },
@@ -88,7 +159,7 @@ export const loginAthlete = createAsyncThunk<
     const { data } = await api.post<AthleteAuthSessionResponse>("/auth/athlete/login", {
       email: payload.email.trim().toLowerCase(),
       password: payload.password,
-      locale: getStoredLocale() || normalizeLocale(undefined),
+      ...authLocaleBody(),
     });
     setAthleteToken(data.token);
     return data;
@@ -101,28 +172,33 @@ export const loginAthlete = createAsyncThunk<
 });
 
 export const registerAthlete = createAsyncThunk<
-  AthleteAuthSessionResponse,
+  AthleteAuthSessionResponse | AthleteOtpSentResponse,
   {
     email: string;
     firstName: string;
     lastName: string;
-    password: string;
+    password?: string;
     dateOfBirth: string;
     gender?: string | null;
   },
   { rejectValue: string }
 >("athleteAuth/register", async (payload, { rejectWithValue }) => {
   try {
-    const { data } = await api.post<AthleteAuthSessionResponse>("/auth/athlete/register", {
+    const { data } = await api.post<
+      AthleteAuthSessionResponse | AthleteOtpSentResponse
+    >("/auth/athlete/register", {
       email: payload.email.trim().toLowerCase(),
       firstName: payload.firstName.trim(),
       lastName: payload.lastName.trim(),
-      password: payload.password,
+      ...(payload.password ? { password: payload.password } : {}),
       dateOfBirth: payload.dateOfBirth,
       gender: payload.gender || null,
-      locale: getStoredLocale() || normalizeLocale(undefined),
+      ...authLocaleBody(),
+      ...authThemeBody(),
     });
-    setAthleteToken(data.token);
+    if ("token" in data && data.token) {
+      setAthleteToken(data.token);
+    }
     return data;
   } catch (e: unknown) {
     const err = e as { response?: { data?: { error?: string } } };
@@ -138,7 +214,7 @@ export const forgotAthletePassword = createAsyncThunk<
   try {
     await api.post("/auth/athlete/forgot-password", {
       email: payload.email.trim().toLowerCase(),
-      locale: getStoredLocale() || normalizeLocale(undefined),
+      ...authLocaleBody(),
     });
   } catch (e: unknown) {
     const err = e as { response?: { data?: { error?: string } } };
@@ -172,7 +248,8 @@ export const syncAthleteClerk = createAsyncThunk<
   try {
     const { data } = await api.post<AthleteAuthSessionResponse>("/auth/clerk/athlete", {
       sessionToken,
-      locale: getStoredLocale() || normalizeLocale(undefined),
+      ...authLocaleBody(),
+      ...authThemeBody(),
     });
     setAthleteToken(data.token);
     return data;
@@ -299,6 +376,17 @@ const slice = createSlice({
     setAthleteUserLocal(state, action: PayloadAction<AthleteUser | null>) {
       state.user = action.payload;
     },
+    setAthletePreferredTheme(state, action: PayloadAction<string>) {
+      if (state.user) {
+        state.user.preferredTheme = normalizeTheme(action.payload);
+      }
+    },
+    /** Optimistic / cross-tab language update (PreferencesSync applies it to i18n). */
+    setAthletePreferredLanguage(state, action: PayloadAction<string>) {
+      if (state.user) {
+        state.user.preferredLanguage = normalizeLocale(action.payload);
+      }
+    },
   },
   extraReducers: (b) => {
     b.addCase(checkAthleteEmail.pending, (s) => {
@@ -327,14 +415,46 @@ const slice = createSlice({
       s.error = a.payload || "Error";
     });
 
+    b.addCase(requestAthleteOtp.pending, (s) => {
+      s.requestingOtp = true;
+      s.error = null;
+    });
+    b.addCase(requestAthleteOtp.fulfilled, (s, a) => {
+      s.requestingOtp = false;
+      s.otpSentTo = a.payload.email;
+    });
+    b.addCase(requestAthleteOtp.rejected, (s, a) => {
+      s.requestingOtp = false;
+      s.error = a.payload || "Error";
+    });
+
+    b.addCase(verifyAthleteOtp.pending, (s) => {
+      s.verifyingOtp = true;
+      s.error = null;
+    });
+    b.addCase(verifyAthleteOtp.fulfilled, (s, a) => {
+      s.verifyingOtp = false;
+      s.token = a.payload.token;
+      s.user = a.payload.athlete;
+      s.otpSentTo = null;
+    });
+    b.addCase(verifyAthleteOtp.rejected, (s, a) => {
+      s.verifyingOtp = false;
+      s.error = a.payload || "Error";
+    });
+
     b.addCase(registerAthlete.pending, (s) => {
       s.registering = true;
       s.error = null;
     });
     b.addCase(registerAthlete.fulfilled, (s, a) => {
       s.registering = false;
-      s.token = a.payload.token;
-      s.user = a.payload.athlete;
+      if ("token" in a.payload && a.payload.token) {
+        s.token = a.payload.token;
+        s.user = a.payload.athlete;
+      } else if ("email" in a.payload) {
+        s.otpSentTo = a.payload.email;
+      }
     });
     b.addCase(registerAthlete.rejected, (s, a) => {
       s.registering = false;
@@ -391,11 +511,6 @@ const slice = createSlice({
     b.addCase(fetchAthleteMe.fulfilled, (s, a) => {
       s.loading = false;
       s.user = a.payload.athlete;
-      if (a.payload.athlete.preferredLanguage) {
-        void i18n.changeLanguage(
-          normalizeLocale(a.payload.athlete.preferredLanguage),
-        );
-      }
     });
     b.addCase(fetchAthleteMe.rejected, (s) => {
       s.loading = false;
@@ -466,6 +581,7 @@ const slice = createSlice({
   },
 });
 
-export const { clearAthleteError, clearPasswordResetSent, setAthleteUserLocal } =
+export const { clearAthleteError, clearPasswordResetSent, setAthleteUserLocal, setAthletePreferredTheme,
+  setAthletePreferredLanguage } =
   slice.actions;
 export default slice.reducer;

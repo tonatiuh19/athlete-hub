@@ -137,7 +137,8 @@ describe("HTTP smoke: public event extras", () => {
       });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/invalid extra quantity/i);
+    expect(res.body.code).toBe("invalid_extra_quantity");
+    expect(res.body.error).toMatch(/invalid extra quantity|cantidad de extra inválida/i);
   });
 });
 

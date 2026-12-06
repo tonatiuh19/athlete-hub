@@ -16,7 +16,7 @@ import { isStaffSimulationsEnabled } from "@/utils/staffFeatureFlags";
 import { eventSetupEditPath, isEventSetupSectionId } from "@/utils/eventSetupSections";
 import ClerkRouterProvider from "@/components/auth/ClerkRouterProvider";
 import I18nSync from "@/components/I18nSync";
-import ThemePreferenceSync from "@/components/ThemePreferenceSync";
+import PreferencesSync from "@/components/PreferencesSync";
 import ScrollToTop from "@/components/ScrollToTop";
 import AppMobileTabBar from "@/components/layouts/AppMobileTabBar";
 import RegistrationPaymentReturnHandler from "@/components/events/registration/RegistrationPaymentReturnHandler";
@@ -98,6 +98,7 @@ const CommunityDetail = lazy(
   () => import("./pages/communities/CommunityDetail"),
 );
 const OrganizerStart = lazy(() => import("./pages/organizers/OrganizerStart"));
+const OrganizerPricing = lazy(() => import("./pages/organizers/OrganizerPricing"));
 const OrganizerSignupWizard = lazy(
   () => import("./pages/organizers/OrganizerSignupWizard"),
 );
@@ -162,6 +163,7 @@ function AppRoutes() {
             <Route path="/blog" element={<BlogIndex />} />
             <Route path="/blog/:slug" element={<BlogPost />} />
             <Route path="/organizers/start" element={<OrganizerStart />} />
+            <Route path="/organizers/pricing" element={<OrganizerPricing />} />
             <Route
               path="/organizers/signup"
               element={<OrganizerSignupWizard />}
@@ -307,7 +309,7 @@ function AppRoutes() {
   if (isClerkEnabled) {
     return (
       <BrowserRouter>
-        <ThemePreferenceSync />
+        <PreferencesSync />
         <ScrollToTop />
         <ClerkRouterProvider>
           <RegistrationPaymentReturnHandler />
@@ -320,7 +322,7 @@ function AppRoutes() {
 
   return (
     <BrowserRouter>
-      <ThemePreferenceSync />
+      <PreferencesSync />
       <ScrollToTop />
       <RegistrationPaymentReturnHandler />
       <EventSubdomainHostRedirect />

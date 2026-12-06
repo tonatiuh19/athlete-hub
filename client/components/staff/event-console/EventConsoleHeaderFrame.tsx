@@ -1,9 +1,6 @@
 import type { ReactNode } from "react";
 import { ExternalLink, Link2, Menu, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import LanguageSwitcher from "@/components/LanguageSwitcher";
-import ThemeToggle from "@/components/ThemeToggle";
-import { useStaffPortalOptional } from "@/components/staff/StaffPortalContext";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -41,7 +38,6 @@ export default function EventConsoleHeaderFrame({
   sticky = false,
 }: EventConsoleHeaderFrameProps) {
   const { t } = useTranslation();
-  const portal = useStaffPortalOptional();
   const host = subdomain ? `${subdomain}.triboosport.com` : null;
   const hint = subdomainLive
     ? t("staffPortal.eventSetup.subdomainLiveHint")
@@ -115,18 +111,6 @@ export default function EventConsoleHeaderFrame({
       <div className="flex flex-wrap items-center gap-2 shrink-0 sm:justify-end">
         {status}
         {actions}
-        {portal ? (
-          <>
-            <LanguageSwitcher
-              variant="compact"
-              onLanguageChange={portal.persistLanguage}
-            />
-            <ThemeToggle
-              variant="compact"
-              onThemeChange={portal.persistTheme}
-            />
-          </>
-        ) : null}
       </div>
     </header>
   );

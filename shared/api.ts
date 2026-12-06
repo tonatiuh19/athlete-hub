@@ -99,6 +99,8 @@ export type EventsSort =
 export interface EventsQueryParams {
   q?: string;
   sport?: string;
+  /** Organizer slug */
+  organizer?: string;
   city?: string;
   /** Canonical geo city id from geo_cities catalog */
   geoCityId?: number;
@@ -181,11 +183,20 @@ export interface SearchSuggestSport {
   icon?: string | null;
 }
 
+export interface SearchSuggestOrganizer {
+  slug: string;
+  name: string;
+  logo_url: string | null;
+  event_count: number;
+}
+
 export interface SearchSuggestResponse {
   query: string;
   events: SearchSuggestEvent[];
   cities: SearchSuggestCity[];
   sports: SearchSuggestSport[];
+  /** Organizers with published events matching the query (optional for older clients). */
+  organizers?: SearchSuggestOrganizer[];
 }
 
 export type CoursePointType =
@@ -245,6 +256,8 @@ export interface EventDetailEvent {
   title: string;
   short_description?: string;
   description?: string;
+  /** "Reglamento y lineamientos" tab (rich HTML); hidden when empty. */
+  rules_html?: string | null;
   start_date: string;
   end_date?: string;
   registration_opens_at?: string;
@@ -428,6 +441,10 @@ export interface EventWaiverPublic {
   content_html: string;
   pdf_url?: string | null;
   content_type: "html" | "pdf" | "both";
+  /** all | adult (≥18) | minor (<18) on event start */
+  audience?: "all" | "adult" | "minor";
+  /** NULL/empty = all categories */
+  category_ids?: number[] | null;
   version: number;
   sort_order?: number;
 }
@@ -455,6 +472,12 @@ export interface EventDetailResponse {
   scheduleWaves: ScheduleWave[];
   serviceFeePercent: number;
   feePresentation: FeePresentation;
+  /** v2 fee plan (null = legacy percentage pricing). */
+  feePlan?: import("./feePlans.js").FeePlan | null;
+  /** v2: methods the athlete can pick (card always on). */
+  enabledPaymentMethods?: import("./feePlans.js").PaymentMethodKey[];
+  /** v2: processor used to price this event's checkout. */
+  checkoutProcessor?: import("./feePlans.js").ProcessorKey;
   /** False when published paid categories exist but organizer Connect payout is not ready. */
   payments_available?: boolean;
   has_paid_categories?: boolean;
@@ -488,12 +511,20 @@ export interface AthleteUser {
 export type AthleteGender = "male" | "female" | "other" | "prefer_not_to_say";
 export type AthleteShirtSize = "XS" | "S" | "M" | "L" | "XL" | "XXL";
 
-export const ATHLETE_GENDERS: AthleteGender[] = [
-  "male",
-  "female",
-  "other",
-  "prefer_not_to_say",
-];
+/**
+ * Genders athletes can choose in the UI. Events need male/female for awards,
+ * gender-restricted categories and shirt cuts. Legacy `other` /
+ * `prefer_not_to_say` stay valid in stored data and the API.
+ */
+export type SelectableAthleteGender = "male" | "female";
+
+export const SELECTABLE_ATHLETE_GENDERS: SelectableAthleteGender[] = ["male", "female"];
+
+export function isSelectableAthleteGender(
+  value: unknown,
+): value is SelectableAthleteGender {
+  return value === "male" || value === "female";
+}
 
 export const ATHLETE_SHIRT_SIZES: AthleteShirtSize[] = [
   "XS",
@@ -564,10 +595,18 @@ export interface AthleteCheckEmailResponse {
   hasSocialLogin?: boolean;
 }
 
+export interface AthleteOtpSentResponse {
+  ok: true;
+  email: string;
+  message?: string;
+  requiresOtp?: true;
+}
+
 export interface AthleteAuthSessionResponse {
   token: string;
   athlete: AthleteUser;
   isNew?: boolean;
+  reactivated?: boolean;
 }
 
 export type StaffRole = "admin" | "organizer";
@@ -826,7 +865,8 @@ export interface GroupGuestParticipant {
   lastName: string;
   email: string;
   dateOfBirth: string;
-  gender: "male" | "female" | "other" | "prefer_not_to_say";
+  /** "" until the purchaser picks; checkout requires male/female. */
+  gender: SelectableAthleteGender | "";
 }
 
 export interface GroupCheckoutLineItemInput {
@@ -889,6 +929,21 @@ export interface RegistrationCheckoutResponse {
   msiAllowedPlans?: Array<3 | 6 | 9>;
   /** null = pay in full (contado); 3/6/9 = selected MSI plan. */
   msiPlanMonths?: 3 | 6 | 9 | null;
+  /** v2 fee plan: payment method the fee is priced for. */
+  paymentMethod?: "card" | "oxxo" | "spei";
+  /** v2 fee plan: methods the athlete can pick (card always included). */
+  enabledPaymentMethods?: Array<"card" | "oxxo" | "spei">;
+  /** v2 fee plan: itemized fees (Triboo + IVA, processor + IVA). Absent on legacy events. */
+  feeBreakdown?: CheckoutFeeBreakdown | null;
+}
+
+/** v2 itemized fee lines shown to athletes and organizers. */
+export interface CheckoutFeeBreakdown {
+  tribooFeeCents: number;
+  tribooFeeIvaCents: number;
+  processorFeeCents: number;
+  processorFeeIvaCents: number;
+  processor: "stripe" | "mercadopago";
 }
 
 export interface RegistrationResumeResponse {
@@ -950,6 +1005,8 @@ export interface WaitlistEntry {
   event_slug?: string;
   category_name?: string;
   can_claim?: boolean;
+  /** Set for simulation events (private page at /events/sim/:token). */
+  simulation_access_token?: string | null;
 }
 
 export interface AthleteWaitlistResponse {
@@ -997,7 +1054,8 @@ export interface BulkBibImportRequest {
 
 export interface BulkBibImportResponse {
   updated: number;
-  errors: Array<{ folio: string; error: string }>;
+  /** Rows that were skipped; `code`: missing_fields | registration_not_found | bib_duplicate */
+  errors: Array<{ folio: string; error: string; code?: string }>;
 }
 
 export interface ResultSplitRow {
@@ -1447,6 +1505,8 @@ export interface StaffEventDetail {
   title: string;
   short_description?: string | null;
   description?: string | null;
+  /** "Reglamento y lineamientos" tab (rich HTML). */
+  rules_html?: string | null;
   status: string;
   visibility: string;
   featured: number | boolean;
@@ -1477,6 +1537,12 @@ export interface StaffEventDetail {
   organizer_fee_presentation?: FeePresentation;
   /** Stripe MSI opt-in for this event (organizer; requires Stripe payouts ready). */
   msi_enabled?: boolean | number;
+  /** v2 fee plan (null = legacy percentage pricing). */
+  fee_plan?: import("./feePlans.js").FeePlan | null;
+  fee_plan_id?: number | null;
+  /** v2: card always on; oxxo / spei per event. */
+  enabled_payment_methods?: import("./feePlans.js").PaymentMethodKey[];
+  organizer_payout_rail?: "stripe" | "mercadopago" | "manual" | null;
   service_fee_percent?: number | string | null;
   organizer_service_fee_percent?: number | string | null;
   submitted_for_approval_at?: string | null;
@@ -1619,6 +1685,8 @@ export interface StaffEventUpsertRequest {
   sport_type_id: number;
   short_description?: string | null;
   description?: string | null;
+  /** Rules tab HTML; omit to keep the stored value. */
+  rules_html?: string | null;
   status?: string;
   visibility?: string;
   featured?: boolean;
@@ -1644,6 +1712,8 @@ export interface StaffEventUpsertRequest {
   fee_presentation?: FeePresentation | null;
   /** Offer Mexico MSI (3/6/9) on Stripe checkout; fee uplifts only when plan selected. */
   msi_enabled?: boolean;
+  /** v2 fee plan events: enabled payment methods (omit = unchanged). */
+  enabled_payment_methods?: import("./feePlans.js").PaymentMethodKey[];
   /** Auto-unlist from marketplace after the event day ends. Default true. */
   auto_deactivate_after_event?: boolean;
 }
@@ -1789,6 +1859,8 @@ export interface EventWaiverRow {
   content_html: string;
   pdf_url?: string | null;
   content_type: "html" | "pdf" | "both";
+  audience?: "all" | "adult" | "minor";
+  category_ids?: number[] | null;
   version: number;
   is_active: number | boolean;
   sort_order?: number;
@@ -1801,6 +1873,8 @@ export interface EventWaiverInput {
   content_html?: string;
   pdf_url?: string | null;
   content_type?: "html" | "pdf" | "both";
+  audience?: "all" | "adult" | "minor";
+  category_ids?: number[] | null;
   sort_order?: number;
 }
 
@@ -1886,6 +1960,15 @@ export interface AdminOrganizerRow {
   event_count?: number;
   member_count?: number;
   created_at?: string;
+  /** Set when the organizer is archived (only returned with `status=archived`). */
+  deleted_at?: string | null;
+}
+
+export type { ArchiveImpact } from "./organizerStanding.js";
+
+export interface AdminOrganizerArchiveImpactResponse {
+  organizer: { id: number; name: string };
+  impact: import("./organizerStanding.js").ArchiveImpact;
 }
 
 export interface AdminOrganizersResponse {
@@ -2708,3 +2791,12 @@ export interface BlogSlugCheckResponse {
   available: boolean;
   suggestion?: string;
 }
+
+/** Admin listing row for `GET /api/admin/fee-plans`. */
+export type AdminFeePlan = import("./feePlans.js").FeePlan & {
+  isDefault: boolean;
+  archivedAt: string | null;
+  supersedesPlanId: number | null;
+  eventCount: number;
+  createdAt: string;
+};

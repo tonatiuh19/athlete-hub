@@ -18,6 +18,12 @@ describe("shouldClearStaffSessionOn401", () => {
     expect(
       shouldClearStaffSessionOn401("/admin/dashboard", "Session expired"),
     ).toBe(true);
+    expect(
+      shouldClearStaffSessionOn401("/admin/dashboard", "Sesión expirada"),
+    ).toBe(true);
+    expect(
+      shouldClearStaffSessionOn401("/admin/dashboard", "whatever", "session_expired"),
+    ).toBe(true);
   });
 
   it("does not clear on organizer-only 401 with admin JWT", () => {

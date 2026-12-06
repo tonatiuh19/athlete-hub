@@ -1,7 +1,7 @@
-import { useMemo } from "react";
+import { useId, useMemo } from "react";
 import { useFormik } from "formik";
 import { useTranslation } from "react-i18next";
-import { ChevronLeft, ClipboardList } from "lucide-react";
+import { ClipboardList } from "lucide-react";
 import type { EventRegistrationField } from "@shared/api";
 import {
   buildRegistrationFieldInitialValues,
@@ -9,8 +9,12 @@ import {
   normalizeRegistrationField,
   sortRegistrationFields,
 } from "@shared/registrationFields";
-import RegistrationFieldInput from "@/components/events/registration/RegistrationFieldInput";
+import RegistrationFieldInput, {
+  registrationFieldInputId,
+} from "@/components/events/registration/RegistrationFieldInput";
 import { Button } from "@/components/ui/button";
+import WizardBackButton from "@/components/events/registration/WizardBackButton";
+import WizardStickyFooter from "@/components/events/registration/WizardStickyFooter";
 import { Label } from "@/components/ui/label";
 import { buildRegistrationFieldsYupSchema } from "@/utils/registrationFieldsFormik";
 
@@ -22,7 +26,6 @@ export interface WizardRegistrationFieldsFormProps {
   submitLabel: string;
   onSubmit: (fieldValues: Record<string, string | boolean>) => void;
   onBack?: () => void;
-  backLabel?: string;
 }
 
 /**
@@ -36,9 +39,10 @@ export default function WizardRegistrationFieldsForm({
   submitLabel,
   onSubmit,
   onBack,
-  backLabel,
 }: WizardRegistrationFieldsFormProps) {
   const { t } = useTranslation();
+  // Submit lives in the portaled wizard footer, outside this <form> in the DOM.
+  const formId = `registration-fields-${useId().replace(/:/g, "")}`;
 
   const normalizedFields = useMemo(
     () => sortRegistrationFields(fields).map(normalizeRegistrationField),
@@ -62,10 +66,13 @@ export default function WizardRegistrationFieldsForm({
   });
 
   return (
-    <form onSubmit={formik.handleSubmit} className="space-y-4">
+    <form id={formId} onSubmit={formik.handleSubmit} className="space-y-4">
       <div className="rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-3 space-y-1">
         <p className="text-sm font-semibold text-foreground flex items-center gap-2">
-          <ClipboardList className="w-4 h-4 text-primary shrink-0" aria-hidden />
+          <ClipboardList
+            className="w-4 h-4 text-primary shrink-0"
+            aria-hidden
+          />
           {t("registrationWizard.checkout.prerequisites")}
         </p>
         {participantLabel ? (
@@ -92,7 +99,10 @@ export default function WizardRegistrationFieldsForm({
         return (
           <div key={field.id} className="space-y-2">
             {field.field_type !== "checkbox" ? (
-              <Label className="text-muted-foreground">
+              <Label
+                htmlFor={registrationFieldInputId(field.field_key)}
+                className="text-muted-foreground"
+              >
                 {field.label}
                 {field.is_required ? " *" : ""}
               </Label>
@@ -100,6 +110,7 @@ export default function WizardRegistrationFieldsForm({
 
             <RegistrationFieldInput
               field={field}
+              invalid={showFieldError}
               value={
                 formik.values[field.field_key] ??
                 (field.field_type === "checkbox" ? false : "")
@@ -118,21 +129,17 @@ export default function WizardRegistrationFieldsForm({
         );
       })}
 
-      <div className="flex gap-2 pt-1">
-        {onBack ? (
-          <Button type="button" variant="outline" className="flex-1" onClick={onBack}>
-            <ChevronLeft className="w-4 h-4 mr-1" />
-            {backLabel ?? t("common.back")}
-          </Button>
-        ) : null}
+      <WizardStickyFooter>
+        {onBack ? <WizardBackButton onClick={onBack} /> : null}
         <Button
           type="submit"
+          form={formId}
           className="flex-1 btn-primary"
           disabled={hasBlockingFileField || formik.isSubmitting}
         >
           {submitLabel}
         </Button>
-      </div>
+      </WizardStickyFooter>
     </form>
   );
 }

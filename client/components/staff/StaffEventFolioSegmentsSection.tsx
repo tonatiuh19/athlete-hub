@@ -11,6 +11,7 @@ import {
 import StaffFolioRuleWizardSheet from "@/components/staff/StaffFolioRuleWizardSheet";
 import { SectionShell } from "@/components/staff/event-edit/primitives";
 import { Button } from "@/components/ui/button";
+import { useFormikDirtyReport } from "@/hooks/use-formik-dirty-report";
 import { cn } from "@/lib/utils";
 export { createEmptyFolioSegmentDraft } from "@/utils/folioSegmentDraft";
 import type {
@@ -146,13 +147,7 @@ export default function StaffEventFolioSegmentsSection({
     [drafts, savedDrafts],
   );
 
-  useEffect(() => {
-    onDirtyChange?.(foliosDirty);
-  }, [onDirtyChange, foliosDirty]);
-
-  useEffect(() => {
-    return () => onDirtyChange?.(false);
-  }, [onDirtyChange]);
+  useFormikDirtyReport(foliosDirty, onDirtyChange);
 
   const shadowedIds = useMemo(
     () =>
