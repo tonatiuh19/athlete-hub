@@ -7,13 +7,28 @@
     "api/index.ts": {
       "maxDuration": 30,
       "memory": 1024,
-      "includeFiles": "{server/**,shared/**}"
+      "includeFiles": "{server/**,shared/**,dist/index.html}"
     }
   },
   "routes": [
     {
       "src": "/api/(.*)",
       "dest": "/api/index.ts"
+    },
+    {
+      "src": "/(sitemap\\.xml|robots\\.txt)",
+      "dest": "/api/index.ts"
+    },
+    {
+      "src": "/",
+      "dest": "/api/index.ts"
+    },
+    {
+      "src": "/(staff|portal|login|sso-callback)(/.*)?",
+      "dest": "/index.html",
+      "headers": {
+        "X-Robots-Tag": "noindex, nofollow"
+      }
     },
     {
       "handle": "filesystem"
@@ -24,7 +39,7 @@
     },
     {
       "src": "/(.*)",
-      "dest": "/index.html"
+      "dest": "/api/index.ts"
     }
   ],
   "headers": [

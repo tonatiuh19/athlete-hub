@@ -28,6 +28,7 @@ import {
   type ResolvedMetaImage,
 } from "@/lib/siteMeta";
 import { normalizeLocale, SUPPORTED_LOCALES, type AppLocale } from "@shared/i18n";
+import { jsonLdScript } from "@shared/seo";
 
 export interface MetaHelmetProps {
   /** Document & social title (site suffix applied by default) */
@@ -62,6 +63,12 @@ export interface MetaHelmetProps {
   twitterCard?: "summary" | "summary_large_image";
   jsonLd?: Record<string, unknown> | Record<string, unknown>[];
   children?: ReactNode;
+}
+
+/** Same serializer as the server-rendered head (shared/seo.ts adds @context once). */
+function stripContext(item: Record<string, unknown>): Record<string, unknown> {
+  const { ["@context"]: _ctx, ...rest } = item;
+  return rest;
 }
 
 /** Helmet only accepts native head tags — never wrap meta/link in function components */
@@ -107,13 +114,11 @@ function jsonLdScriptElements(
   jsonLd: Record<string, unknown> | Record<string, unknown>[],
 ): ReactNode[] {
   const items = Array.isArray(jsonLd) ? jsonLd : [jsonLd];
+  // react-helmet-async ignores dangerouslySetInnerHTML: the JSON must be the script's child text.
   return items.map((item, index) => (
-    <script
-      // eslint-disable-next-line react/no-danger
-      key={`jsonld-${index}`}
-      type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: JSON.stringify(item) }}
-    />
+    <script key={`jsonld-${index}`} type="application/ld+json">
+      {jsonLdScript([stripContext(item)])}
+    </script>
   ));
 }
 
@@ -160,7 +165,10 @@ export default function MetaHelmet({
     const origin = getSiteOrigin();
     const routePath = path ?? `${pathname}${search}`;
     const pageUrl = resolveAbsoluteUrl(routePath, origin);
-    const canonicalUrl = canonical ? resolveAbsoluteUrl(canonical, origin) : pageUrl;
+    const canonicalUrl = buildPublicAlternateUrl(
+      canonical ? resolveAbsoluteUrl(canonical, origin) : pageUrl,
+      locale,
+    );
 
     const pageTitle = formatDocumentTitle(title, { withSiteSuffix });
     const socialTitle = ogTitle?.trim() || pageTitle;
@@ -201,8 +209,7 @@ export default function MetaHelmet({
       (loc) => getOgLocaleFromAppLocale(loc),
     );
 
-    const xDefaultHref =
-      alternateLinks.find((l) => l.locale === "es")?.href ?? canonicalUrl;
+    const xDefaultHref = buildPublicAlternateUrl(canonicalUrl, "es");
 
     return {
       pageTitle,

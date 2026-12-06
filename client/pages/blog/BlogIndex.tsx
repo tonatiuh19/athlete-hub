@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { format } from "date-fns";
 import { useTranslation } from "react-i18next";
 import { ArrowRight, Clock, Loader2, Sparkles, User } from "lucide-react";
-import MetaHelmet from "@/components/MetaHelmet";
+import StaticPageMeta from "@/components/StaticPageMeta";
 import PortalErrorAlert from "@/components/athlete/PortalErrorAlert";
 import {
   BlogLocaleBadge,
@@ -130,13 +130,7 @@ export default function BlogIndex() {
 
   return (
     <div className="min-h-below-nav bg-background flex flex-col">
-      <MetaHelmet
-        title={t("blog.meta.indexTitle")}
-        description={t("blog.meta.indexDescription")}
-        path="/blog"
-        alternateLocales
-        keywords={["Triboo Sport", "blog", "sports", "events"]}
-      />
+      <StaticPageMeta path="/blog" />
 
       <main className="flex-1 w-full">
         <section className="relative overflow-hidden border-b border-border">

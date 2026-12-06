@@ -13,7 +13,7 @@ import {
   Wallet,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import MetaHelmet from "@/components/MetaHelmet";
+import StaticPageMeta from "@/components/StaticPageMeta";
 import SectionHeader from "@/components/home/SectionHeader";
 import FeeCalculator from "@/components/pricing/FeeCalculator";
 import { Button } from "@/components/ui/button";
@@ -65,11 +65,7 @@ export default function OrganizerPricing() {
 
   return (
     <div className="min-h-[calc(100vh-4.5rem)] bg-gradient-dark">
-      <MetaHelmet
-        title={t("pricingPage.metaTitle")}
-        description={t("pricingPage.metaDescription")}
-        path="/organizers/pricing"
-      />
+      <StaticPageMeta path="/organizers/pricing" />
 
       {/* Hero */}
       <section className="relative overflow-hidden border-b border-border/60">

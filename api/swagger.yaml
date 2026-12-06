@@ -1861,6 +1861,45 @@ paths:
                   held: { type: boolean }
         "404": { description: Payment not found }
 
+  /og/events/{file}:
+    get:
+      tags: [Marketplace]
+      summary: Generated 1200×630 share card (PNG) for an event — used as og:image when the event has no photo
+      parameters:
+        - name: file
+          in: path
+          required: true
+          schema: { type: string, example: "maraton-cdmx.png" }
+      responses:
+        "200":
+          description: PNG image (edge-cached 24h)
+          content:
+            image/png: {}
+        "404": { description: Event not found or not published }
+
+  /seo/meta:
+    get:
+      tags: [Marketplace]
+      summary: Debug — the SEO meta and <head> HTML a page path is served with
+      description: |
+        Public pages (and /sitemap.xml, /robots.txt) are served by the same function: Vercel routes
+        non-API, non-static URLs to api/index.ts, which injects this head into the SPA shell
+        (real 404 status for unknown / unpublished URLs). Spanish is canonical; ?lang=en for English.
+      parameters:
+        - { name: path, in: query, required: true, schema: { type: string, example: /events/maraton-cdmx } }
+        - { name: lang, in: query, schema: { type: string, enum: [es, en] } }
+        - { name: host, in: query, schema: { type: string }, description: "Vanity event host, e.g. carrera.triboosport.com" }
+      responses:
+        "200":
+          description: Meta + rendered head
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  meta: { type: object }
+                  head: { type: string }
+
   /fee-plans/default:
     get:
       tags: [Marketplace]

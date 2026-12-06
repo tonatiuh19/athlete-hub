@@ -11,7 +11,7 @@ import {
   Shield,
   Users,
 } from "lucide-react";
-import MetaHelmet from "@/components/MetaHelmet";
+import StaticPageMeta from "@/components/StaticPageMeta";
 import { Button } from "@/components/ui/button";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { fetchPublicSiteProfile } from "@/store/slices/publicSiteSlice";
@@ -51,11 +51,7 @@ export default function ContactPage() {
 
   return (
     <div className="min-h-[calc(100vh-4.5rem)] bg-gradient-dark">
-      <MetaHelmet
-        title={t("contact.metaTitle")}
-        description={t("contact.metaDescription")}
-        path="/contact"
-      />
+      <StaticPageMeta path="/contact" />
 
       <div className="max-w-5xl mx-auto px-4 py-10 md:py-16">
         <div className="text-center max-w-2xl mx-auto mb-10 md:mb-14 animate-slide-up">

@@ -15,7 +15,7 @@ import {
   Users,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import MetaHelmet from "@/components/MetaHelmet";
+import StaticPageMeta from "@/components/StaticPageMeta";
 import SectionHeader from "@/components/home/SectionHeader";
 import { Button } from "@/components/ui/button";
 import { LEGAL_ROUTES } from "@shared/siteLegal";
@@ -135,11 +135,7 @@ export default function AboutPage() {
 
   return (
     <div className="min-h-[calc(100vh-4.5rem)] bg-gradient-dark">
-      <MetaHelmet
-        title={t("about.metaTitle")}
-        description={t("about.metaDescription")}
-        path="/about"
-      />
+      <StaticPageMeta path="/about" />
 
       {/* Hero */}
       <section className="relative overflow-hidden border-b border-border/60">

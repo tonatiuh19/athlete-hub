@@ -3,11 +3,11 @@ import { initReactI18next } from "react-i18next";
 import {
   DEFAULT_LOCALE,
   LOCALE_HTML_LANG,
-  detectBrowserLocale,
   normalizeLocale,
   SUPPORTED_LOCALES,
 } from "@shared/i18n";
 import { bootPrefRealm, migrateLegacyPrefs, resolveEffectivePref } from "@shared/preferences";
+import { fallbackLocaleFor, urlLocaleOverride } from "./localeDefaults";
 import es from "./locales/es.json";
 import en from "./locales/en.json";
 
@@ -20,11 +20,10 @@ import en from "./locales/en.json";
 function initialLocale() {
   migrateLegacyPrefs();
   const pathname = typeof window !== "undefined" ? window.location.pathname : "/";
-  return resolveEffectivePref({
-    realm: bootPrefRealm(pathname),
-    kind: "lang",
-    fallback: detectBrowserLocale(),
-  });
+  const fromUrl = urlLocaleOverride();
+  if (fromUrl) return fromUrl;
+  const realm = bootPrefRealm(pathname);
+  return resolveEffectivePref({ realm, kind: "lang", fallback: fallbackLocaleFor(realm) });
 }
 
 void i18n.use(initReactI18next).init({

@@ -1,3 +1,4 @@
+import StaticPageMeta from "@/components/StaticPageMeta";
 import { useEffect, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
@@ -98,22 +99,7 @@ export default function Index() {
 
   return (
     <div className="min-h-screen bg-background overflow-x-clip w-full max-w-full">
-      <MetaHelmet
-        title={t("home.meta.title")}
-        description={t("home.meta.description")}
-        image={DEFAULT_OG_IMAGE}
-        imageAlt={t("home.meta.imageAlt")}
-        path="/"
-        alternateLocales
-        keywords={[
-          "Triboo Sport",
-          "sports events",
-          "race registration",
-          "triathlon",
-          "marathon",
-          "athlete Triboo",
-        ]}
-      />
+      <StaticPageMeta path="/" />
       <HomeHero />
 
 

@@ -10,7 +10,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import MetaHelmet from "@/components/MetaHelmet";
+import StaticPageMeta from "@/components/StaticPageMeta";
 import FaqAccordion from "@/components/faq/FaqAccordion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -73,11 +73,7 @@ export default function HelpPage() {
 
   return (
     <div className="min-h-[calc(100vh-4.5rem)] bg-gradient-dark">
-      <MetaHelmet
-        title={t("faq.meta.title")}
-        description={t("faq.meta.description")}
-        path="/help"
-      />
+      <StaticPageMeta path="/help" />
 
       <div className="max-w-5xl mx-auto px-4 py-10 md:py-16">
         <div className="text-center max-w-2xl mx-auto mb-10 md:mb-14 animate-slide-up">

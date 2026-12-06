@@ -151,10 +151,21 @@ describe("guest", () => {
     expect(isDark()).toBe(false); // explicit choice ignores the OS
   });
 
-  it("uses the browser's first supported language when nothing is stored", async () => {
+  it("defaults the public site to Spanish when nothing is stored (indexed language)", async () => {
+    // The browser says English, but guests get es-MX — the language crawlers index (shared/seo.ts).
     vi.spyOn(navigator, "languages", "get").mockReturnValue(["fr-FR", "en-US"]);
     mount();
-    await waitFor(() => expect(i18n.language).toBe("en"));
+    await waitFor(() => expect(i18n.language).toBe("es"));
+  });
+
+  it("an explicit ?lang=en link wins over the default", async () => {
+    window.history.replaceState(null, "", "/events?lang=en");
+    try {
+      mount();
+      await waitFor(() => expect(i18n.language).toBe("en"));
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
   });
 
   it("ignores invalid values and no-op changes", async () => {

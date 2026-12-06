@@ -1,3 +1,5 @@
+import { breadcrumbLd, buildSportsEventLd, eventOgImageUrl, eventSeoTitle } from "@shared/seo";
+import { normalizeLocale } from "@shared/i18n";
 import { useEffect, useCallback, useState, useMemo } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -460,72 +462,53 @@ export default function EventDetail() {
     !hasPurchasableCategory ||
     (!canRegister && !pendingCheckout);
 
-  const eventJsonLd = {
-    "@context": "https://schema.org",
-    "@type": "SportsEvent",
-    name: event.title,
-    description: metaDescription,
-    startDate: event.start_date,
-    ...(event.end_date ? { endDate: event.end_date } : {}),
-    image: eventImage ? resolveAbsoluteImage(eventImage) : undefined,
-    url: resolveAbsoluteUrl(eventPath),
-    sport: event.sport_name,
-    location: {
-      "@type": "Place",
-      name: event.location_name || event.location_city || undefined,
-      address: {
-        "@type": "PostalAddress",
-        addressLocality: event.location_city ?? undefined,
-        addressRegion: event.location_state ?? undefined,
-        addressCountry: event.location_country ?? undefined,
-      },
-    },
-    organizer: {
-      "@type": "Organization",
-      name: event.organizer_name,
-      ...(event.organizer_logo
-        ? { logo: resolveAbsoluteImage(event.organizer_logo) }
-        : {}),
-    },
-  };
+  const seoLang = normalizeLocale(i18n.language);
+  const shareImage = eventImage
+    ? resolveAbsoluteImage(eventImage)
+    : eventOgImageUrl(event.slug ?? slug ?? "");
+  // Same builder as the server-rendered <head> (shared/seo.ts) so crawlers and the SPA agree.
+  const eventJsonLd = [
+    buildSportsEventLd({
+      slug: event.slug ?? slug ?? "",
+      title: event.title,
+      description: metaDescription,
+      startDate: event.start_date,
+      endDate: event.end_date,
+      status: event.status,
+      image: shareImage,
+      sportName: event.sport_name,
+      locationName: event.location_name,
+      city: event.location_city,
+      state: event.location_state,
+      country: event.location_country,
+      address: event.location_address,
+      lat: event.location_lat != null ? Number(event.location_lat) : null,
+      lng: event.location_lng != null ? Number(event.location_lng) : null,
+      organizerName: event.organizer_name,
+      pricesCents: categories.map((c) => Number(c.price_cents)),
+      currency: categories[0]?.currency ?? "MXN",
+      registrationOpensAt: event.registration_opens_at ?? null,
+    }),
+    breadcrumbLd([
+      [seoLang === "es" ? "Inicio" : "Home", "/"],
+      [seoLang === "es" ? "Eventos" : "Events", "/events"],
+      [event.title, eventPath],
+    ]),
+  ];
 
   return (
     <div className="flex flex-1 flex-col w-full min-w-0 min-h-full overflow-x-clip bg-background">
       <MetaHelmet
-        title={event.title}
+        title={eventSeoTitle(event.title, event.location_city, seoLang)}
         description={metaDescription}
-        image={eventImage}
-        images={
-          eventImage
-            ? [
-                {
-                  url: eventImage,
-                  alt: event.title,
-                },
-                ...(bannerImage && heroImage && bannerImage !== heroImage
-                  ? [
-                      {
-                        url: bannerImage,
-                        alt: `${event.title} — banner`,
-                      },
-                    ]
-                  : []),
-              ]
-            : undefined
-        }
+        image={shareImage}
         imageAlt={event.title}
+        imageWidth={eventImage ? undefined : 1200}
+        imageHeight={eventImage ? undefined : 630}
         path={eventPath}
-        ogType="article"
-        publishedTime={event.start_date}
-        modifiedTime={event.end_date ?? event.start_date}
-        articleAuthor={event.organizer_name}
-        articleSection={event.sport_name}
-        articleTags={[
-          event.sport_name,
-          event.location_city,
-          event.location_state,
-        ].filter((v): v is string => Boolean(v))}
-        alternateLocales
+        ogType="website"
+        noindex={Boolean(event.visibility) && event.visibility !== "public"}
+        alternateLocales={!event.visibility || event.visibility === "public"}
         keywords={[event.sport_name, event.location_city, event.title].filter(
           Boolean,
         )}

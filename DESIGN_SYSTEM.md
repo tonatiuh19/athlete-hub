@@ -71,12 +71,14 @@ Source URLs documented in `client/constants/tribooBrand.ts`.
 - **Chips**: use `filterChipClass(active)` for every toggle pill; active filters render as removable `ActiveFilterChips`
 - **/events**: compact title band + sport chips, sticky toolbar (Filtros button with count badge, Grid / Mapa / Calendario switch with animated pill), full-width 1–4 column grid; map is a full-width view. `?view=map|calendar` is kept in the URL
 
-## SEO (`MetaHelmet`)
+## SEO (`MetaHelmet` + server head)
 
-- Use `MetaHelmet` on every route; private areas (`/login`, `/portal`, `/staff`) auto-`noindex`.
-- **Images:** pass `image` or `images[]` (with optional `width`, `height`, `type`, `alt`). Emits full Open Graph + Twitter image tags; defaults to `DEFAULT_OG_IMAGE` (1200×630).
-- **Public pages:** set `path`, `alternateLocales`, and `description`. Event pages use `ogType="article"` + `publishedTime` / `articleSection`.
-- Override share asset: `VITE_DEFAULT_OG_IMAGE` and `VITE_PUBLIC_APP_URL` in `.env`.
+- **Source of truth:** `shared/seo.ts` (copy for static pages, `renderSeoHead`, `buildSportsEventLd`, `eventSeoTitle`, `eventOgImageUrl`). The server (`server/seoPages.ts`) injects the per-URL head into `index.html` between `<!--seo:start-->` / `<!--seo:end-->` for crawlers and link previews; `MetaHelmet` takes the same tags over in the browser (`data-rh="true"`), so there is never a second set.
+- **Language:** Spanish (es-MX) is the default and canonical (bare URL); English is `?lang=en` (self-canonical). hreflang es-MX / en / x-default on public pages. Guests with no saved preference get Spanish; portals keep the browser language.
+- **Static public pages** use `<StaticPageMeta path="/…" />` (never hand-written titles). Dynamic pages (event, blog post, community) build their head from the same shared helpers as the server.
+- **Images:** events use their banner/hero, else the generated 1200×630 card `/api/og/events/{slug}.png` (Archivo, dark gradient, sport pill, date + city, Triboo wordmark).
+- **Indexing:** unlisted / private events get a share preview but `noindex`; drafts and unknown URLs answer HTTP 404; `/staff`, `/portal`, `/login`, simulations are `noindex` (+ `X-Robots-Tag`). Sitemap: `/sitemap.xml` (dynamic, hreflang); robots: `/robots.txt` (per host).
+- **Structured data:** pass plain objects to `jsonLd` (rendered as script text — Helmet drops `dangerouslySetInnerHTML`).
 
 ## Mobile / responsive
 

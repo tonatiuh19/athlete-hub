@@ -251,6 +251,8 @@ export interface EventMediaAsset {
 export interface EventDetailEvent {
   id: number;
   slug: string;
+  /** public | unlisted | private — non-public pages are noindex. */
+  visibility?: "public" | "unlisted" | "private" | string;
   /** Vanity host label; public nice link {subdomain}.triboosport.com */
   subdomain?: string | null;
   title: string;
@@ -388,6 +390,7 @@ export interface ScheduleWave {
 export interface EventCategory {
   id: number;
   name: string;
+  currency?: string;
   description?: string;
   distance_km?: number;
   difficulty?: string;

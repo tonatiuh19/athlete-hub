@@ -263,18 +263,22 @@ export function isPrivateRoute(pathname: string): boolean {
     pathname.startsWith("/portal") ||
     pathname.startsWith("/staff") ||
     pathname.startsWith("/sso-callback") ||
-    pathname.startsWith("/admin")
+    pathname.startsWith("/admin") ||
+    pathname.startsWith("/events/sim/") ||
+    pathname.startsWith("/organizers/signup") ||
+    pathname.startsWith("/login/reset")
   );
 }
 
-/** hreflang target — same path; locale is client-side (i18n) */
+/** hreflang / canonical target — Spanish is the bare URL, English adds ?lang=en (matches shared/seo.ts). */
 export function buildPublicAlternateUrl(
   pageUrl: string,
   locale: AppLocale,
 ): string {
   try {
     const url = new URL(pageUrl);
-    url.searchParams.set("lang", locale);
+    if (locale === "en") url.searchParams.set("lang", "en");
+    else url.searchParams.delete("lang");
     return url.toString();
   } catch {
     return pageUrl;

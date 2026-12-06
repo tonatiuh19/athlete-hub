@@ -12,7 +12,7 @@ import {
   Users,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import MetaHelmet from "@/components/MetaHelmet";
+import StaticPageMeta from "@/components/StaticPageMeta";
 import SectionHeader from "@/components/home/SectionHeader";
 import { Button } from "@/components/ui/button";
 
@@ -90,11 +90,7 @@ export default function OrganizerStart() {
 
   return (
     <div className="min-h-[calc(100vh-4.5rem)] bg-gradient-dark">
-      <MetaHelmet
-        title={t("organizerSignup.start.metaTitle")}
-        description={t("organizerSignup.start.metaDescription")}
-        path="/organizers/start"
-      />
+      <StaticPageMeta path="/organizers/start" />
 
       {/* Hero + CTA */}
       <section className="relative overflow-hidden border-b border-border/60">

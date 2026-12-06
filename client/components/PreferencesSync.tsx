@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { detectBrowserLocale, normalizeLocale } from "@shared/i18n";
+import { normalizeLocale } from "@shared/i18n";
+import { fallbackLocaleFor, urlLocaleOverride } from "@/i18n/localeDefaults";
 import {
   isAppLocale,
   isAppTheme,
@@ -66,13 +67,27 @@ export default function PreferencesSync() {
     setTheme(next);
   }, [realm, accountTheme, storageTick, setTheme]);
 
+  const urlLangOnce = useRef(urlLocaleOverride());
   useEffect(() => {
-    const next = resolveEffectivePref({
-      realm,
-      kind: "lang",
-      accountValue: accountLang,
-      fallback: detectBrowserLocale(),
-    });
+    const onChange = (lng: string) => {
+      if (urlLangOnce.current && normalizeLocale(lng) !== urlLangOnce.current) urlLangOnce.current = null;
+    };
+    i18n.on("languageChanged", onChange);
+    return () => i18n.off("languageChanged", onChange);
+  }, [i18n]);
+
+  useEffect(() => {
+    // ?lang= holds for this page load until the language changes to anything else (the user's
+    // toggle, a sign-in with a saved preference); from then on the normal rules apply.
+    const fromUrl = urlLangOnce.current;
+    const next =
+      fromUrl ??
+      resolveEffectivePref({
+        realm,
+        kind: "lang",
+        accountValue: accountLang,
+        fallback: fallbackLocaleFor(realm),
+      });
     if (realm !== "guest" && isAppLocale(accountLang)) writePref(realm, "lang", next);
     if (normalizeLocale(i18n.language) !== next) void i18n.changeLanguage(next);
   }, [realm, accountLang, storageTick, i18n]);

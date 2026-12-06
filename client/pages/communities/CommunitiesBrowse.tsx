@@ -10,7 +10,7 @@ import {
   TrendingUp,
   UsersRound,
 } from "lucide-react";
-import MetaHelmet from "@/components/MetaHelmet";
+import StaticPageMeta from "@/components/StaticPageMeta";
 import CommunityCard from "@/components/communities/CommunityCard";
 import PortalErrorAlert from "@/components/athlete/PortalErrorAlert";
 import { Button } from "@/components/ui/button";
@@ -92,11 +92,7 @@ export default function CommunitiesBrowse() {
 
   return (
     <>
-      <MetaHelmet
-        title={t("communities.meta.title")}
-        description={t("communities.meta.description")}
-        path="/communities"
-      />
+      <StaticPageMeta path="/communities" />
 
       <section className="relative overflow-hidden border-b border-border/60">
         <div className="absolute inset-0 bg-triboo-black" />

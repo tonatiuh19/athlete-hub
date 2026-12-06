@@ -1,3 +1,4 @@
+import StaticPageMeta from "@/components/StaticPageMeta";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -223,22 +224,7 @@ export default function EventsBrowse() {
 
   return (
     <div className="flex min-h-full w-full min-w-0 flex-1 flex-col overflow-x-clip">
-      <MetaHelmet
-        title={t("eventsBrowse.pageTitle")}
-        description={t("eventsBrowse.pageSubtitle")}
-        image={DEFAULT_OG_IMAGE}
-        imageAlt={t("eventsBrowse.metaImageAlt")}
-        path="/events"
-        alternateLocales
-        keywords={[
-          "Triboo Sport",
-          "sports events",
-          "race calendar",
-          "triathlon",
-          "marathon",
-          "Mexico events",
-        ]}
-      />
+      <StaticPageMeta path="/events" />
 
       {/* Compact title band */}
       <section

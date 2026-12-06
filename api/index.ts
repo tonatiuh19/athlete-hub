@@ -80,6 +80,16 @@ import {
 } from "../server/mercadoPago.js";
 import { resolveServiceFeePercentForRail } from "../shared/payoutRail.js";
 import {
+  buildRobotsTxt,
+  buildSitemapXml,
+  injectSeo,
+  loadIndexTemplate,
+  loadSeoEvent,
+  renderEventOgPng,
+  resolveSeoMeta,
+} from "../server/seoPages.js";
+import { SEO_DEFAULT_IMAGE, renderSeoHead, seoLangFromQuery } from "../shared/seo.js";
+import {
   buildFeeContext,
   loadEventFeeSetup,
   loadFeePlanById,
@@ -5679,6 +5689,81 @@ function buildApp() {
     requireAdmin,
     requireOrganizer,
     newPublicUuid,
+  });
+
+  // ── SEO: share cards, sitemap, robots, per-URL <head> (must stay after every API route) ──
+  app.get("/api/og/events/:file", async (req, res) => {
+    const slug = String(req.params.file).replace(/\.png$/i, "");
+    try {
+      const ev = await loadSeoEvent(pool, { slug });
+      if (!ev || ev.status === "draft" || ev.status === "pending_approval") {
+        return res.status(404).json(apiErrorJson(req, "event_not_found"));
+      }
+      const png = await renderEventOgPng(ev);
+      res.setHeader("Content-Type", "image/png");
+      res.setHeader("Cache-Control", "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800");
+      res.send(png);
+    } catch (err) {
+      console.error("[seo] og card failed", err);
+      res.redirect(302, SEO_DEFAULT_IMAGE);
+    }
+  });
+
+  app.get("/sitemap.xml", async (_req, res) => {
+    try {
+      const xml = await buildSitemapXml(pool);
+      res.setHeader("Content-Type", "application/xml; charset=utf-8");
+      res.setHeader("Cache-Control", "public, max-age=0, s-maxage=3600, stale-while-revalidate=86400");
+      res.send(xml);
+    } catch (err) {
+      console.error("[seo] sitemap failed", err);
+      res.status(503).type("text/plain").send("Sitemap temporarily unavailable");
+    }
+  });
+
+  app.get("/robots.txt", (req, res) => {
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=0, s-maxage=86400");
+    res.send(buildRobotsTxt(String(req.headers["x-forwarded-host"] ?? req.headers.host ?? "")));
+  });
+
+  /** Debug / tests: the SEO meta a path would be served with. */
+  app.get("/api/seo/meta", async (req, res) => {
+    const meta = await resolveSeoMeta(pool, {
+      pathname: String(req.query.path ?? "/"),
+      host: typeof req.query.host === "string" ? req.query.host : null,
+      lang: seoLangFromQuery(req.query.lang),
+    });
+    res.json({ meta, head: renderSeoHead(meta) });
+  });
+
+  /**
+   * Every non-API page (Vercel routes them here): the SPA shell with this URL's real <head>,
+   * so crawlers and link previews see per-page tags; unknown URLs answer a real 404.
+   */
+  app.get(/^\/(?!api\/).*/, async (req, res, next) => {
+    if (/\.[a-z0-9]{2,5}$/i.test(req.path)) return next();
+    const host = String(req.headers["x-forwarded-host"] ?? req.headers.host ?? "");
+    const proto = String(req.headers["x-forwarded-proto"] ?? "https").split(",")[0];
+    try {
+      const [template, meta] = await Promise.all([
+        loadIndexTemplate(`${proto}://${host}`),
+        resolveSeoMeta(pool, { pathname: req.path, host, lang: seoLangFromQuery(req.query.lang) }),
+      ]);
+      res.status(meta.status ?? 200);
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader(
+        "Cache-Control",
+        meta.noindex
+          ? "public, max-age=0, s-maxage=60"
+          : "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
+      );
+      if (meta.noindex) res.setHeader("X-Robots-Tag", "noindex, nofollow");
+      res.send(injectSeo(template, meta));
+    } catch (err) {
+      console.error("[seo] page render failed", err);
+      next(err);
+    }
   });
 
   // ── Global JSON error handler (must be last use()) ───────────────────────
