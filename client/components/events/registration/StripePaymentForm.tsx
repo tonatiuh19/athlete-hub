@@ -36,6 +36,11 @@ interface StripePaymentFormProps {
   publishableKey?: string;
   /** OXXO voucher / SPEI instructions issued — payment completes asynchronously. */
   onAsyncPending?: (info: AsyncPaymentPendingInfo) => void;
+  /**
+   * Confirm on the server (MSI plan selected): Stripe only accepts a fixed installment plan at
+   * confirm time, so the card is tokenized here and confirmed via `onPayWithSavedCard`.
+   */
+  serverConfirm?: boolean;
 }
 
 export interface AsyncPaymentPendingInfo {
@@ -55,6 +60,7 @@ function PaymentFormInner({
   actionClientSecret,
   publishableKey,
   onAsyncPending,
+  serverConfirm = false,
 }: StripePaymentFormProps) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
@@ -133,6 +139,25 @@ function PaymentFormInner({
     }
 
     setInlineError(null);
+    if (serverConfirm && onPayWithSavedCard) {
+      setProcessing(true);
+      try {
+        const submitted = await elements.submit();
+        if (submitted.error) {
+          setInlineError(submitted.error.message || t("registrationWizard.payment.failed"));
+          return;
+        }
+        const { error: pmError, paymentMethod } = await stripe.createPaymentMethod({ elements });
+        if (pmError || !paymentMethod) {
+          setInlineError(pmError?.message || t("registrationWizard.payment.failed"));
+          return;
+        }
+        await onPayWithSavedCard(paymentMethod.id);
+      } finally {
+        setProcessing(false);
+      }
+      return;
+    }
     setProcessing(true);
     const { error, paymentIntent } = await stripe.confirmPayment({
       elements,
@@ -358,6 +383,8 @@ export default function StripeCheckout(props: StripeCheckoutProps) {
         clientSecret,
         locale,
         appearance: buildStripeAppearance(isDark),
+        // MSI: the card is tokenized client-side and confirmed on the server with the plan.
+        ...(rest.serverConfirm ? { paymentMethodCreation: "manual" as const } : {}),
       }}
     >
       <PaymentFormInner {...rest} publishableKey={publishableKey} />

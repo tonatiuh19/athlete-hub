@@ -22,6 +22,9 @@ export const EVENT_EDIT_VALIDATION_KEYS = {
   percentRange: "staffPortal.eventEdit.validation.percentRange",
   amountPositive: "staffPortal.eventEdit.validation.amountPositive",
   maxUsesMin: "staffPortal.eventEdit.validation.maxUsesMin",
+  validityOrder: "staffPortal.eventEdit.validation.validityOrder",
+  batchQuantity: "staffPortal.eventEdit.validation.batchQuantity",
+  batchPrefix: "staffPortal.eventEdit.validation.batchPrefix",
   invalidUrl: "staffPortal.eventEdit.validation.invalidUrl",
   sortOrder: "staffPortal.eventEdit.validation.sortOrder",
   categoryName: "staffPortal.eventEdit.validation.categoryName",
@@ -108,7 +111,48 @@ export const discountDraftSchema = Yup.object({
   min_purchase_cents: Yup.number().nullable().optional(),
   valid_from: Yup.string().nullable().optional(),
   valid_until: Yup.string().nullable().optional(),
+  valid_from_local: Yup.string().nullable().optional(),
+  valid_until_local: Yup.string()
+    .nullable()
+    .optional()
+    .test("after-start", V.validityOrder, function (until) {
+      const from = this.parent.valid_from_local as string | null | undefined;
+      return !until || !from || until > from;
+    }),
   is_active: Yup.boolean().optional(),
+});
+
+/** Coupon batch generator (server enforces the same limits). */
+export const discountBatchSchema = Yup.object({
+  name: Yup.string().trim().min(2, V.minLength).max(120).required(V.required),
+  prefix: Yup.string()
+    .trim()
+    .max(16, V.batchPrefix)
+    .matches(/^[A-Za-z0-9]*$/, V.batchPrefix)
+    .nullable()
+    .optional(),
+  quantity: Yup.number().integer().min(1, V.batchQuantity).max(5000, V.batchQuantity).required(V.batchQuantity),
+  uses_per_code: Yup.number()
+    .integer()
+    .min(1, V.maxUsesMin)
+    .nullable()
+    .transform((val, orig) => (orig === "" || orig === undefined ? null : val)),
+  discount_type: Yup.mixed<"percent" | "fixed_cents">().oneOf(["percent", "fixed_cents"]).required(),
+  discount_value: Yup.number()
+    .required(V.required)
+    .when("discount_type", {
+      is: "percent",
+      then: (schema) => schema.min(1, V.percentRange).max(100, V.percentRange),
+      otherwise: (schema) => schema.min(1, V.amountPositive),
+    }),
+  valid_from_local: Yup.string().nullable().optional(),
+  valid_until_local: Yup.string()
+    .nullable()
+    .optional()
+    .test("after-start", V.validityOrder, function (until) {
+      const from = this.parent.valid_from_local as string | null | undefined;
+      return !until || !from || until > from;
+    }),
 });
 
 // Saved sponsors without a website come back from the API as null.

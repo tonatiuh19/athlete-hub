@@ -117,6 +117,12 @@ import {
   type MsiPlanMonths,
 } from "../shared/msi.js";
 import {
+  activeReservationsByOthers,
+  extendDiscountReservation,
+  releaseDiscountReservation,
+  reserveDiscountUse,
+} from "../server/discountCodes.js";
+import {
   ASYNC_HOLD_DAYS,
   activeHoldsSql,
   categoryQuantitiesFromMeta,
@@ -2500,18 +2506,9 @@ function buildRegistrationPaymentIntentParams(opts: {
     opts.msiPlanMonths === 6 ||
     opts.msiPlanMonths === 9
   ) {
-    params.payment_method_options = {
-      card: {
-        installments: {
-          enabled: true,
-          plan: {
-            count: opts.msiPlanMonths,
-            interval: "month",
-            type: "fixed_count",
-          },
-        },
-      },
-    };
+    // Stripe only accepts a fixed plan when confirming: enable installments here and pass the
+    // chosen plan in the server-side confirm (confirmRegistrationPayment).
+    params.payment_method_options = { card: { installments: { enabled: true } } };
   } else if (opts.msiPlanMonths === null) {
     // Explicit one-shot while event allows MSI — do not offer Element plans.
     params.payment_method_options = {
@@ -2556,6 +2553,7 @@ async function holdCapacityForIssuedAsyncPayment(
   const expiresAt = voucherExpiry
     ? new Date(voucherExpiry * 1000)
     : new Date(Date.now() + ASYNC_HOLD_DAYS * 24 * 60 * 60 * 1000);
+  await extendDiscountReservation(pool, paymentPublicUuid, expiresAt);
   await upsertCapacityHolds(pool, {
     paymentId: Number(pay.id),
     athleteId: Number(pay.athlete_id),
@@ -2647,28 +2645,8 @@ function msiFieldsForCheckoutResponse(opts: {
 function stripeInstallmentUpdateParams(
   planMonths: MsiPlanMonths | null,
 ): Stripe.PaymentIntentUpdateParams["payment_method_options"] {
-  if (planMonths === 3 || planMonths === 6 || planMonths === 9) {
-    return {
-      card: {
-        installments: {
-          enabled: true,
-          plan: {
-            count: planMonths,
-            interval: "month",
-            type: "fixed_count",
-          },
-        },
-      },
-    };
-  }
-  return {
-    card: {
-      installments: {
-        enabled: false,
-        plan: null,
-      },
-    },
-  };
+  // The plan itself is applied at confirm time (Stripe rejects `plan` before confirmation).
+  return { card: { installments: { enabled: planMonths === 3 || planMonths === 6 || planMonths === 9 } } };
 }
 
 if (isStripeConfigured()) {
@@ -3120,12 +3098,18 @@ async function fetchValidDiscountCode(
   code: string,
   eventId: number,
   organizerId: number,
+  /** Excludes this athlete's own in-flight hold when counting reserved uses. */
+  athleteId: number | null = null,
 ): Promise<
   | { discount: DiscountCodeRow }
   | {
       error: string;
       /** Localized via apiErrorJson so athletes don't see raw English. */
-      code: "discount_code_required" | "invalid_discount_code" | "discount_limit_reached";
+      code:
+        | "discount_code_required"
+        | "invalid_discount_code"
+        | "discount_limit_reached"
+        | "discount_code_in_use";
     }
 > {
   const normalized = String(code ?? "").trim();
@@ -3159,6 +3143,18 @@ async function fetchValidDiscountCode(
     return {
       error: "Discount code has reached its usage limit",
       code: "discount_limit_reached",
+    };
+  }
+  if (
+    discount.max_uses != null &&
+    Number(discount.used_count) +
+      (await activeReservationsByOthers(pool, Number(discount.id), athleteId)) >=
+      Number(discount.max_uses)
+  ) {
+    // Remaining uses are held by other athletes' checkouts in progress.
+    return {
+      error: "This discount code is being used in another checkout right now",
+      code: "discount_code_in_use",
     };
   }
 
@@ -3838,6 +3834,10 @@ async function cancelStalePendingEventPayments(
       `UPDATE payments SET status = 'failed', failure_code = 'superseded',
        failure_message = 'Replaced by a newer checkout attempt'
        WHERE id = ?`,
+      [row.id],
+    );
+    await pool.query(
+      `DELETE r FROM discount_code_reservations r JOIN payments p ON p.public_uuid = r.payment_public_uuid WHERE p.id = ?`,
       [row.id],
     );
   }
@@ -4678,6 +4678,7 @@ async function finalizeRegistrationAfterPayment(
         ],
       );
       await releaseCapacityHolds(conn, Number(pay.id));
+      await releaseDiscountReservation(conn, paymentPublicUuid);
       await conn.commit();
       const firstReg = groupResult.registrations?.[0];
       const orderPublicUuid =
@@ -5016,6 +5017,7 @@ async function finalizeRegistrationAfterPayment(
     );
 
     await releaseCapacityHolds(conn, Number(pay.id));
+    await releaseDiscountReservation(conn, paymentPublicUuid);
     await conn.commit();
 
     await deliverRegistrationConfirmedEmail(registrationId);
@@ -5054,7 +5056,7 @@ async function confirmRegistrationPayment(
 }> {
   const [payRows] = await pool.query<RowDataPacket[]>(
     `SELECT p.id, p.registration_id, p.stripe_payment_intent_id, p.provider, p.status, p.amount_cents,
-            p.is_simulation, p.event_id
+            p.is_simulation, p.event_id, p.metadata_json
      FROM payments p
      WHERE p.public_uuid = ? AND p.athlete_id = ? LIMIT 1`,
     [paymentPublicUuid, athleteId],
@@ -5180,8 +5182,19 @@ async function confirmRegistrationPayment(
       });
       // return_url required by Stripe when PI still allows redirect methods
       // (legacy intents created before allow_redirects: never).
+      const confirmMeta = parseCheckoutPaymentMetadata(
+        typeof pay.metadata_json === "string" ? JSON.parse(pay.metadata_json as string) : pay.metadata_json,
+      );
+      const plan = confirmMeta?.msiPlanMonths;
       pi = await stripe.paymentIntents.confirm(piId, {
         return_url: `${APP_URL.replace(/\/$/, "")}/portal/registrations`,
+        ...(plan === 3 || plan === 6 || plan === 9
+          ? {
+              payment_method_options: {
+                card: { installments: { plan: { count: plan, interval: "month", type: "fixed_count" } } },
+              },
+            }
+          : {}),
       });
     } catch (err) {
       const message =
@@ -8678,6 +8691,7 @@ function registerMarketplaceRoutes(app: express.Express) {
         code,
         event.id as number,
         event.organizer_id as number,
+        (req as AuthedRequest).auth?.id ?? null,
       );
       if ("error" in discountResult) {
         return res.status(400).json(apiErrorJson(req, discountResult.code));
@@ -9037,6 +9051,7 @@ function registerMarketplaceRoutes(app: express.Express) {
             discountCodeInput,
             event.id as number,
             event.organizer_id as number,
+            athleteId,
           );
           if ("error" in discountResult) {
             return res.status(400).json(apiErrorJson(req, discountResult.code));
@@ -9320,6 +9335,11 @@ function registerMarketplaceRoutes(app: express.Express) {
               payUuid,
             ],
           );
+        }
+
+        // Limited coupon: hold one use for this order before any payment is taken.
+        if (discount && !(await reserveDiscountUse(pool, { discountCodeId: Number(discount.id), paymentPublicUuid: payUuid, athleteId }))) {
+          return res.status(409).json({ ...apiErrorJson(req, "discount_code_in_use"), code: "discount_code_in_use" });
         }
 
         if (totalCents === 0) {
@@ -9935,6 +9955,7 @@ function registerMarketplaceRoutes(app: express.Express) {
           discountCodeInput,
           event.id as number,
           event.organizer_id as number,
+          athleteId,
         );
         if ("error" in discountResult) {
           return res.status(400).json(apiErrorJson(req, discountResult.code));
@@ -10213,6 +10234,13 @@ function registerMarketplaceRoutes(app: express.Express) {
           status: existingStatus,
         });
 
+        if (discountCodeId) {
+          if (!(await reserveDiscountUse(pool, { discountCodeId, paymentPublicUuid: existingUuid, athleteId }))) {
+            return res.status(409).json({ ...apiErrorJson(req, "discount_code_in_use"), code: "discount_code_in_use" });
+          }
+        } else {
+          await releaseDiscountReservation(pool, existingUuid);
+        }
         const priorAmountCents = Number(existingPay[0].amount_cents ?? 0);
         const priorServiceFeeCents = Number(
           existingPay[0].service_fee_cents ?? 0,
@@ -10391,6 +10419,14 @@ function registerMarketplaceRoutes(app: express.Express) {
       }
 
       const payUuid = newPublicUuid();
+
+      // Limited coupon: hold one use for this checkout before any payment is taken.
+      if (
+        discountCodeId &&
+        !(await reserveDiscountUse(pool, { discountCodeId, paymentPublicUuid: payUuid, athleteId }))
+      ) {
+        return res.status(409).json({ ...apiErrorJson(req, "discount_code_in_use"), code: "discount_code_in_use" });
+      }
 
       if (totalCents === 0) {
         checkoutTrace("free-checkout-new", { paymentPublicUuid: payUuid });
@@ -13262,6 +13298,11 @@ async function handleStripeWebhook(req: Request, res: Response) {
         const canceled = event.type === "payment_intent.canceled";
         await pool.query(
           `DELETE h FROM payment_capacity_holds h JOIN payments p ON p.id = h.payment_id
+           WHERE p.public_uuid = ? AND p.stripe_payment_intent_id = ?`,
+          [paymentUuid, pi.id],
+        );
+        await pool.query(
+          `DELETE r FROM discount_code_reservations r JOIN payments p ON p.public_uuid = r.payment_public_uuid
            WHERE p.public_uuid = ? AND p.stripe_payment_intent_id = ?`,
           [paymentUuid, pi.id],
         );

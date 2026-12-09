@@ -540,7 +540,13 @@
       "checkInFailed": "No se pudo hacer check-in",
       "eventIdRequired": "Selecciona un evento para continuar",
       "loadExportCatalog": "No se pudieron cargar las columnas de exportación",
-      "exportRegistrations": "No se pudieron exportar las inscripciones"
+      "exportRegistrations": "No se pudieron exportar las inscripciones",
+      "loadDiscountBatches": "No se pudieron cargar los lotes de cupones.",
+      "createDiscountBatch": "No se pudo generar el lote.",
+      "updateDiscountBatch": "No se pudo actualizar el lote.",
+      "deleteDiscountBatch": "No se pudo eliminar el lote.",
+      "discountBatchInUse": "Este lote ya tiene códigos usados. Desactívalo en lugar de eliminarlo.",
+      "downloadDiscountBatch": "No se pudieron descargar los códigos."
     },
     "nav": {
       "dashboard": "Dashboard",
@@ -1437,7 +1443,10 @@
         "invalidUrl": "Ingresa una URL válida o déjala vacía",
         "sortOrder": "El orden es obligatorio",
         "categoryName": "El nombre del tipo de boleto es obligatorio",
-        "categoryPrice": "Ingresa un precio válido (0 o más)"
+        "categoryPrice": "Ingresa un precio válido (0 o más)",
+        "validityOrder": "La expiración debe ser posterior al inicio.",
+        "batchQuantity": "Entre 1 y 5,000 códigos.",
+        "batchPrefix": "Solo letras y números (máx. 16)."
       },
       "fieldCheckInSection": "Ventana de check-in QR",
       "fieldCheckInSectionHint": "Opcional — si los dejas vacíos, el check-in abre a medianoche del primer día del evento y cierra a la hora de fin. Llénalos solo si quieres un horario distinto para escanear a los atletas.",
@@ -1863,7 +1872,34 @@
         "oxxoHint": "Efectivo en OXXO. Se confirma al pagar (hasta 3 días).",
         "speiHint": "Transferencia bancaria. Se confirma cuando llega la transferencia."
       },
-      "minPaidPriceHint": "Los boletos de pago deben costar al menos {{amount}} (usa $0 para boletos gratuitos)."
+      "minPaidPriceHint": "Los boletos de pago deben costar al menos {{amount}} (usa $0 para boletos gratuitos).",
+      "couponValidFrom": "Válido desde (opcional)",
+      "couponValidUntil": "Expira (opcional)",
+      "couponTimezoneNote": "Las fechas usan la zona horaria del evento ({{timeZone}}).",
+      "couponExpired": "Expiró {{date}}",
+      "couponStarts": "Inicia {{date}}",
+      "couponExpires": "Expira {{date}}",
+      "batchesTitle": "Lotes de cupones",
+      "batchesHint": "Genera muchos códigos únicos a la vez: para patrocinadores, rifas o preventas. Descárgalos en CSV.",
+      "batchGenerate": "Generar lote",
+      "batchesEmpty": "Aún no hay lotes.",
+      "batchSummary": "{{count}} códigos · {{value}} · {{uses}} uso(s) por código",
+      "batchInactive": "Inactivo",
+      "batchEditDates": "Editar fechas",
+      "batchDelete": "Eliminar lote",
+      "batchUsage": "{{used}} de {{total}} códigos usados · {{redemptions}} canjes",
+      "batchDialogHint": "Cada código es único y difícil de adivinar. Todos comparten el descuento y las fechas de abajo.",
+      "batchName": "Nombre del lote",
+      "batchNamePlaceholder": "p. ej. Patrocinador ACME 2027",
+      "batchQuantity": "¿Cuántos códigos?",
+      "batchPrefix": "Prefijo (opcional)",
+      "batchUsesPerCode": "Usos por código",
+      "batchUsesUnlimited": "Ilimitados",
+      "batchUsesHint": "1 = cada código funciona una sola vez. Déjalo vacío para usos ilimitados.",
+      "batchCreateCta": "Generar {{count}} códigos",
+      "batchSaveDates": "Guardar fechas",
+      "batchCreated": "{{count}} códigos generados",
+      "batchDeleteConfirm": "¿Eliminar el lote \"{{name}}\" y todos sus códigos? No se puede deshacer."
     },
     "folioSegments": {
       "title": "Reglas de folio personalizado",
@@ -2774,7 +2810,9 @@
         "socialFacebook": "URL Facebook",
         "socialYoutube": "URL YouTube",
         "emptyHidden": "Déjalo vacío para ocultarlo en el sitio público.",
-        "optionalDefault": "Déjalo vacío para usar el texto traducido por defecto."
+        "optionalDefault": "Déjalo vacío para usar el texto traducido por defecto.",
+        "jurisdictionCity": "Ciudad de jurisdicción (tribunales)",
+        "jurisdictionCityHint": "Ciudad del domicilio de Triboo cuyos tribunales conocen de controversias. Se usa en los Términos, Términos para organizadores y contratos firmados."
       },
       "validation": {
         "brandRequired": "El nombre comercial es obligatorio",
@@ -4072,7 +4110,7 @@
       "resumeIncompleteWaiver": "Vuelve a aceptar la responsiva para continuar con el pago.",
       "resumeIncompleteFields": "Completa los datos de inscripción requeridos por el organizador.",
       "discountLabel": "Código de descuento",
-      "discountPlaceholder": "PROMO2026",
+      "discountPlaceholder": "Ingresa tu código",
       "discountApply": "Aplicar",
       "discountApplied": "Descuento",
       "finalPrice": "Precio final (IVA incl.)",
@@ -4410,7 +4448,8 @@
       "preferredLanguageInvalid": "Idioma no válido. Usa es o en.",
       "preferredThemeInvalid": "Tema no válido. Usa claro, oscuro o sistema.",
       "organizerSuspended": "Esta organización está suspendida. Contacta a soporte de Triboo Sport para recuperar el acceso.",
-      "organizerArchived": "Esta organización fue archivada y ya no tiene acceso. Contacta a soporte de Triboo Sport."
+      "organizerArchived": "Esta organización fue archivada y ya no tiene acceso. Contacta a soporte de Triboo Sport.",
+      "discountCodeInUse": "Este código se está usando en otra compra en este momento. Intenta de nuevo en unos minutos."
     },
     "success": {
       "verificationCodeSent": "Código de verificación enviado.",

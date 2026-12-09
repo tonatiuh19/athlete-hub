@@ -6,26 +6,33 @@
 
 ## 1. Data controller
 
-**{{legalName}}** ( **“Triboo”**, **“we”** ), operator of **{{brandName}}**{{#address}}, located at {{address}}{{/address}}{{#rfc}}, RFC {{rfc}}{{/rfc}}{{#website}}, website {{website}}{{/website}}, is the **data controller (responsable)** for personal data collected through the Platform, in accordance with the **Mexican Federal Law on Protection of Personal Data Held by Private Parties (LFPDPPP)**, its Regulations, and guidelines from the **INAI**.
+**{{legalName}}** ( **“Triboo”**, **“we”** ), operator of **{{brandName}}**{{#address}}, located at {{address}}{{/address}}{{#rfc}}, RFC {{rfc}}{{/rfc}}{{#website}}, website {{website}}{{/website}}, is the **controller** of the personal data it collects to operate the Platform, under the **Federal Law on the Protection of Personal Data Held by Private Parties** published in the Official Gazette on March 20, 2025 (**LFPDPPP**) and other applicable rules.
 
-## 2. Scope
+## 2. Scope and roles
 
-This notice applies to athletes, visitors, and users who create accounts or register for events. **Organizers** have their own obligations described in the [Organizer Terms](/legal/organizer-terms).
+This notice applies to athletes, visitors and users who create an account or register for events. **Organizers** have their own obligations under the [Organizer Terms](/legal/organizer-terms).
 
-**Important:** Triboo operates the technology Platform. The **event Organizer** decides and carries out processing of your data to run the competition (rosters, check-in, event communications, insurance, etc.). By registering, you authorize the **transfer** of necessary data to the Organizer, who acts as **receiving controller (responsable receptor)** for event purposes, under LFPDPPP Arts. 35 and 36 (contractual relationship / requested service).
+Two controllers take part, each for its own purposes:
+
+- **Triboo is the controller** of your **account and Platform operation** data: sign-up, authentication, payments, fraud prevention, support, legal compliance and its own communications.
+- **The event Organizer is the controller** of your **registration data used to run its event**: participant lists, categories, waivers, check-in, results, insurance and event communications. The Organizer must provide its own privacy notice.
+- When Triboo processes event data **on behalf of and following the Organizer's instructions** (e.g. generating lists, recording check-in or sending event messages), it acts as the Organizer's **processor**.
+
+When you register, the data needed for your participation is **communicated and transferred to the event Organizer**, which is essential to perform the legal relationship you enter into with it.
 
 ## 3. Personal data we collect
 
-Depending on your use of the Platform, we may collect:
+Depending on how you use the Platform, we may collect:
 
-- **Identification and contact:** name, email, phone, date of birth, gender (optional), profile photo.
-- **Account and authentication:** hashed passwords, OTP/session logs, SSO identifiers (e.g. Google via Clerk).
-- **Registration and event data:** category, custom fields, waiver acceptance, bib number, check-in.
-- **Payment data:** transaction references, amounts, status — **we do not store full card numbers** (the authorized processor, e.g. **Stripe**, handles cards).
-- **Technical data:** IP address, browser, device, cookies or similar technologies, usage logs.
-- **Sensitive data (when applicable):** health or emergency information only if you or the Organizer voluntarily provide it in registration fields or waivers, with your express consent when required by law.
+- **Identification and contact:** name, email, phone, date of birth, gender, city, profile photo.
+- **Account and authentication:** hashed passwords, OTP and session records, third-party sign-in identifiers (e.g. Google or Apple, via Clerk).
+- **Registration and event:** category, Organizer custom fields, add-ons purchased, waiver acceptance (including the acceptance document), bib number, check-in and results.
+- **Payments:** payment method used (card, OXXO, SPEI or Mercado Pago), transaction references, amounts, fees and status. **We do not store full card numbers**: authorized processors (**Stripe** and **Mercado Pago**) handle them directly.
+- **Technical:** IP, browser, device, browser local storage and usage logs.
+- **Sensitive personal data:** **health** data (e.g. medical conditions or blood type) and emergency contacts, **only** when the Organizer requests them for event safety and **with your express consent**, which you give by submitting them in the registration form.
+- **Third-party data:** if you register other people (group registration), the data you provide about them. By doing so you declare that you have their authorization or, for minors, that you are their parent or guardian or have their authorization.
 
-We collect data directly from you, automatically through the Platform, or from Organizers when necessary to provide the service.
+We collect data directly from you, automatically when you use the Platform, or from Organizers when needed for the service.
 
 ## 4. Purposes of processing
 
@@ -47,19 +54,19 @@ If we use data for secondary purposes requiring consent under LFPDPPP, we will r
 
 ## 5. Data sharing and transfers
 
-We may share or transfer data with:
+We may communicate data to:
 
-- **Event Organizers** — transfer necessary for your registration (the Organizer is the sporting-service provider and **controller** of its own event processing).
-- **Payment processors** (e.g. **Stripe**) — to process charges and payouts.
-- **Authentication and messaging providers** (e.g. **Clerk**, **Resend**, **Twilio**) — as processors (encargados), as configured.
-- **Hosting and infrastructure** — to operate the Platform (processors).
-- **Authorities** — when required by applicable Mexican law.
+- **Event Organizers** — transfer needed for your registration and participation; the Organizer is the controller of its own processing.
+- **Payment processors** (**Stripe** and **Mercado Pago**) — for charges, fraud prevention, refunds and payouts to the Organizer.
+- **Authentication, email and messaging providers** (e.g. **Clerk**, **Resend**, **Twilio**) — as processors.
+- **Infrastructure, hosting and storage** (e.g. **Vercel** and **TiDB Cloud**) — as processors, to operate the Platform.
+- **Authorities** — when required by law or a competent authority's order.
 
-Some providers may process data outside Mexico. In such cases, we seek contractual safeguards permitted under LFPDPPP (e.g. contractual clauses, processor privacy frameworks).
+Some providers process data outside Mexico. In those cases we require contractual safeguards that ensure protection consistent with the LFPDPPP.
 
 **Triboo does not sell your personal data.**
 
-Transfers to the Organizer and to payment processors necessary to fulfill the registration / payment contract are made under the exceptions in **LFPDPPP Article 36**, without prejudice to this notice.
+Transfers to the Organizer and to payment processors are necessary to perform the registration and payment relationship and therefore do not require your consent under the LFPDPPP, although we inform you of them in this notice.
 
 ## 6. ARCO rights and contact
 
@@ -73,7 +80,7 @@ We will respond within **20 business days** as provided by LFPDPPP, extendable o
 
 For data the **Organizer** processes independently (e.g. competition lists, event insurance), you may also send ARCO requests to the Organizer; Triboo will reasonably help route you.
 
-You may also lodge a complaint with the **INAI** (www.inai.org.mx) or the authority then competent.
+If you believe your data protection rights have been violated, you may contact the **Secretaría Anticorrupción y Buen Gobierno**, the supervisory authority under the LFPDPPP, or the authority then competent.
 
 ## 7. Means to limit use or disclosure
 
@@ -93,7 +100,7 @@ We retain data while your account is active and thereafter as needed for legal o
 
 ## 11. Minors
 
-The Platform is not directed at children under 18 without parental consent. If we learn we collected data from a minor without proper consent, we will delete it when feasible.
+The Platform is not directed to people under 18. Minors' data may only be provided by their **parent or guardian**, or with their authorization (for example, when registering them for an event), who gives the corresponding consent. If we detect minors' data collected without such authorization, we will delete it where feasible.
 
 ## 12. Changes to this notice
 

@@ -15,7 +15,7 @@ function loadLegal(locale: "es" | "en", file: string): string {
 
 describe("legal documents — Triboo platform-only liability (MX)", () => {
   it("bumps lastUpdated on the published legal entity defaults", () => {
-    expect(DEFAULT_LEGAL_ENTITY.lastUpdated).toBe("2026-10-02");
+    expect(DEFAULT_LEGAL_ENTITY.lastUpdated).toBe("2026-12-09");
   });
 
   it("ES terms: Triboo does not own events; organizer bears event liability", () => {
@@ -27,8 +27,13 @@ describe("legal documents — Triboo platform-only liability (MX)", () => {
     expect(rendered).toMatch(/facilitación de transacciones/i);
     expect(rendered).toMatch(/exclusivamente entre el Usuario y el Organizador/i);
     expect(rendered).toMatch(/artículo 90 de la LFPC/i);
-    expect(rendered).toMatch(/leyes de los Estados Unidos Mexicanos/i);
-    expect(rendered).toContain("2026-10-02");
+    expect(rendered).toMatch(/leyes federales de los Estados Unidos Mexicanos/i);
+    expect(rendered).toMatch(/domicilio de Triboo/i);
+    expect(rendered).toContain("**Ciudad de México**");
+    expect(rendered).toMatch(/Mercado Pago/);
+    expect(rendered).toMatch(/OXXO o SPEI no pueden reembolsarse automáticamente/i);
+    expect(rendered).toMatch(/menores de edad/i);
+    expect(rendered).not.toMatch(/INAI/);
   });
 
   it("EN terms: mirror ownership and facilitator language", () => {
@@ -42,15 +47,19 @@ describe("legal documents — Triboo platform-only liability (MX)", () => {
     expect(rendered).toMatch(/LFPC Article 90/i);
   });
 
-  it("ES privacy: organizer is receiving controller, not mere encargado", () => {
+  it("ES privacy: hybrid roles (Triboo controller of platform data, organizer of event data), 2025 LFPDPPP", () => {
     const rendered = applyLegalTemplate(
       loadLegal("es", "privacy-notice.md"),
       DEFAULT_LEGAL_ENTITY,
     );
-    expect(rendered).toMatch(/responsable receptor/i);
-    expect(rendered).toMatch(/LFPDPPP/i);
-    expect(rendered).toMatch(/artículo 36/i);
+    expect(rendered).toMatch(/Triboo es responsable/i);
+    expect(rendered).toMatch(/El Organizador del evento es responsable/i);
+    expect(rendered).toMatch(/actúa como \*\*encargado\*\*/i);
+    expect(rendered).toMatch(/20 de marzo de 2025/);
+    expect(rendered).toMatch(/Secretaría Anticorrupción y Buen Gobierno/);
     expect(rendered).toMatch(/Stripe/i);
+    expect(rendered).toMatch(/Mercado Pago/);
+    expect(rendered).not.toMatch(/INAI/);
   });
 
   it("ES organizer terms: exclusive ownership + no solidary liability for sporting service", () => {
@@ -62,5 +71,9 @@ describe("legal documents — Triboo platform-only liability (MX)", () => {
     expect(rendered).toMatch(/no existe responsabilidad solidaria/i);
     expect(rendered).toMatch(/responsable receptor/i);
     expect(rendered).toMatch(/seguros/i);
+    expect(rendered).toMatch(/3\.5% del precio de inscripción más MX\$10\.00/);
+    expect(rendered).toMatch(/3 meses previos/);
+    expect(rendered).toMatch(/prevalecen/);
+    expect(rendered).toContain("**Ciudad de México**");
   });
 });

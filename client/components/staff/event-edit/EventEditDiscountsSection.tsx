@@ -21,6 +21,9 @@ import {
 } from "@/utils/eventEditDraftSchemas";
 import type { StaffDiscountCodeInput, StaffDiscountCodeRow } from "@shared/api";
 import { formatMoneyCents } from "@/utils/eventFormat";
+import DateTimePickerField from "@/components/ui/datetime-picker-field";
+import { AffixInput } from "@/components/ui/affix-input";
+import CouponWindowBadge from "@/components/staff/event-edit/CouponWindowBadge";
 
 export type EventEditDiscountsTranslate = (
   key: string,
@@ -38,6 +41,10 @@ export interface EventEditDiscountsSectionProps {
   onDelete: (codeId: number) => void;
   t: EventEditDiscountsTranslate;
   onDirtyChange?: (dirty: boolean) => void;
+  /** Event IANA timezone — coupon dates are entered and shown in it. */
+  timeZone: string;
+  /** BCP-47 locale for date formatting. */
+  locale: string;
 }
 
 export default function EventEditDiscountsSection({
@@ -50,6 +57,8 @@ export default function EventEditDiscountsSection({
   onDelete,
   t,
   onDirtyChange,
+  timeZone,
+  locale,
 }: EventEditDiscountsSectionProps) {
   const formik = useFormik<StaffDiscountCodeInput>({
     initialValues: { ...EMPTY_DISCOUNT_DRAFT },
@@ -61,6 +70,13 @@ export default function EventEditDiscountsSection({
       const ok = await onCreate({
         ...values,
         code: values.code.trim().toUpperCase(),
+        // The field is in pesos; fixed discounts are stored in cents.
+        discount_value:
+          values.discount_type === "fixed_cents"
+            ? Math.round(Number(values.discount_value) * 100)
+            : Number(values.discount_value),
+        valid_from_local: values.valid_from_local || null,
+        valid_until_local: values.valid_until_local || null,
       });
       if (ok === true) {
         helpers.resetForm({ values: { ...EMPTY_DISCOUNT_DRAFT } });
@@ -130,9 +146,11 @@ export default function EventEditDiscountsSection({
           </FieldRow>
           <div className="grid grid-cols-2 gap-2.5 sm:col-span-2">
             <FieldRow label={t("staffPortal.eventEdit.discountValue")}>
-              <Input
+              <AffixInput
                 type="number"
                 min={1}
+                prefix={formik.values.discount_type === "percent" ? undefined : "$"}
+                suffix={formik.values.discount_type === "percent" ? "%" : "MXN"}
                 placeholder={t("staffPortal.eventEdit.discountValue")}
                 value={formik.values.discount_value}
                 onChange={(e) =>
@@ -169,6 +187,31 @@ export default function EventEditDiscountsSection({
               ) : null}
             </FieldRow>
           </div>
+          <FieldRow label={t("staffPortal.eventEdit.couponValidFrom")}>
+            <DateTimePickerField
+              value={formik.values.valid_from_local ?? ""}
+              onChange={(v) => void formik.setFieldValue("valid_from_local", v)}
+              defaultTime="00:00"
+                minuteStep={5}
+              clearable
+            />
+          </FieldRow>
+          <FieldRow label={t("staffPortal.eventEdit.couponValidUntil")}>
+            <DateTimePickerField
+              value={formik.values.valid_until_local ?? ""}
+              onChange={(v) => void formik.setFieldValue("valid_until_local", v)}
+              defaultTime="23:55"
+                minuteStep={5}
+              clearable
+              invalid={Boolean(err("valid_until_local"))}
+            />
+            {err("valid_until_local") ? (
+              <p className="text-[11px] text-destructive mt-1">{err("valid_until_local")}</p>
+            ) : null}
+          </FieldRow>
+          <p className="sm:col-span-2 text-[11px] text-muted-foreground">
+            {t("staffPortal.eventEdit.couponTimezoneNote", { timeZone })}
+          </p>
         </div>
         <Button
           type="button"
@@ -236,6 +279,13 @@ export default function EventEditDiscountsSection({
                     max: dc.max_uses ?? "∞",
                   })}
                 </p>
+                <CouponWindowBadge
+                  validFrom={dc.valid_from}
+                  validUntil={dc.valid_until}
+                  timeZone={timeZone}
+                  locale={locale}
+                  t={t}
+                />
               </div>
             </DraftListRow>
           ))}

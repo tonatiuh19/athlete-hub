@@ -272,6 +272,46 @@ CREATE TABLE `check_in_logs` (
 
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `discount_code_batches` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `event_id` int unsigned NOT NULL,
+  `organizer_id` int unsigned NOT NULL,
+  `name` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `prefix` varchar(16) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'Optional code prefix, e.g. CORREDOR',
+  `quantity` int unsigned NOT NULL,
+  `uses_per_code` int unsigned DEFAULT NULL COMMENT 'NULL = unlimited uses per code',
+  `discount_type` enum('percent','fixed_cents') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'percent',
+  `discount_value` int unsigned NOT NULL,
+  `applies_to` enum('registration','service_fee','total') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'registration',
+  `min_purchase_cents` int unsigned DEFAULT NULL,
+  `valid_from` datetime DEFAULT NULL COMMENT 'UTC',
+  `valid_until` datetime DEFAULT NULL COMMENT 'UTC',
+  `is_active` tinyint(1) NOT NULL DEFAULT '1',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`) /*T![clustered_index] CLUSTERED */,
+  KEY `idx_discount_batches_event` (`event_id`),
+  CONSTRAINT `fk_discount_batches_event` FOREIGN KEY (`event_id`) REFERENCES `events` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_discount_batches_organizer` FOREIGN KEY (`organizer_id`) REFERENCES `organizers` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `discount_code_reservations` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `discount_code_id` int unsigned NOT NULL,
+  `payment_public_uuid` char(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `athlete_id` int unsigned NOT NULL,
+  `expires_at` datetime NOT NULL COMMENT 'UTC; expired rows are ignored',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`) /*T![clustered_index] CLUSTERED */,
+  UNIQUE KEY `uk_discount_reservation_payment` (`payment_public_uuid`),
+  KEY `idx_discount_reservation_code` (`discount_code_id`,`expires_at`),
+  CONSTRAINT `fk_discount_reservation_code` FOREIGN KEY (`discount_code_id`) REFERENCES `discount_codes` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Per-checkout holds on limited coupons';
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `discount_codes` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
   `event_id` int unsigned DEFAULT NULL COMMENT 'Null = platform-wide or organizer-wide via organizer_id',
@@ -289,12 +329,15 @@ CREATE TABLE `discount_codes` (
   `is_active` tinyint(1) NOT NULL DEFAULT '1',
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `batch_id` int unsigned DEFAULT NULL COMMENT 'Set when generated as part of a coupon batch',
   PRIMARY KEY (`id`) /*T![clustered_index] CLUSTERED */,
+  KEY `idx_discount_codes_batch` (`batch_id`),
   UNIQUE KEY `uk_discount_code_event` (`event_id`,`code`),
   KEY `idx_discount_codes_organizer` (`organizer_id`),
   KEY `idx_discount_codes_active` (`is_active`,`valid_from`,`valid_until`),
   CONSTRAINT `fk_discount_codes_event` FOREIGN KEY (`event_id`) REFERENCES `events` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_discount_codes_organizer` FOREIGN KEY (`organizer_id`) REFERENCES `organizers` (`id`) ON DELETE CASCADE
+  CONSTRAINT `fk_discount_codes_organizer` FOREIGN KEY (`organizer_id`) REFERENCES `organizers` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_discount_codes_batch` FOREIGN KEY (`batch_id`) REFERENCES `discount_code_batches` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci AUTO_INCREMENT=30001;
 /*!40101 SET character_set_client = @saved_cs_client */;
 

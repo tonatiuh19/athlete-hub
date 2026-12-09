@@ -191,6 +191,13 @@ Source URLs documented in `client/constants/tribooBrand.ts`.
 - **Event vanity subdomains:** `{subdomain}.triboosport.com` is a nice link; landing **hard-redirects to apex** `/events/{slug}` (canonical) for all paths (incl. `/events/*`, staff, portal). Failed/unpublished vanity shows a brief message then apex home. Globally unique (soft-deleted reserved), claim-at-create, never editable. Create gates on live availability matching the exact label. Soft-deleted labels stay reserved (unique index). Host bootstrap via `EventSubdomainHostRedirect`. Prod needs wildcard DNS `*.triboosport.com` on Vercel (see `docs/EVENT_SUBDOMAINS.md`). Sandbox subdomains not supported. Setup hub + Event Edit show the locked claim.
 - **Events list empty state:** `StaffEventsEmptyState` — gradient atmosphere, icon cluster, 3 tip chips, and primary CTA (create / simulation / filtered variants). Used for list + calendar when there are no rows.
 
+## Staff — Coupons (discount codes & batches)
+
+- **Single codes:** optional **Valid from / Expires** with `DateTimePickerField`, entered in the **event timezone** (note under the fields), stored UTC. Fixed amounts are typed in **pesos** (converted to cents).
+- **`CouponWindowBadge`:** pill for any coupon window — `Starts …` / `Expires …` (muted), expiring within 72 h (`primary`), `Expired …` (`destructive`). Reuse it wherever a coupon is listed.
+- **`DiscountBatchesPanel`:** "Generate batch" dialog (Formik + Yup: name, quantity ≤ 5,000, prefix, uses per code — empty = unlimited, discount, dates) → batch cards with summary line, window badge, usage `Progress` (codes used / total + redemptions), and icon actions: CSV, edit dates, on/off (`Power`, `success` when active), delete (only when unused).
+- **Checkout:** a limited code is reserved for the athlete's checkout; others see “being used in another checkout” before paying.
+
 ## Pricing — Fee plans & commission calculator (v2)
 
 - **Model:** Triboo fee = `tribooPercent` × price + `tribooFixedCents` **per participant**, plus IVA computed **separately**; processor fee (Stripe / Mercado Pago, per method card · OXXO · SPEI) shown **at cost** plus IVA. Rates live in immutable, versioned `fee_plans` rows; events point to a plan (`events.fee_plan_id`, NULL = legacy %). Engine: `shared/feePlans.ts` + `computeCheckoutBreakdown({ feeContext })`.

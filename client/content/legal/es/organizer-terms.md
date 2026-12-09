@@ -43,19 +43,27 @@ Triboo puede rechazar, suspender o retirar eventos u organizadores por riesgo le
 
 ## 5. Pagos y comisiones
 
-- Los cobros a atletas se procesan mediante procesadores autorizados (p. ej. Stripe Connect); debes completar onboarding de payout en `/staff/payouts` para eventos pagados.
-- Eres el **proveedor del servicio deportivo** y el destinatario de los fondos del evento (netos de comisiones y retenciones aplicables). Triboo cobra **comisiones de servicio de Plataforma**, no el precio del evento como propio.
-- Las comisiones de servicio, presentación de fees (pass-through / absorb) y términos de liquidación se muestran en el portal y debes aceptarlos antes de cobrar.
-- Triboo **no es responsable** por retenciones bancarias, contracargos, fallas del procesador de pagos o disputas de pago entre tú y el atleta relativas al evento, aunque cooperará con evidencia disponible en la Plataforma.
+- Los cobros a atletas se procesan mediante procesadores de pago autorizados de terceros (**Stripe Connect** y **Mercado Pago**), conforme a sus propios términos, que aceptas. Debes completar el alta de cobros en el portal antes de publicar eventos de pago. Triboo **no recibe ni custodia** los fondos por cuenta propia: los procesadores los dispersan a tu cuenta descontando las comisiones al momento del cobro.
+- Eres el **proveedor del servicio deportivo** y el destinatario del precio de inscripción. Por cada inscripción pagada, Triboo cobra una **comisión de servicio de 3.5% del precio de inscripción más MX$10.00 por participante, más IVA** calculado por separado. Las inscripciones gratuitas no generan comisión.
+- Adicionalmente se traslada, **a costo y más IVA**, el **cargo por procesamiento** del procesador según el método de pago (tarjeta, OXXO, SPEI, meses sin intereses o Mercado Pago). Las tarifas vigentes se publican en [Precios para organizadores](/organizers/pricing).
+- Por evento eliges si las comisiones **las paga el atleta** (se suman al precio y recibes tu precio íntegro) o **se incluyen en el precio** (se descuentan de lo que recibes). El precio mínimo de una categoría de pago es de **MX$50.00**.
+- Triboo puede modificar su comisión avisándote con **30 días naturales** de anticipación; el cambio solo aplica a eventos creados después de su entrada en vigor. Los cambios de tarifas de los procesadores aplican desde que éstos los determinen.
+- **Reembolsos:** tú defines y cumples tu política de reembolsos. Al reembolsar un pago con tarjeta, se te reintegra la comisión de Triboo y su IVA; **el cargo por procesamiento no es reembolsable** y lo absorbes tú. Los pagos en **OXXO y SPEI** no pueden reembolsarse automáticamente: debes reembolsarlos por transferencia directa al atleta.
+- **Contracargos:** asumes la totalidad de contracargos, disputas, fraudes y sus costos. Autorizas a Triboo y a los procesadores a descontarlos de cualquier monto pendiente de dispersar y, si no alcanza, a requerírtelos, debiendo pagarlos dentro de los 5 días hábiles siguientes.
+- Triboo **no es responsable** por plazos, retenciones, reservas, bloqueos, fallas o decisiones de los procesadores de pago o de las instituciones financieras.
 
 ## 6. Datos personales
 
-Recibirás datos de atletas inscritos. Debes:
+Respecto de los datos de los atletas inscritos a tus eventos, **eres responsable** de su tratamiento para la gestión del evento conforme a la **LFPDPPP** (publicada en el DOF el 20 de marzo de 2025), y **Triboo actúa como tu encargado** cuando trata esos datos por tu cuenta (listas, check-in, mensajes del evento). Triboo es responsable de los datos que trata para sus propias finalidades conforme a su [Aviso de Privacidad](/legal/privacy). Debes:
 
-- Usarlos **solo** para administrar el evento y obligaciones legales.
-- No comercializarlos ni transferirlos sin base legal y aviso correspondiente.
-- Implementar medidas de seguridad razonables.
-- Atender solicitudes **ARCO** en tu carácter de **responsable** del tratamiento del evento, {{#arcoEmail}}coordinando con Triboo en {{arcoEmail}} cuando aplique.{{/arcoEmail}}
+- Poner a disposición de los atletas tu propio aviso de privacidad.
+- Usar los datos **solo** para administrar el evento y cumplir obligaciones legales.
+- No comercializarlos ni transferirlos sin consentimiento y base legal.
+- Tratar los datos de salud y de menores de edad con las medidas reforzadas que exige la ley.
+- Implementar medidas de seguridad administrativas, técnicas y físicas.
+- Atender las solicitudes de derechos **ARCO** que te correspondan, {{#arcoEmail}}coordinando con Triboo en {{arcoEmail}} cuando aplique{{/arcoEmail}}.
+
+Eres el único responsable del tratamiento que realices de los datos una vez descargados o exportados de la Plataforma.
 
 ## 7. Propiedad intelectual y contenido
 
@@ -67,13 +75,17 @@ Triboo puede suspender cuentas `suspended` o `inactive` por incumplimiento, ries
 
 ## 9. Limitación de responsabilidad de Triboo
 
-En la máxima medida permitida por la ley mexicana, la responsabilidad de Triboo frente al Organizador se limita a **comisiones pagadas a Triboo en los 12 meses previos** al hecho generador, excluyendo lucro cesante, daños indirectos o pérdida de reputación derivados del evento o de actos del Organizador.
+En la máxima medida permitida por la ley mexicana, Triboo no será responsable frente al Organizador por la organización, realización, cancelación o resultado de los eventos, lesiones o daños a cualquier persona, actos de procesadores de pago u otros terceros, interrupciones de la Plataforma, lucro cesante ni daños indirectos. Cuando la ley no permita excluirla, **la responsabilidad total de Triboo frente al Organizador se limita a las comisiones de servicio de Triboo, sin IVA ni cargos por procesamiento, efectivamente pagadas por el Organizador en los 3 meses previos** al hecho que origine la reclamación. Nada de lo anterior excluye responsabilidad que por ley sea irrenunciable.
 
-## 10. Ley aplicable
+## 10. Ley aplicable y jurisdicción
 
-Leyes de **México**. Tribunales de **Ciudad de México**, sin perjuicio de derechos irrenunciables y procedimientos ante autoridades administrativas competentes.
+Estos Términos se rigen por el **Código de Comercio** y, supletoriamente, por el **Código Civil Federal** y demás leyes federales de México. El lugar de cumplimiento de las obligaciones del Organizador es el **domicilio de Triboo**. Para cualquier controversia, las partes se someten a los **tribunales del fuero común o federal de la ciudad del domicilio de Triboo**{{#jurisdictionCity}}, esto es, **{{jurisdictionCity}}**{{/jurisdictionCity}}, renunciando a cualquier otro fuero que pudiera corresponderles por razón de su domicilio presente o futuro, del lugar de los eventos o por cualquier otra causa.
 
-## 11. Contacto
+## 11. Contrato firmado
+
+Si el Organizador y Triboo firman un **Contrato de Prestación de Servicios Tecnológicos**, éste y sus anexos **prevalecen** sobre estos Términos en lo que se contradigan.
+
+## 12. Contacto
 
 {{#legalName}}**{{legalName}}**{{/legalName}}
 {{#supportEmail}}Soporte organizadores: {{supportEmail}}{{/supportEmail}}

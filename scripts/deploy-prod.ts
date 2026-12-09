@@ -630,6 +630,8 @@ const REQUIRED_PROD_ENV: Array<{ name: string; why: string; fix: string; alias?:
   { name: "STRIPE_WEBHOOK_SECRET", why: "confirming registrations after payment (incl. OXXO / SPEI paid days later) and spot holds", fix: "Stripe → Webhooks → https://triboosport.com/api/webhooks/stripe (payment_intent.succeeded / payment_failed / canceled / requires_action, account.updated) → copy signing secret" },
   { name: "MP_CLIENT_ID", why: "Mercado Pago organizer connection (OAuth)", fix: "Mercado Pago → Tus integraciones → copy client id to Vercel Production" },
   { name: "MP_CLIENT_SECRET", why: "Mercado Pago OAuth", fix: "Mercado Pago → Tus integraciones → copy client secret" },
+  { name: "MP_PLATFORM_ACCESS_TOKEN", why: "Mercado Pago marketplace API calls (OAuth exchange, webhooks fallback)", fix: "Mercado Pago Developers → Tus integraciones → app → Credenciales de producción → Access Token" },
+  { name: "MP_PLATFORM_PUBLIC_KEY", why: "the Mercado Pago card form (Payment Brick) in checkout", fix: "Mercado Pago Developers → app → Credenciales de producción → Public Key" },
   { name: "MP_TOKEN_ENCRYPTION_KEY", why: "encrypting organizer Mercado Pago tokens at rest", fix: "Add a 32-byte random key (base64) to Vercel Production" },
   { name: "MP_WEBHOOK_SECRET", why: "verifying Mercado Pago payment webhooks", fix: "Mercado Pago → Webhooks → copy the secret signature" },
   { name: "CLERK_SECRET_KEY", why: "Google / Apple sign-in for athletes", fix: "Clerk → API keys → add the secret key to Vercel Production" },

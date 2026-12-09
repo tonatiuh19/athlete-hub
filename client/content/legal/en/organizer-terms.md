@@ -43,19 +43,27 @@ Triboo may reject, suspend, or remove events or organizers for legal risk, fraud
 
 ## 5. Payments and fees
 
-- Athlete charges are processed through authorized processors (e.g. Stripe Connect); you must complete payout onboarding at `/staff/payouts` for paid events.
-- You are the **provider of the sporting service** and the recipient of event funds (net of applicable fees and withholdings). Triboo charges **Platform service commissions**, not the event price as its own.
-- Service fees, fee presentation (pass-through / absorb), and payout terms are shown in the portal and must be accepted before charging.
-- Triboo is **not liable** for bank holds, chargebacks, payment processor outages, or payment disputes between you and athletes about the event, though it will cooperate with available Platform evidence.
+- Athlete payments are processed by authorized third-party payment processors (**Stripe Connect** and **Mercado Pago**) under their own terms, which you accept. You must complete payout setup in the console before publishing paid events. Triboo does **not** receive or hold funds on its own account: the processors pay them out to you, net of fees, at the time of the charge.
+- You are the **provider of the sports service** and the recipient of the registration price. For each paid registration, Triboo charges a **service fee of 3.5% of the registration price plus MX$10.00 per participant, plus IVA** calculated separately. Free registrations carry no fee.
+- The processor's **payment processing fee** for the payment method used (card, OXXO, SPEI, interest-free installments or Mercado Pago) is passed through **at cost, plus IVA**. Current rates are published on [Organizer pricing](/organizers/pricing).
+- For each event you choose whether fees are **paid by the athlete** (added to the price, so you receive your full price) or **included in the price** (deducted from what you receive). The minimum price for a paid category is **MX$50.00**.
+- Triboo may change its fee with **30 calendar days'** notice; the change applies only to events created after it takes effect. Processor rate changes apply when the processors set them.
+- **Refunds:** you set and honor your refund policy. When you refund a card payment, Triboo's fee and its IVA are returned to you; **the processing fee is not refundable** and is borne by you. **OXXO and SPEI** payments cannot be refunded automatically: you must refund them by direct bank transfer to the athlete.
+- **Chargebacks:** you bear all chargebacks, disputes, fraud and their costs. You authorize Triboo and the processors to deduct them from any amount pending payout and, if insufficient, to request them from you, payable within 5 business days.
+- Triboo is **not liable** for payout timing, holds, reserves, blocks, failures or decisions of payment processors or financial institutions.
 
 ## 6. Personal data
 
-You will receive registered athletes’ data. You must:
+For the data of athletes registered for your events, **you are the controller** of its processing to run the event under the **LFPDPPP** (published in the Official Gazette on March 20, 2025), and **Triboo acts as your processor** when it handles that data on your behalf (lists, check-in, event messages). Triboo is the controller of the data it processes for its own purposes under its [Privacy Notice](/legal/privacy). You must:
 
-- Use it **only** to run the event and meet legal obligations.
-- Not sell it or transfer it without legal basis and proper notice.
-- Implement reasonable security.
-- Handle **ARCO** requests as **controller** of event processing, {{#arcoEmail}}coordinating with Triboo at {{arcoEmail}} when needed.{{/arcoEmail}}
+- Provide athletes with your own privacy notice.
+- Use the data **only** to run the event and meet legal obligations.
+- Not sell or transfer it without consent and a legal basis.
+- Apply the reinforced safeguards the law requires for health data and minors' data.
+- Implement administrative, technical and physical security measures.
+- Handle the **ARCO** requests that correspond to you, {{#arcoEmail}}coordinating with Triboo at {{arcoEmail}} when applicable{{/arcoEmail}}.
+
+You are solely responsible for any processing you carry out on data once downloaded or exported from the Platform.
 
 ## 7. Intellectual property and content
 
@@ -67,13 +75,17 @@ Triboo may mark accounts `suspended` or `inactive` for breach, risk, or legal re
 
 ## 9. Triboo liability cap
 
-To the maximum extent under Mexican law, Triboo’s liability to Organizers is limited to **fees paid to Triboo in the prior 12 months**, excluding lost profits, indirect damages, or reputational harm arising from the event or Organizer acts.
+To the fullest extent permitted by Mexican law, Triboo is not liable to the Organizer for the organization, holding, cancellation or outcome of events, injury or damage to any person, acts of payment processors or other third parties, Platform interruptions, lost profits or indirect damages. Where the law does not allow such exclusion, **Triboo's total liability to the Organizer is limited to Triboo's service fees, excluding IVA and processing fees, actually paid by the Organizer in the 3 months before** the event giving rise to the claim. Nothing herein excludes liability that cannot be waived by law.
 
-## 10. Governing law
+## 10. Governing law and jurisdiction
 
-**Mexican law**. Courts of **Mexico City**, without prejudice to non-waivable rights and proceedings before competent administrative authorities.
+These Terms are governed by the **Commercial Code** and, supplementarily, the **Federal Civil Code** and other federal laws of Mexico. The place of performance of the Organizer's obligations is **Triboo's domicile**. For any dispute, the parties submit to the **local or federal courts of the city of Triboo's domicile**{{#jurisdictionCity}}, namely **{{jurisdictionCity}}**{{/jurisdictionCity}}, waiving any other venue that may apply by reason of present or future domicile, the place of the events, or any other cause.
 
-## 11. Contact
+## 11. Signed contract
+
+If the Organizer and Triboo sign a **Technology Services Agreement**, that agreement and its annexes **prevail** over these Terms to the extent of any conflict.
+
+## 12. Contact
 
 {{#legalName}}**{{legalName}}**{{/legalName}}
 {{#supportEmail}}Organizer support: {{supportEmail}}{{/supportEmail}}

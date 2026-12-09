@@ -50,6 +50,7 @@ export type ApiErrorCode =
   | "discount_code_required"
   | "invalid_discount_code"
   | "discount_limit_reached"
+  | "discount_code_in_use"
   | "participant_not_eligible"
   | "invalid_participant_email"
   | "invalid_extra_selection"
@@ -179,6 +180,7 @@ const API_MESSAGES: Record<AppLocale, Record<ApiErrorCode, string>> = {
     discount_code_required: "Discount code required",
     invalid_discount_code: "Invalid or expired discount code",
     discount_limit_reached: "Discount code has reached its usage limit",
+    discount_code_in_use: "This discount code is being used in another checkout right now. Try again in a few minutes.",
     participant_not_eligible: "A participant is not eligible for the selected category",
     invalid_participant_email: "A participant email is not valid",
     invalid_extra_selection: "Invalid extra selection",
@@ -316,6 +318,7 @@ const API_MESSAGES: Record<AppLocale, Record<ApiErrorCode, string>> = {
     discount_code_required: "Se requiere código de descuento",
     invalid_discount_code: "Código de descuento inválido o expirado",
     discount_limit_reached: "El código de descuento alcanzó su límite de uso",
+    discount_code_in_use: "Este código se está usando en otra compra en este momento. Intenta de nuevo en unos minutos.",
     participant_not_eligible: "Un participante no cumple los requisitos de la categoría elegida",
     invalid_participant_email: "El correo de un participante no es válido",
     invalid_extra_selection: "Selección de extra inválida",
@@ -462,6 +465,7 @@ export const API_ERROR_I18N_KEYS: Record<ApiErrorCode, string> = {
   discount_code_required: "api.errors.discountCodeRequired",
   invalid_discount_code: "api.errors.invalidDiscountCode",
   discount_limit_reached: "api.errors.discountLimitReached",
+  discount_code_in_use: "api.errors.discountCodeInUse",
   participant_not_eligible: "api.errors.participantNotEligible",
   invalid_participant_email: "api.errors.invalidParticipantEmail",
   invalid_extra_selection: "api.errors.invalidExtraSelection",

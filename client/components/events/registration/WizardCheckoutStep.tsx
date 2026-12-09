@@ -1300,6 +1300,7 @@ export default function WizardCheckoutStep({
                 onStripeSuccess={handleStripeSuccess}
                 onStripeError={handleStripeError}
                 onPayWithSavedCard={selectedMethod === "card" ? handlePayWithSavedCard : undefined}
+                serverConfirm={selectedMethod === "card" && checkout.msiPlanMonths != null}
                 onAsyncPending={(info) => {
                   setAsyncPending(info);
                   if (checkout?.paymentPublicUuid) {

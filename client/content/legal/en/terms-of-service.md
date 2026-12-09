@@ -27,10 +27,9 @@ Triboo acts as a **technology intermediary and payment facilitator** under appli
 
 - the **Commercial Code** and **Federal Civil Code** (electronic contracts and intermediation);
 - the **LFPC** and e-commerce rules (Arts. 76 Bis and 76 Bis 1, as applicable to the Platform’s IT service);
-- the **LFPDPPP** and its Regulations (personal data);
-- **INAI** guidance and other applicable rules.
+- the **Federal Law on the Protection of Personal Data Held by Private Parties** published in the Official Gazette on March 20, 2025 (**LFPDPPP**) and other applicable data protection rules.
 
-**Triboo is not a bank, credit institution, or broker-dealer.** Card payments are processed by authorized payment providers (e.g. Stripe / Stripe Connect). Triboo does **not** hold event prices as its own beyond the technical collection and payout flow to Organizers under payout agreements.
+**Triboo is not a bank, electronic payment funds institution, money transmitter, or financial entity of any kind.** Payments are processed by authorized third-party payment processors (**Stripe / Stripe Connect** and **Mercado Pago**) under their own terms. Triboo does **not** receive or hold the event price on its own account: the processors pay it out to the Organizer, net of applicable fees.
 
 ### 2.1 What Triboo is not responsible for
 
@@ -59,15 +58,32 @@ You are responsible for safeguarding credentials (password, OTP, sessions). {{#s
 
 ## 4. Event registration and payments
 
-When you register:
+When you register for an event:
 
-- You contract **directly with the Organizer** under their published terms (call for entries, rules, categories, schedules, event refund policy).
-- The **Organizer is the provider of the sporting service**; Triboo is the provider of the **registration and payment technology service**.
-- **Event waivers** are Organizer documents; accepting them is **between you and the Organizer**. Triboo is **not a party** to the waiver and may store proof of acceptance only as a technology provider.
-- Card payments are processed via authorized payment providers. Platform service fees and applicable taxes are shown before you confirm payment when applicable.
-- Claims about the event (quality, cancellation, safety, refund of the event price) should be directed **first to the Organizer**.
+- You contract **directly with the Organizer** for participation under the Organizer's published terms (rules, categories, schedule, cancellation and refund policy).
+- The **Organizer is the provider of the sports service** to you; Triboo provides the **registration and payment technology service**.
+- Event **waivers or releases** are the Organizer's documents; you accept them **towards the Organizer**. Triboo is **not a party** to them and only stores evidence of acceptance as a technology facilitator.
+- Any claim about the event (quality, cancellation, safety, refund of the event price) must be directed **first to the Organizer**.
 
-Consumer rights under the **LFPC** regarding the **sporting service** are exercised **primarily against the Organizer**. Regarding the **Platform service**, you may exercise rights against Triboo. Triboo will reasonably cooperate with authorities (including **PROFECO**), Organizers, and Users in its platform role.
+### 4.1 Price, fees and taxes
+
+Before you pay you will see itemized: the **registration price** set by the Organizer, **Triboo's service fee** and the processor's **payment processing fee** (Stripe or Mercado Pago), with **IVA**. Depending on the event, these fees are added to the price or already included in it. The total you accept at checkout is the amount charged.
+
+### 4.2 Payment methods
+
+- **Credit or debit card:** your registration is confirmed when the processor approves the payment. Where the event allows it, you may choose **interest-free installments (MSI)**; their extra cost is shown before you pay.
+- **Cash at OXXO and SPEI bank transfer:** you receive a voucher or a CLABE. **Your registration is only confirmed once the processor credits the payment.** While the voucher is valid (usually **3 days**) the Platform may hold your spot; if you do not pay in time the voucher expires, the spot is released and no registration is made. You must pay **the exact amount** shown.
+- The processing fee varies with the payment method you choose.
+
+### 4.3 Cancellations and refunds
+
+Refunds follow the **Organizer's policy** published on the event. When a refund applies to a card payment, it is returned to the same card within the processor's and issuing bank's timelines. **OXXO and SPEI payments cannot be refunded automatically**: the Organizer refunds them by bank transfer to the account you provide.
+
+### 4.4 Registering other people and minors
+
+If you register other people (for example in a group registration), you **declare under oath** that you have their authorization, or that of their parent or guardian when they are **minors**, to provide their personal data (including, where applicable, health or emergency-contact data) and to accept the event rules and waivers on their behalf. You are responsible for the accuracy of that information.
+
+Consumer rights under the LFPC regarding the **sports service** are exercised **primarily against the Organizer** as its provider. Regarding the **Platform service**, you may exercise rights against Triboo. Triboo will reasonably cooperate with authorities (including **PROFECO**), Organizers and Users within its role as a platform.
 
 ## 5. Prohibited conduct
 
@@ -101,7 +117,7 @@ We may update these Terms at {{website}}/legal/terms with a new date. Continued 
 
 ## 11. Governing law and jurisdiction
 
-These Terms are governed by the **laws of Mexico**. Platform disputes shall be submitted to the **competent courts of Mexico City**, **without prejudice** to consumer remedies under the LFPC (including **PROFECO**).
+These Terms are governed by the **federal laws of Mexico**. Platform disputes shall be submitted to the **competent courts of the city of Triboo's domicile**{{#jurisdictionCity}}, namely **{{jurisdictionCity}}**{{/jurisdictionCity}}, waiving any other venue that may apply by reason of present or future domicile, **without prejudice** to consumer remedies under the LFPC (including **PROFECO**) and other non-waivable rights.
 
 ## 12. Contact
 

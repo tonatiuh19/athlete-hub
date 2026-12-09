@@ -35,6 +35,7 @@ type SiteSettingsFormValues = {
   lastUpdated: string;
   phone: string;
   whatsapp: string;
+  jurisdictionCity: string;
   headline: string;
   subtitle: string;
   supportHint: string;
@@ -68,6 +69,7 @@ function profileToForm(profile: SitePublicProfile): SiteSettingsFormValues {
     lastUpdated: fieldToInput(le.lastUpdated),
     phone: fieldToInput(le.phone),
     whatsapp: fieldToInput(le.whatsapp),
+    jurisdictionCity: fieldToInput(le.jurisdictionCity),
     headline: fieldToInput(cp.headline),
     subtitle: fieldToInput(cp.subtitle),
     supportHint: fieldToInput(cp.supportHint),
@@ -92,6 +94,7 @@ function formToProfile(values: SiteSettingsFormValues): SitePublicProfile {
     lastUpdated: inputToNullable(values.lastUpdated),
     phone: inputToNullable(values.phone),
     whatsapp: inputToNullable(values.whatsapp),
+    jurisdictionCity: inputToNullable(values.jurisdictionCity),
   };
   const contact: ContactPageConfig = {
     headline: inputToNullable(values.headline),
@@ -187,6 +190,7 @@ export default function StaffSiteSettings() {
         lastUpdated: Yup.string().trim(),
         phone: Yup.string().trim(),
         whatsapp: Yup.string().trim(),
+        jurisdictionCity: Yup.string().trim().max(120),
         headline: Yup.string().trim(),
         subtitle: Yup.string().trim(),
         supportHint: Yup.string().trim(),
@@ -422,6 +426,15 @@ export default function StaffSiteSettings() {
                 hint={t("staffPortal.siteSettings.fields.whatsappHint")}
                 name="whatsapp"
                 value={formik.values.whatsapp}
+                onChange={formik.handleChange}
+                onBlur={formik.handleBlur}
+              />
+              <Field
+                id="jurisdictionCity"
+                label={t("staffPortal.siteSettings.fields.jurisdictionCity")}
+                hint={t("staffPortal.siteSettings.fields.jurisdictionCityHint")}
+                name="jurisdictionCity"
+                value={formik.values.jurisdictionCity}
                 onChange={formik.handleChange}
                 onBlur={formik.handleBlur}
               />

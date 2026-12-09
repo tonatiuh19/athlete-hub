@@ -2367,7 +2367,55 @@ export interface StaffDiscountCodeInput {
   min_purchase_cents?: number | null;
   valid_from?: string | null;
   valid_until?: string | null;
+  /** Wall clock `YYYY-MM-DDTHH:mm` in the event timezone (server converts to UTC). */
+  valid_from_local?: string | null;
+  valid_until_local?: string | null;
   is_active?: boolean;
+}
+
+/** Coupon batch (N unique generated codes sharing one configuration). */
+export interface StaffDiscountBatchRow {
+  id: number;
+  event_id: number;
+  name: string;
+  prefix: string | null;
+  quantity: number;
+  /** null = unlimited uses per code */
+  uses_per_code: number | null;
+  discount_type: "percent" | "fixed_cents";
+  discount_value: number;
+  applies_to: "registration" | "service_fee" | "total";
+  min_purchase_cents: number | null;
+  /** UTC */
+  valid_from: string | null;
+  /** UTC */
+  valid_until: string | null;
+  is_active: number | boolean;
+  created_at: string;
+  /** Confirmed registrations that used any code of the batch. */
+  redemptions: number;
+  /** Distinct codes of the batch used at least once. */
+  codes_used: number;
+}
+
+export interface StaffDiscountBatchInput {
+  name: string;
+  prefix?: string | null;
+  quantity: number;
+  uses_per_code: number | null;
+  discount_type: "percent" | "fixed_cents";
+  discount_value: number;
+  applies_to?: "registration" | "service_fee" | "total";
+  min_purchase_cents?: number | null;
+  valid_from_local?: string | null;
+  valid_until_local?: string | null;
+}
+
+export interface StaffDiscountBatchPatch {
+  name?: string;
+  is_active?: boolean;
+  valid_from_local?: string | null;
+  valid_until_local?: string | null;
 }
 
 export interface StaffDiscountCodePatch {

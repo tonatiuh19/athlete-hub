@@ -116,6 +116,16 @@ import {
   fetchOrganizerOnboardingIntake,
   registerSelfServiceOrganizer,
 } from "./organizerRegistration.js";
+import {
+  assertValidWindow,
+  batchCodesCsv,
+  couponLocalToUtc,
+  createDiscountBatch,
+  deleteDiscountBatch,
+  listDiscountBatches,
+  parseDiscountBatchBody,
+  updateDiscountBatch,
+} from "./discountCodes.js";
 import { assignFeePlanToNewEvent, loadFeePlanById } from "./feePlans.js";
 import {
   V2_MIN_PAID_PRICE_CENTS,
@@ -6140,6 +6150,126 @@ export function registerStaffPortalRoutes(
     },
   );
 
+  /**
+   * Coupons: `valid_from_local` / `valid_until_local` are wall-clock values in the event's
+   * timezone; converted to UTC into `valid_from` / `valid_until` (what checkout compares).
+   */
+  async function applyCouponLocalWindow(
+    eventId: number,
+    body: Record<string, unknown> | undefined,
+  ): Promise<string | null> {
+    if (!body || (body.valid_from_local === undefined && body.valid_until_local === undefined)) return null;
+    const [[ev]] = await pool.query<RowDataPacket[]>(
+      "SELECT timezone FROM events WHERE id = ? LIMIT 1",
+      [eventId],
+    );
+    try {
+      const tz = String(ev?.timezone || "America/Mexico_City");
+      const from = couponLocalToUtc(body.valid_from_local, tz);
+      const until = couponLocalToUtc(body.valid_until_local, tz);
+      if (from !== undefined) body.valid_from = from;
+      if (until !== undefined) body.valid_until = until;
+      assertValidWindow((body.valid_from as string | null) ?? null, (body.valid_until as string | null) ?? null);
+      return null;
+    } catch (err) {
+      return err instanceof Error ? err.message : "Invalid validity window";
+    }
+  }
+
+  async function eventTimeZone(eventId: number): Promise<string> {
+    const [[ev]] = await pool.query<RowDataPacket[]>("SELECT timezone FROM events WHERE id = ? LIMIT 1", [eventId]);
+    return String(ev?.timezone || "America/Mexico_City");
+  }
+
+  /** Coupon batches — same handlers for organizers (editors) and admins. */
+  function registerDiscountBatchRoutes(
+    base: string,
+    auth: import("express").RequestHandler,
+    resolve: (req: AuthedRequest, res: import("express").Response, eventId: number, write: boolean) => Promise<number | null>,
+  ) {
+    app.get(`${base}/:eventId/discount-batches`, auth, async (req: AuthedRequest, res) => {
+      const eventId = Number(req.params.eventId);
+      if ((await resolve(req, res, eventId, false)) == null) return;
+      res.json({ batches: await listDiscountBatches(pool, eventId) });
+    });
+    app.post(`${base}/:eventId/discount-batches`, auth, async (req: AuthedRequest, res) => {
+      const eventId = Number(req.params.eventId);
+      const organizerId = await resolve(req, res, eventId, true);
+      if (organizerId == null) return;
+      let input;
+      try {
+        input = parseDiscountBatchBody((req.body ?? {}) as Record<string, unknown>, await eventTimeZone(eventId));
+      } catch (err) {
+        return res.status(400).json({ error: err instanceof Error ? err.message : "Invalid batch" });
+      }
+      try {
+        const batchId = await createDiscountBatch(pool, eventId, organizerId, input);
+        const batches = await listDiscountBatches(pool, eventId);
+        res.status(201).json({ batch: batches.find((b) => Number(b.id) === batchId), batches });
+      } catch (err) {
+        return res.status(409).json({ error: err instanceof Error ? err.message : "Could not create batch" });
+      }
+    });
+    app.get(`${base}/:eventId/discount-batches/:batchId/codes.csv`, auth, async (req: AuthedRequest, res) => {
+      const eventId = Number(req.params.eventId);
+      if ((await resolve(req, res, eventId, false)) == null) return;
+      const csv = await batchCodesCsv(pool, eventId, Number(req.params.batchId));
+      if (csv == null) return res.status(404).json({ error: "Batch not found" });
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="cupones-${Number(req.params.batchId)}.csv"`);
+      res.send(csv);
+    });
+    app.patch(`${base}/:eventId/discount-batches/:batchId`, auth, async (req: AuthedRequest, res) => {
+      const eventId = Number(req.params.eventId);
+      if ((await resolve(req, res, eventId, true)) == null) return;
+      try {
+        const ok = await updateDiscountBatch(pool, eventId, Number(req.params.batchId), (req.body ?? {}) as Record<string, unknown>, await eventTimeZone(eventId));
+        if (!ok) return res.status(404).json({ error: "Batch not found" });
+        res.json({ batches: await listDiscountBatches(pool, eventId) });
+      } catch (err) {
+        res.status(400).json({ error: err instanceof Error ? err.message : "Invalid update" });
+      }
+    });
+    app.delete(`${base}/:eventId/discount-batches/:batchId`, auth, async (req: AuthedRequest, res) => {
+      const eventId = Number(req.params.eventId);
+      if ((await resolve(req, res, eventId, true)) == null) return;
+      const result = await deleteDiscountBatch(pool, eventId, Number(req.params.batchId));
+      if (result === "not_found") return res.status(404).json({ error: "Batch not found" });
+      if (result === "in_use") {
+        return res
+          .status(409)
+          .json({ error: "Some codes in this batch were already used — deactivate it instead", code: "discount_batch_in_use" });
+      }
+      res.json({ ok: true, batches: await listDiscountBatches(pool, eventId) });
+    });
+  }
+
+  registerDiscountBatchRoutes("/api/organizer/events", requireOrganizer, async (req, res, eventId, write) => {
+    const organizerId = req.auth!.organizerId;
+    if (!organizerId) {
+      res.status(403).json({ error: "Organizer context missing" });
+      return null;
+    }
+    if (write) return (await guardOrganizerEventEditor(req, res, eventId)) ? organizerId : null;
+    if (!(await assertMemberCanAccessEvent(pool, req.auth!.id, organizerId, eventId))) {
+      res.status(404).json({ error: "Event not found" });
+      return null;
+    }
+    return organizerId;
+  });
+
+  registerDiscountBatchRoutes("/api/admin/events", requireAdmin, async (_req, res, eventId) => {
+    const [[ev]] = await pool.query<RowDataPacket[]>(
+      "SELECT organizer_id FROM events WHERE id = ? AND deleted_at IS NULL LIMIT 1",
+      [eventId],
+    );
+    if (!ev) {
+      res.status(404).json({ error: "Event not found" });
+      return null;
+    }
+    return Number(ev.organizer_id);
+  });
+
   // ── Organizer: discount codes ──────────────────────────────────────────────
   app.get(
     "/api/organizer/events/:eventId/discount-codes",
@@ -6165,7 +6295,7 @@ export function registerStaffPortalRoutes(
         `SELECT id, event_id, code, description, discount_type, discount_value, applies_to,
                 max_uses, ${DISCOUNT_USED_COUNT_SQL} AS used_count, min_purchase_cents, valid_from, valid_until, is_active, created_at
          FROM discount_codes
-         WHERE event_id = ? AND organizer_id = ?
+         WHERE event_id = ? AND organizer_id = ? AND batch_id IS NULL
          ORDER BY created_at DESC`,
         [eventId, organizerId],
       );
@@ -6182,6 +6312,8 @@ export function registerStaffPortalRoutes(
         return res.status(403).json({ error: "Organizer context missing" });
       }
       const eventId = Number(req.params.eventId);
+      const windowErr = await applyCouponLocalWindow(eventId, req.body);
+      if (windowErr) return res.status(400).json({ error: windowErr });
       if (!(await guardOrganizerEventEditor(req, res, eventId))) return;
 
       const code = String(req.body?.code ?? "")
@@ -6265,6 +6397,8 @@ export function registerStaffPortalRoutes(
         return res.status(403).json({ error: "Organizer context missing" });
       }
       const eventId = Number(req.params.eventId);
+      const windowErr = await applyCouponLocalWindow(eventId, req.body);
+      if (windowErr) return res.status(400).json({ error: windowErr });
       const codeId = Number(req.params.codeId);
       if (!(await guardOrganizerEventEditor(req, res, eventId))) return;
 
@@ -6921,7 +7055,7 @@ export function registerStaffPortalRoutes(
       const [rows] = await pool.query<RowDataPacket[]>(
         `SELECT id, event_id, code, description, discount_type, discount_value, applies_to,
               max_uses, ${DISCOUNT_USED_COUNT_SQL} AS used_count, min_purchase_cents, valid_from, valid_until, is_active, created_at
-       FROM discount_codes WHERE event_id = ? ORDER BY created_at DESC`,
+       FROM discount_codes WHERE event_id = ? AND batch_id IS NULL ORDER BY created_at DESC`,
         [eventId],
       );
       res.json({ discountCodes: rows });
@@ -7432,6 +7566,8 @@ export function registerStaffPortalRoutes(
     requireAdmin,
     async (req, res) => {
       const eventId = Number(req.params.eventId);
+      const windowErr = await applyCouponLocalWindow(eventId, req.body);
+      if (windowErr) return res.status(400).json({ error: windowErr });
       if (!(await adminEventExists(eventId))) {
         return res.status(404).json({ error: "Event not found" });
       }
@@ -7516,6 +7652,8 @@ export function registerStaffPortalRoutes(
     requireAdmin,
     async (req, res) => {
       const eventId = Number(req.params.eventId);
+      const windowErr = await applyCouponLocalWindow(eventId, req.body);
+      if (windowErr) return res.status(400).json({ error: windowErr });
       const codeId = Number(req.params.codeId);
       if (!(await adminEventExists(eventId))) {
         return res.status(404).json({ error: "Event not found" });

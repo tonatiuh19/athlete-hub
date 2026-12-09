@@ -46,6 +46,7 @@ import {
 import EventEditFieldsSection from "@/components/staff/event-edit/EventEditFieldsSection";
 import EventEditWavesSection from "@/components/staff/event-edit/EventEditWavesSection";
 import EventEditDiscountsSection from "@/components/staff/event-edit/EventEditDiscountsSection";
+import DiscountBatchesPanel from "@/components/staff/event-edit/DiscountBatchesPanel";
 import EventEditSponsorsSection from "@/components/staff/event-edit/EventEditSponsorsSection";
 import EventEditDiscardDialog from "@/components/staff/event-edit/EventEditDiscardDialog";
 import EventEditMediaSection from "@/components/staff/event-edit/EventEditMediaSection";
@@ -74,6 +75,11 @@ import {
   createOrganizerEvent,
   deleteDiscountCode,
   fetchDiscountCodes,
+  fetchDiscountBatches,
+  createDiscountBatch,
+  updateDiscountBatch,
+  deleteDiscountBatch,
+  downloadDiscountBatchCsv,
   fetchFolioSegments,
   fetchEventCourse,
   fetchEventMedia,
@@ -223,6 +229,9 @@ export default function StaffEventEdit() {
     courseError,
     savingDiscountCode,
     discountCodesError,
+    discountBatches,
+    savingDiscountBatch,
+    discountBatchesError,
     savingFolioSegments,
     folioSegmentsError,
   } = useAppSelector((s) => s.staffPortal);
@@ -448,6 +457,7 @@ export default function StaffEventEdit() {
       dispatch(fetchScheduleWaves({ eventId, role }));
       dispatch(fetchEventCourse({ eventId, role }));
       dispatch(fetchDiscountCodes({ eventId, role }));
+      dispatch(fetchDiscountBatches({ eventId, role: staffRole }));
       dispatch(fetchFolioSegments({ eventId, role }));
       dispatch(fetchEventMedia({ eventId, role: staffRole }));
       dispatch(fetchEventWaitlist({ eventId, role: staffRole }));
@@ -519,6 +529,8 @@ export default function StaffEventEdit() {
   }, [eventCourse]);
 
   const event = eventDetail?.event;
+  /** Coupon dates are entered and shown in the event timezone. */
+  const eventTimeZone = event?.timezone || "America/Mexico_City";
   const organizerAccessDenied =
     isOrganizer &&
     !isAdmin &&
@@ -2061,6 +2073,67 @@ export default function StaffEventEdit() {
                 }}
                 t={t}
                 onDirtyChange={reportDiscountsDirty}
+                timeZone={eventTimeZone}
+                locale={i18n.language}
+              />
+              <DiscountBatchesPanel
+                batches={discountBatches}
+                saving={savingDiscountBatch}
+                error={discountBatchesError}
+                timeZone={eventTimeZone}
+                locale={i18n.language}
+                numLocale={numLocale}
+                t={t}
+                onCreate={async (body) => {
+                  if (!eventId) return false;
+                  const r = await dispatch(createDiscountBatch({ eventId, role: staffRole, body }));
+                  if (createDiscountBatch.fulfilled.match(r)) {
+                    toast({ title: t("staffPortal.eventEdit.batchCreated", { count: body.quantity }) });
+                    return true;
+                  }
+                  return false;
+                }}
+                onToggleActive={(b) => {
+                  if (!eventId) return;
+                  void dispatch(
+                    updateDiscountBatch({ eventId, role: staffRole, batchId: b.id, patch: { is_active: !Number(b.is_active) } }),
+                  );
+                }}
+                onUpdateDates={async (b, from, until) => {
+                  if (!eventId) return false;
+                  const r = await dispatch(
+                    updateDiscountBatch({
+                      eventId,
+                      role: staffRole,
+                      batchId: b.id,
+                      patch: { valid_from_local: from, valid_until_local: until },
+                    }),
+                  );
+                  return updateDiscountBatch.fulfilled.match(r);
+                }}
+                onDelete={(b) => {
+                  if (!eventId) return;
+                  if (!window.confirm(t("staffPortal.eventEdit.batchDeleteConfirm", { name: b.name }))) return;
+                  void dispatch(deleteDiscountBatch({ eventId, role: staffRole, batchId: b.id }));
+                }}
+                onDownload={async (b) => {
+                  if (!eventId) return;
+                  const r = await dispatch(
+                    downloadDiscountBatchCsv({
+                      eventId,
+                      role: staffRole,
+                      batchId: b.id,
+                      filename: `cupones-${b.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase() || b.id}.csv`,
+                    }),
+                  );
+                  if (!downloadDiscountBatchCsv.fulfilled.match(r)) return;
+                  const url = URL.createObjectURL(new Blob([r.payload.csv], { type: "text/csv;charset=utf-8" }));
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = r.payload.filename;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
               />
             </TabsContent>
           ) : null}

@@ -540,7 +540,13 @@
       "checkInFailed": "Check-in failed",
       "eventIdRequired": "Select an event to continue",
       "loadExportCatalog": "Could not load export columns",
-      "exportRegistrations": "Could not export registrations"
+      "exportRegistrations": "Could not export registrations",
+      "loadDiscountBatches": "Could not load coupon batches.",
+      "createDiscountBatch": "Could not generate the batch.",
+      "updateDiscountBatch": "Could not update the batch.",
+      "deleteDiscountBatch": "Could not delete the batch.",
+      "discountBatchInUse": "Some codes in this batch were already used. Deactivate it instead.",
+      "downloadDiscountBatch": "Could not download the codes."
     },
     "nav": {
       "dashboard": "Dashboard",
@@ -1437,7 +1443,10 @@
         "invalidUrl": "Enter a valid URL or leave blank",
         "sortOrder": "Sort order is required",
         "categoryName": "Ticket type name is required",
-        "categoryPrice": "Enter a valid price (0 or more)"
+        "categoryPrice": "Enter a valid price (0 or more)",
+        "validityOrder": "Expiry must be after the start date.",
+        "batchQuantity": "Between 1 and 5,000 codes.",
+        "batchPrefix": "Letters and numbers only (max 16)."
       },
       "fieldCheckInSection": "QR check-in window",
       "fieldCheckInSectionHint": "Optional — if you leave both empty, check-in opens at midnight on the first event day and closes at the event end time. Fill them in only if you want a different scanning window.",
@@ -1863,7 +1872,34 @@
         "oxxoHint": "Cash at OXXO. Confirms when paid (up to 3 days).",
         "speiHint": "Bank transfer. Confirms when the transfer arrives."
       },
-      "minPaidPriceHint": "Paid tickets must be at least {{amount}} (use $0 for free tickets)."
+      "minPaidPriceHint": "Paid tickets must be at least {{amount}} (use $0 for free tickets).",
+      "couponValidFrom": "Valid from (optional)",
+      "couponValidUntil": "Expires (optional)",
+      "couponTimezoneNote": "Dates use the event's time zone ({{timeZone}}).",
+      "couponExpired": "Expired {{date}}",
+      "couponStarts": "Starts {{date}}",
+      "couponExpires": "Expires {{date}}",
+      "batchesTitle": "Coupon batches",
+      "batchesHint": "Generate many unique codes at once — for sponsors, giveaways or pre-sales. Download them as CSV.",
+      "batchGenerate": "Generate batch",
+      "batchesEmpty": "No batches yet.",
+      "batchSummary": "{{count}} codes · {{value}} · {{uses}} use(s) per code",
+      "batchInactive": "Inactive",
+      "batchEditDates": "Edit dates",
+      "batchDelete": "Delete batch",
+      "batchUsage": "{{used}} of {{total}} codes used · {{redemptions}} redemptions",
+      "batchDialogHint": "Every code is unique and hard to guess. All codes share the discount and dates below.",
+      "batchName": "Batch name",
+      "batchNamePlaceholder": "e.g. Sponsor ACME 2027",
+      "batchQuantity": "How many codes",
+      "batchPrefix": "Prefix (optional)",
+      "batchUsesPerCode": "Uses per code",
+      "batchUsesUnlimited": "Unlimited",
+      "batchUsesHint": "1 = each code works once. Leave empty for unlimited uses.",
+      "batchCreateCta": "Generate {{count}} codes",
+      "batchSaveDates": "Save dates",
+      "batchCreated": "{{count}} codes generated",
+      "batchDeleteConfirm": "Delete the batch \"{{name}}\" and all its codes? This can't be undone."
     },
     "folioSegments": {
       "title": "Custom folio rules",
@@ -2774,7 +2810,9 @@
         "socialFacebook": "Facebook URL",
         "socialYoutube": "YouTube URL",
         "emptyHidden": "Leave empty to hide on the public site.",
-        "optionalDefault": "Leave empty to use the default translated copy."
+        "optionalDefault": "Leave empty to use the default translated copy.",
+        "jurisdictionCity": "Jurisdiction city (courts)",
+        "jurisdictionCityHint": "City of Triboo's domicile whose courts hear disputes. Used in the Terms, Organizer terms and signed contracts."
       },
       "validation": {
         "brandRequired": "Brand name is required",
@@ -4072,7 +4110,7 @@
       "resumeIncompleteWaiver": "Please accept the waiver again to continue to payment.",
       "resumeIncompleteFields": "Complete the registration details required by the organizer.",
       "discountLabel": "Discount code",
-      "discountPlaceholder": "PROMO2026",
+      "discountPlaceholder": "Enter your code",
       "discountApply": "Apply",
       "discountApplied": "Discount",
       "finalPrice": "Final price (IVA incl.)",
@@ -4410,7 +4448,8 @@
       "preferredLanguageInvalid": "Invalid language. Use es or en.",
       "preferredThemeInvalid": "Invalid theme. Use light, dark or system.",
       "organizerSuspended": "This organization is suspended. Contact Triboo Sport support to restore access.",
-      "organizerArchived": "This organization was archived and no longer has access. Contact Triboo Sport support."
+      "organizerArchived": "This organization was archived and no longer has access. Contact Triboo Sport support.",
+      "discountCodeInUse": "This discount code is being used in another checkout right now. Try again in a few minutes."
     },
     "success": {
       "verificationCodeSent": "Verification code sent.",

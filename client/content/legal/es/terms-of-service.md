@@ -27,10 +27,9 @@ Triboo actúa como **intermediario tecnológico y facilitador de pagos** conform
 
 - **Código de Comercio** y **Código Civil Federal** (contratos electrónicos e intermediación);
 - **LFPC** y normativa de comercio electrónico (Arts. 76 Bis y 76 Bis 1, en lo aplicable al servicio informático de la Plataforma);
-- **LFPDPPP** y su Reglamento (tratamiento de datos personales);
-- Lineamientos del **INAI** y demás normas aplicables.
+- **Ley Federal de Protección de Datos Personales en Posesión de los Particulares** publicada en el DOF el 20 de marzo de 2025 (**LFPDPPP**) y demás disposiciones aplicables en materia de datos personales.
 
-**Triboo no es una institución de crédito, entidad financiera ni casa de bolsa.** Los cobros con tarjeta se procesan mediante procesadores de pago autorizados (p. ej. Stripe / Stripe Connect). Triboo **no custodia** el precio del evento como propio más allá del flujo tecnológico de cobro y liquidación al Organizador conforme a los acuerdos de payout.
+**Triboo no es una institución de crédito, institución de fondos de pago electrónico, transmisor de dinero ni entidad financiera de ninguna naturaleza.** Los cobros se procesan mediante procesadores de pago autorizados de terceros (**Stripe / Stripe Connect** y **Mercado Pago**), conforme a sus propios términos. Triboo **no recibe ni custodia** el precio del evento por cuenta propia: los procesadores lo dispersan al Organizador descontando las comisiones aplicables.
 
 ### 2.1 Qué NO hace Triboo
 
@@ -61,11 +60,28 @@ Eres responsable de la confidencialidad de tus credenciales (contraseña, códig
 
 Al inscribirte a un evento:
 
-- Contratas **directamente con el Organizador** la participación en los términos publicados por éste (convocatoria, reglamento, categorías, horarios, política de reembolsos del evento).
+- Contratas **directamente con el Organizador** la participación en los términos publicados por éste (convocatoria, reglamento, categorías, horarios, política de cancelación y reembolsos del evento).
 - El **Organizador es el proveedor del servicio deportivo** frente a ti; Triboo es el proveedor del **servicio tecnológico de inscripción y cobro**.
-- Los **waivers o liberaciones de responsabilidad** del evento son documentos del Organizador; al aceptarlos, lo haces **frente al Organizador**. Triboo **no es parte** de la responsiva y puede almacenar evidencia de aceptación solo como facilitador tecnológico.
-- Los pagos con tarjeta se procesan a través de proveedores de pago autorizados. Comisiones de servicio, IVA informativo u otros cargos de Plataforma se muestran antes de confirmar el pago cuando aplique.
+- Los **waivers, cartas responsivas o liberaciones de responsabilidad** del evento son documentos del Organizador; al aceptarlos, lo haces **frente al Organizador**. Triboo **no es parte** de la responsiva y solo almacena evidencia de aceptación como facilitador tecnológico.
 - Cualquier reclamación sobre el evento (calidad, cancelación, seguridad, reembolso del precio del evento) debe dirigirse **primero al Organizador**.
+
+### 4.1 Precio, cargos e impuestos
+
+Antes de confirmar el pago verás desglosados: el **precio de inscripción** fijado por el Organizador, el **cargo por servicio de Triboo** y el **cargo por procesamiento de pago** del procesador (Stripe o Mercado Pago), con su **IVA**. Según el evento, estos cargos se suman al precio o ya están incluidos en él. El total que aceptas al pagar es el que se te cobra.
+
+### 4.2 Métodos de pago
+
+- **Tarjeta de crédito o débito:** la inscripción se confirma cuando el procesador aprueba el pago. Cuando el evento lo permita, podrás elegir **meses sin intereses**, cuyo costo adicional se muestra antes de pagar.
+- **Efectivo en OXXO y transferencia SPEI:** recibirás una ficha o una CLABE. **Tu inscripción solo queda confirmada cuando el procesador acredite el pago.** Mientras la ficha esté vigente (normalmente **3 días**), la Plataforma puede apartar tu lugar; si no pagas a tiempo, la ficha vence, el lugar se libera y la inscripción no se realiza. Debes pagar **el monto exacto** indicado.
+- El cargo por procesamiento varía según el método de pago elegido.
+
+### 4.3 Cancelaciones y reembolsos
+
+Los reembolsos se rigen por la **política del Organizador** publicada en el evento. Cuando un reembolso proceda sobre un pago con tarjeta, se devuelve al mismo medio de pago en los plazos del procesador y del banco emisor. **Los pagos realizados en OXXO o SPEI no pueden reembolsarse automáticamente**: el Organizador los reembolsa por transferencia bancaria a la cuenta que le indiques.
+
+### 4.4 Inscripción de terceros y menores de edad
+
+Si inscribes a otras personas (por ejemplo en una inscripción grupal), **declaras bajo protesta de decir verdad** que cuentas con su autorización, o la de su padre, madre o tutor cuando sean **menores de edad**, para proporcionar sus datos personales —incluidos, en su caso, datos de salud o de contacto de emergencia— y para aceptar en su nombre la convocatoria, el reglamento y las responsivas del evento. Eres responsable de la veracidad de esa información.
 
 Los derechos de **protección al consumidor** que correspondan conforme a la LFPC respecto del **servicio deportivo** se ejercen **principalmente contra el Organizador** como proveedor de ese servicio. Respecto del **servicio de Plataforma**, puedes ejercer derechos frente a Triboo. Triboo cooperará razonablemente con autoridades (incluida **PROFECO**), Organizadores y Usuarios dentro de su rol de plataforma.
 
@@ -101,7 +117,7 @@ Podemos actualizar estos Términos. Publicaremos la versión vigente en {{websit
 
 ## 11. Ley aplicable y jurisdicción
 
-Estos Términos se rigen por las **leyes de los Estados Unidos Mexicanos**. Para cualquier controversia relativa a la Plataforma, las partes se someten a los **tribunales competentes de la Ciudad de México**, renunciando a cualquier otro fuero que pudiera corresponderles, **sin perjuicio** de que los consumidores puedan acudir a las instancias previstas en la LFPC (incluida **PROFECO**) y demás normativa aplicable.
+Estos Términos se rigen por las **leyes federales de los Estados Unidos Mexicanos**. Para cualquier controversia relativa a la Plataforma, las partes se someten a los **tribunales competentes de la ciudad del domicilio de Triboo**{{#jurisdictionCity}}, esto es, **{{jurisdictionCity}}**{{/jurisdictionCity}}, renunciando a cualquier otro fuero que pudiera corresponderles por razón de su domicilio presente o futuro, **sin perjuicio** de que los consumidores puedan acudir a las instancias previstas en la LFPC (incluida **PROFECO**) y demás derechos irrenunciables.
 
 ## 12. Contacto
 

@@ -110,15 +110,13 @@ export function wallClockToUtc(
 
   for (let i = 0; i < 6; i++) {
     const parts = zonedParts(new Date(guess), timeZone);
-    const diffMinutes =
-      (target.year - parts.year) * 525600 +
-      (target.month - parts.month) * 43200 +
-      (target.day - parts.day) * 1440 +
-      (target.hour - parts.hour) * 60 +
-      (target.minute - parts.minute) +
-      (target.second - parts.second) / 60;
-    if (Math.abs(diffMinutes) < 0.01) break;
-    guess += Math.round(diffMinutes * 60_000);
+    // Exact difference between the two wall clocks (a fixed 30-day month here made
+    // midnight on the 1st after a 31-day month resolve to null).
+    const diffMs =
+      Date.UTC(target.year, target.month - 1, target.day, target.hour, target.minute, target.second) -
+      Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+    if (Math.abs(diffMs) < 600) break;
+    guess += diffMs;
   }
 
   const verify = zonedParts(new Date(guess), timeZone);

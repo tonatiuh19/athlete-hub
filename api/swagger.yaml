@@ -1900,6 +1900,93 @@ paths:
                   meta: { type: object }
                   head: { type: string }
 
+  /organizer/events/{eventId}/discount-batches:
+    get:
+      tags: [Organizer]
+      summary: List coupon batches (also under /admin/events/{eventId}/discount-batches)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: eventId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: "{ batches: StaffDiscountBatchRow[] } with redemptions and codes_used" }
+    post:
+      tags: [Organizer]
+      summary: Generate a batch of N unique coupon codes sharing one configuration
+      description: |
+        Codes are PREFIX-XXXXXXXX (unambiguous alphabet). Dates are wall clock in the event
+        timezone (`valid_from_local` / `valid_until_local`, `YYYY-MM-DDTHH:mm`) and stored as UTC.
+        Editors only. Max 5,000 codes per batch.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: eventId, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, quantity, discount_value]
+              properties:
+                name: { type: string }
+                prefix: { type: string, nullable: true, maxLength: 16 }
+                quantity: { type: integer, minimum: 1, maximum: 5000 }
+                uses_per_code: { type: integer, nullable: true, description: "null = unlimited" }
+                discount_type: { type: string, enum: [percent, fixed_cents] }
+                discount_value: { type: integer, description: "Percent (1-100) or cents" }
+                applies_to: { type: string, enum: [registration, service_fee, total] }
+                min_purchase_cents: { type: integer, nullable: true }
+                valid_from_local: { type: string, nullable: true, example: "2027-01-01T00:00" }
+                valid_until_local: { type: string, nullable: true, example: "2027-03-31T23:55" }
+      responses:
+        "201": { description: "{ batch, batches }" }
+        "400": { description: Invalid input (quantity, value, window order) }
+        "409": { description: Could not generate enough unique codes }
+
+  /organizer/events/{eventId}/discount-batches/{batchId}:
+    patch:
+      tags: [Organizer]
+      summary: Update batch name, active flag or validity (propagates to every code)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: eventId, in: path, required: true, schema: { type: integer } }
+        - { name: batchId, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                is_active: { type: boolean }
+                valid_from_local: { type: string, nullable: true }
+                valid_until_local: { type: string, nullable: true }
+      responses:
+        "200": { description: "{ batches }" }
+    delete:
+      tags: [Organizer]
+      summary: Delete a batch and its codes (409 if any code was already redeemed — deactivate instead)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: eventId, in: path, required: true, schema: { type: integer } }
+        - { name: batchId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: "{ ok, batches }" }
+        "409": { description: Batch has redemptions }
+
+  /organizer/events/{eventId}/discount-batches/{batchId}/codes.csv:
+    get:
+      tags: [Organizer]
+      summary: Download every code of a batch as CSV (code, max_uses, used, active, valid_from_utc, valid_until_utc)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: eventId, in: path, required: true, schema: { type: integer } }
+        - { name: batchId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: CSV file
+          content:
+            text/csv: {}
+
   /fee-plans/default:
     get:
       tags: [Marketplace]

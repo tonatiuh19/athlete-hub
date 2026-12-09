@@ -1,5 +1,6 @@
 import { assignFeePlanToNewEvent } from "./feePlans.js";
 import crypto from "crypto";
+import { wallClockToUtc } from "../shared/checkInWindow.js";
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import {
   SIMULATION_MAX_ACTIVE_PER_ORG,
@@ -7,6 +8,14 @@ import {
   SIMULATION_TTL_DAYS,
   simulationExpiresAtFrom,
 } from "../shared/simulation.js";
+
+/** Bare `YYYY-MM-DD` → 08:00 in the default event timezone, as a UTC DATETIME. Other values pass through. */
+export function simulationStartDateUtc(value: string, timeZone = "America/Mexico_City"): string {
+  const m = String(value).trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return value;
+  const utc = wallClockToUtc(`${m[1]}-${m[2]}-${m[3]} 08:00:00`, timeZone);
+  return utc ? toMysqlDatetime(utc) : value;
+}
 
 export function newSimulationAccessToken(): string {
   return crypto.randomBytes(32).toString("hex");
@@ -428,6 +437,10 @@ export async function createSimulationEvent(
       locationLng = src.location_lng != null ? Number(src.location_lng) : null;
       hero = src.hero_image_url != null ? String(src.hero_image_url) : null;
       banner = src.banner_image_url != null ? String(src.banner_image_url) : null;
+    } else {
+      // start_date is stored in UTC. The create dialog sends a bare date, which MySQL would
+      // read as 00:00 UTC (the previous evening in Mexico) — anchor it to 08:00 event-local.
+      startDate = simulationStartDateUtc(startDate);
     }
 
     const slug = await uniqueSimSlug(

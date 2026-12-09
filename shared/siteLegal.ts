@@ -5,6 +5,8 @@ export type LegalEntityConfig = {
   legalName: string | null;
   rfc: string | null;
   address: string | null;
+  /** City whose courts hear disputes (Triboo's domicile) — legal docs use {{jurisdictionCity}}. */
+  jurisdictionCity: string | null;
   arcoEmail: string | null;
   supportEmail: string | null;
   website: string | null;
@@ -35,10 +37,11 @@ export const DEFAULT_LEGAL_ENTITY: LegalEntityConfig = {
   legalName: "TRIBOO SPORT, S.A.P.I. DE C.V.",
   rfc: null,
   address: "Ciudad de México, México",
+  jurisdictionCity: "Ciudad de México",
   arcoEmail: "privacidad@triboosport.com",
   supportEmail: "soporte@triboosport.com",
   website: "https://www.triboosport.com",
-  lastUpdated: "2026-10-02",
+  lastUpdated: "2026-12-09",
   phone: null,
   whatsapp: null,
 };

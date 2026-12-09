@@ -27,6 +27,9 @@ import type {
   StaffDiscountCodeInput,
   StaffDiscountCodePatch,
   StaffDiscountCodeRow,
+  StaffDiscountBatchInput,
+  StaffDiscountBatchPatch,
+  StaffDiscountBatchRow,
   StaffFolioSegmentInput,
   StaffFolioSegmentRow,
   StaffEventCategory,
@@ -115,6 +118,9 @@ interface StaffPortalState {
   scheduleWaves: StaffScheduleWaveRow[];
   eventCourse: StaffEventCoursePayload | null;
   discountCodes: StaffDiscountCodeRow[];
+  discountBatches: StaffDiscountBatchRow[];
+  savingDiscountBatch: boolean;
+  discountBatchesError: string | null;
   folioSegments: StaffFolioSegmentRow[];
   eventResults: StaffEventResultRow[];
   athleteDetail: AdminAthleteDetailResponse | null;
@@ -300,6 +306,9 @@ const initialState: StaffPortalState = {
   scheduleWaves: [],
   eventCourse: null,
   discountCodes: [],
+  discountBatches: [],
+  savingDiscountBatch: false,
+  discountBatchesError: null,
   folioSegments: [],
   eventResults: [],
   athleteDetail: null,
@@ -2123,6 +2132,80 @@ export const deleteDiscountCode = createAsyncThunk<
   }
 });
 
+const discountBase = (role: StaffRole | undefined) =>
+  role === "admin" ? "/admin/events" : "/organizer/events";
+
+export const fetchDiscountBatches = createAsyncThunk<
+  StaffDiscountBatchRow[],
+  { eventId: number; role?: StaffRole },
+  { rejectValue: string }
+>("staffPortal/fetchDiscountBatches", async ({ eventId, role }, { rejectWithValue }) => {
+  try {
+    const { data } = await api.get(`${discountBase(role)}/${eventId}/discount-batches`);
+    return data.batches as StaffDiscountBatchRow[];
+  } catch (e: unknown) {
+    return rejectWithValue(rejectMessage(e, "staffPortal.errors.loadDiscountBatches"));
+  }
+});
+
+export const createDiscountBatch = createAsyncThunk<
+  StaffDiscountBatchRow[],
+  { eventId: number; body: StaffDiscountBatchInput; role?: StaffRole },
+  { rejectValue: string }
+>("staffPortal/createDiscountBatch", async ({ eventId, body, role }, { rejectWithValue }) => {
+  try {
+    const { data } = await api.post(`${discountBase(role)}/${eventId}/discount-batches`, body);
+    return data.batches as StaffDiscountBatchRow[];
+  } catch (e: unknown) {
+    return rejectWithValue(rejectMessage(e, "staffPortal.errors.createDiscountBatch"));
+  }
+});
+
+export const updateDiscountBatch = createAsyncThunk<
+  StaffDiscountBatchRow[],
+  { eventId: number; batchId: number; patch: StaffDiscountBatchPatch; role?: StaffRole },
+  { rejectValue: string }
+>("staffPortal/updateDiscountBatch", async ({ eventId, batchId, patch, role }, { rejectWithValue }) => {
+  try {
+    const { data } = await api.patch(`${discountBase(role)}/${eventId}/discount-batches/${batchId}`, patch);
+    return data.batches as StaffDiscountBatchRow[];
+  } catch (e: unknown) {
+    return rejectWithValue(rejectMessage(e, "staffPortal.errors.updateDiscountBatch"));
+  }
+});
+
+export const deleteDiscountBatch = createAsyncThunk<
+  StaffDiscountBatchRow[],
+  { eventId: number; batchId: number; role?: StaffRole },
+  { rejectValue: string }
+>("staffPortal/deleteDiscountBatch", async ({ eventId, batchId, role }, { rejectWithValue }) => {
+  try {
+    const { data } = await api.delete(`${discountBase(role)}/${eventId}/discount-batches/${batchId}`);
+    return data.batches as StaffDiscountBatchRow[];
+  } catch (e: unknown) {
+    return rejectWithValue(rejectMessage(e, "staffPortal.errors.deleteDiscountBatch", {
+      discount_batch_in_use: "staffPortal.errors.discountBatchInUse",
+    }));
+  }
+});
+
+/** CSV of every code in a batch (the component only turns it into a file download). */
+export const downloadDiscountBatchCsv = createAsyncThunk<
+  { csv: string; filename: string },
+  { eventId: number; batchId: number; filename: string; role?: StaffRole },
+  { rejectValue: string }
+>("staffPortal/downloadDiscountBatchCsv", async ({ eventId, batchId, filename, role }, { rejectWithValue }) => {
+  try {
+    const { data } = await api.get<string>(
+      `${discountBase(role)}/${eventId}/discount-batches/${batchId}/codes.csv`,
+      { responseType: "text" },
+    );
+    return { csv: data, filename };
+  } catch (e: unknown) {
+    return rejectWithValue(rejectMessage(e, "staffPortal.errors.downloadDiscountBatch"));
+  }
+});
+
 export const fetchFolioSegments = createAsyncThunk<
   StaffFolioSegmentRow[],
   { eventId: number; role?: StaffRole },
@@ -3373,6 +3456,30 @@ const slice = createSlice({
     });
     b.addCase(deleteDiscountCode.fulfilled, (s, a) => {
       s.discountCodes = s.discountCodes.filter((c) => c.id !== a.payload);
+    });
+
+    b.addCase(fetchDiscountBatches.fulfilled, (s, a) => {
+      s.discountBatches = a.payload;
+    });
+    b.addCase(fetchDiscountBatches.rejected, (s, a) => {
+      s.discountBatchesError = a.payload ?? null;
+    });
+    for (const thunk of [createDiscountBatch, updateDiscountBatch, deleteDiscountBatch]) {
+      b.addCase(thunk.pending, (s) => {
+        s.savingDiscountBatch = true;
+        s.discountBatchesError = null;
+      });
+      b.addCase(thunk.fulfilled, (s, a) => {
+        s.savingDiscountBatch = false;
+        s.discountBatches = a.payload;
+      });
+      b.addCase(thunk.rejected, (s, a) => {
+        s.savingDiscountBatch = false;
+        s.discountBatchesError = a.payload ?? null;
+      });
+    }
+    b.addCase(downloadDiscountBatchCsv.rejected, (s, a) => {
+      s.discountBatchesError = a.payload ?? null;
     });
 
     b.addCase(fetchFolioSegments.pending, (s) => {
