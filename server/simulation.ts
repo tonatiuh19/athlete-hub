@@ -263,6 +263,15 @@ export async function wipeSimulationGeneratedData(
       `UPDATE events SET registration_count = 0 WHERE id = ?`,
       [eventId],
     );
+    // Test payments are gone, so their coupon uses and checkout holds must go too —
+    // otherwise single-use codes stay "used up" after a reset.
+    await conn.query(
+      `DELETE r FROM discount_code_reservations r
+         JOIN discount_codes d ON d.id = r.discount_code_id
+        WHERE d.event_id = ?`,
+      [eventId],
+    );
+    await conn.query(`UPDATE discount_codes SET used_count = 0 WHERE event_id = ?`, [eventId]);
 
     for (const athleteId of athleteIds) {
       const [live] = await conn.query<RowDataPacket[]>(

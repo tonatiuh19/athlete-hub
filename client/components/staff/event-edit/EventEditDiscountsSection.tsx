@@ -152,7 +152,8 @@ export default function EventEditDiscountsSection({
                 prefix={formik.values.discount_type === "percent" ? undefined : "$"}
                 suffix={formik.values.discount_type === "percent" ? "%" : "MXN"}
                 placeholder={t("staffPortal.eventEdit.discountValue")}
-                value={formik.values.discount_value}
+                // 0 renders empty so clearing the field doesn't leave a sticky "0" (typing 15 → "015").
+                value={formik.values.discount_value || ""}
                 onChange={(e) =>
                   void formik.setFieldValue(
                     "discount_value",

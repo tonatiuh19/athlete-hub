@@ -49,7 +49,10 @@ function prefersReducedMotion(): boolean {
   return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-/** Looks like a search field, opens the full-screen search. */
+/**
+ * Looks like a search field, opens the full-screen search.
+ * Uses the I-beam cursor like a real input; only the inline CTA shows the pointer.
+ */
 export default function SearchPill({
   label,
   size = "md",
@@ -70,7 +73,7 @@ export default function SearchPill({
       onClick={() => dispatch(openGlobalSearch())}
       aria-haspopup="dialog"
       className={cn(
-        "group relative flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-full border text-left transition-all duration-300 touch-manipulation active:scale-[0.99]",
+        "group relative flex w-full min-w-0 cursor-text items-center gap-2.5 rounded-full border text-left transition-all duration-300 touch-manipulation active:scale-[0.99]",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60",
         size === "sm" && "h-10 px-3.5 text-sm",
         size === "md" && "h-12 px-4 text-sm",
@@ -109,7 +112,7 @@ export default function SearchPill({
         </kbd>
       ) : null}
       {size === "lg" ? (
-        <span className="btn-primary hidden h-10 shrink-0 items-center rounded-full px-5 text-sm font-bold sm:inline-flex sm:h-11">
+        <span className="btn-primary hidden h-10 shrink-0 cursor-pointer items-center rounded-full px-5 text-sm font-bold sm:inline-flex sm:h-11">
           {t("home.hero.searchCta")}
         </span>
       ) : null}

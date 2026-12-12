@@ -65,7 +65,7 @@ Source URLs documented in `client/constants/tribooBrand.ts`.
 
 ## Search & discovery
 
-- **Header** (`HomeNavbar`): glass sticky bar, compacts from 72px to 60px after 24px of scroll; logo · centered `SearchPill` (⌘K hint) · Eventos / Rankings / Blog / Mi Triboo · auth. Mobile shows a round search button. This is the only search entry point site-wide (on `/events` the pill shows the active query)
+- **Header** (`HomeNavbar`): glass sticky bar, compacts from 72px to 60px after 24px of scroll; logo · centered `SearchPill` (⌘K hint) · Eventos / Rankings / Blog / Mi Triboo · auth. Mobile shows a round search button. This is the only search entry point site-wide (on `/events` the pill shows the active query). `SearchPill` is a button styled as an input: it uses `cursor-text` (I-beam) over the field and `cursor-pointer` only on the inline "Search" CTA
 - **Full-screen search** (`GlobalSearchOverlay`, mounted once in `PublicSiteLayout`): open with `dispatch(openGlobalSearch())`, `/` or ⌘K/Ctrl+K. Live event previews (image, date, city, price) respect the quick filters; city and organizer groups come from `/api/search/suggest`; recent searches are device-local (`triboo.recentSearches`), popular = cities with the most events. Enter / "Ver N eventos" goes to `/events` with the filters in the URL
 - **Quick filters** (`SearchFiltersPanel`): shared by the overlay and the events "Filtros" sheet — sport chips, date shortcuts (`eventSearchShortcuts.ts`), city, price buckets (whole pesos in the URL, cents to the API); the sheet adds custom dates and sort
 - **Chips**: use `filterChipClass(active)` for every toggle pill; active filters render as removable `ActiveFilterChips`
