@@ -34,7 +34,10 @@ export default defineConfig({
           testTimeout: 20_000,
           hookTimeout: 90_000,
           fileParallelism: true,
-          maxWorkers: 2,
+          // 4 files at once, same as groundwork / optimum-credit. Safe here: real-DB suites use
+          // createIntegrationTestPool (2 connections → 8 max) and only touch their own rows by id;
+          // everything else runs on the in-memory ScenarioDb, one fork per file.
+          maxWorkers: 4,
           pool: "forks",
           sequence: { groupOrder: 0 },
         },

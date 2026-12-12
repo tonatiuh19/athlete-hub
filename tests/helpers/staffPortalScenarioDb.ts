@@ -1938,6 +1938,9 @@ export class StaffPortalScenarioDb {
       q.includes("update events set registration_count = 0") ||
       q.includes("update event_categories set sold_count = 0") ||
       q.includes("update event_extras set sold_count = 0") ||
+      // wipeSimulationGeneratedData resets coupon uses (no discount codes in this scenario).
+      q.startsWith("delete r from discount_code_reservations r join discount_codes d") ||
+      q.includes("update discount_codes set used_count = 0 where event_id = ?") ||
       q.includes("delete from waitlist_entries") ||
       q.includes("delete from payment_refunds") ||
       (q.includes("from payments") && q.includes("is_simulation = 1")) ||

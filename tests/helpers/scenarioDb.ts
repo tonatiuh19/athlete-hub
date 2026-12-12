@@ -1,4 +1,8 @@
 import { handleFeePlanScenarioSql } from "./feePlanScenarioSql.js";
+import {
+  handleDiscountReservationsScenarioSql,
+  type DiscountReservationRow,
+} from "./discountReservationsScenarioSql.js";
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { WAIVER_ACCEPTANCE_SIGNATURE } from "../../shared/waiverConstants";
 import {
@@ -254,6 +258,8 @@ export class RegistrationScenarioDb {
   readonly folioCounters: FolioCounterRow[] = [];
   readonly fieldValues: RowDataPacket[] = [];
   readonly waitlist: WaitlistRow[] = [];
+  readonly discountReservations: DiscountReservationRow[] = [];
+  private nextReservationId = 1;
   readonly webhookEvents = new Map<
     string,
     { status: string; event_type: string; error_message: string | null }
@@ -679,6 +685,23 @@ export class RegistrationScenarioDb {
     );
     if (folioHit?.type === "rows") return [folioHit.rows, []];
     if (folioHit?.type === "header") return [folioHit.header, []];
+
+    const reservationHit = handleDiscountReservationsScenarioSql(q, params, {
+      reservations: this.discountReservations,
+      payments: this.payments,
+      nextId: () => this.nextReservationId++,
+    });
+    if (reservationHit) return reservationHit as never;
+
+    // reserveDiscountUse (server/discountCodes.ts): lock the coupon by id. Its used_count subquery
+    // reads `from registrations`, so this must run before the registrations handlers.
+    if (q.startsWith("select id, max_uses,") && q.includes("from discount_codes where id = ?")) {
+      const hit = this.discountCodes.find((d) => d.id === Number(params[0]));
+      return [
+        hit ? [{ id: hit.id, max_uses: hit.max_uses ?? null, used_count: hit.used_count ?? 0 }] : [],
+        [],
+      ];
+    }
 
     if (q.includes("update waitlist_entries set status = 'expired'")) {
       for (const w of this.waitlist) {
@@ -1371,8 +1394,9 @@ export class RegistrationScenarioDb {
         if (eventId !== SCENARIO.eventId) return [[], []];
         return [[this.categoryRow()], []];
       }
-      const catId = Number(params[0]);
-      const eventId = Number(params[1]);
+      // `WHERE id = ? AND event_id = ?` is always last; SELECT-list placeholders (activeHoldsSql's
+      // athlete id) come before it, so read the two WHERE params from the end.
+      const [catId, eventId] = params.slice(-2).map(Number);
       if (catId !== SCENARIO.categoryId || eventId !== SCENARIO.eventId) {
         return [[], []];
       }
@@ -1380,6 +1404,8 @@ export class RegistrationScenarioDb {
       if (q.includes("price_cents, currency")) {
         return [[{ id: row.id, price_cents: row.price_cents, currency: row.currency }], []];
       }
+      // Scenario world has no OXXO / SPEI spot holds (see feePlanScenarioSql).
+      if (q.includes("payment_capacity_holds")) return [[{ ...row, held_count: 0 }], []];
       return [[row], []];
     }
 
@@ -2646,6 +2672,7 @@ export class RegistrationScenarioDb {
           payments: self.payments,
           registrations: self.registrations,
           waitlist: self.waitlist,
+          discountReservations: self.discountReservations,
         });
       },
       commit: async () => {
@@ -2657,6 +2684,7 @@ export class RegistrationScenarioDb {
             payments: PaymentRow[];
             registrations: RegistrationRow[];
             waitlist: WaitlistRow[];
+            discountReservations: DiscountReservationRow[];
           };
           self.payments.length = 0;
           self.payments.push(...snap.payments);
@@ -2664,6 +2692,8 @@ export class RegistrationScenarioDb {
           self.registrations.push(...snap.registrations);
           self.waitlist.length = 0;
           self.waitlist.push(...snap.waitlist);
+          self.discountReservations.length = 0;
+          self.discountReservations.push(...snap.discountReservations);
           self.txSnapshot = null;
         }
       },
