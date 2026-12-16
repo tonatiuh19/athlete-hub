@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, FlaskConical, Loader2, ShieldAlert } from "lucide-react";
 import MetaHelmet from "@/components/MetaHelmet";
+import { getCategoryWindowStatus } from "@shared/eventLifecycle";
 import EventRegistrationWizard from "@/components/events/registration/EventRegistrationWizard";
 import GroupRegistrationWizard from "@/components/events/registration/GroupRegistrationWizard";
 import { Button } from "@/components/ui/button";
@@ -225,7 +226,9 @@ export default function SimulationEventPage() {
           {categories.length === 0 ? (
             <p className="text-sm text-muted-foreground">{t("simulation.noCategories")}</p>
           ) : (
-            categories.map((cat) => (
+            categories.map((cat) => {
+              const stageStatus = getCategoryWindowStatus(cat);
+              return (
               <div
                 key={cat.id}
                 className="flex flex-col gap-3 rounded-lg border border-border bg-card/40 p-4 sm:flex-row sm:items-center sm:justify-between"
@@ -238,15 +241,30 @@ export default function SimulationEventPage() {
                       i18n.language,
                     )}
                   </p>
+                  {stageStatus !== "open" ? (
+                    <p className="text-xs text-muted-foreground">
+                      {stageStatus === "not_open" && cat.registration_opens_at
+                        ? t("eventDetail.categoryOpensOn", {
+                            date: formatEventDate(cat.registration_opens_at, i18n.language, eventRow?.timezone),
+                          })
+                        : t("eventDetail.categoryStageClosed")}
+                    </p>
+                  ) : null}
                 </div>
                 <Button
-                  disabled={expired || !eventRow.payments_available || !hydratedReady}
+                  disabled={
+                    expired ||
+                    stageStatus !== "open" ||
+                    !eventRow.payments_available ||
+                    !hydratedReady
+                  }
                   onClick={() => startSolo(cat)}
                 >
                   {t("simulation.register")}
                 </Button>
               </div>
-            ))
+              );
+            })
           )}
         </div>
 

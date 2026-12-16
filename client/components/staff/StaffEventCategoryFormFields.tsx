@@ -24,8 +24,9 @@ export interface StaffEventCategoryFormFieldsProps {
   onChange: (patch: Partial<CategoryFormValues>) => void;
   idPrefix: string;
   showPrice?: boolean;
-  priceDisplay?: number;
-  onPriceChange?: (priceMxn: number) => void;
+  /** Raw MXN text when the parent owns the price (add form); "" = not entered yet. */
+  priceDisplay?: string;
+  onPriceChange?: (priceMxnText: string) => void;
   feePresentation?: FeePresentation;
 }
 
@@ -44,9 +45,13 @@ export default function StaffEventCategoryFormFields({
   const { t } = useTranslation();
   const absorbAll = feePresentation === "absorb_all";
 
-  const priceMxn =
-    priceDisplay ??
-    (values.price_cents != null ? values.price_cents / 100 : undefined);
+  // Parent-owned price shows exactly what was typed (so an empty field never renders a
+  // phantom "0" the validation still treats as missing); otherwise derive from cents.
+  const priceMxn = onPriceChange
+    ? (priceDisplay ?? "")
+    : values.price_cents != null
+      ? values.price_cents / 100
+      : undefined;
 
   return (
     <div className="grid sm:grid-cols-2 gap-2">
@@ -89,16 +94,16 @@ export default function StaffEventCategoryFormFields({
             className="h-9"
             value={priceMxn ?? ""}
             onChange={(e) => {
-              const mxn = Number(e.target.value);
               if (onPriceChange) {
-                onPriceChange(mxn);
-              } else {
-                onChange({
-                  price_cents: Number.isFinite(mxn)
-                    ? Math.round(mxn * 100)
-                    : undefined,
-                });
+                onPriceChange(e.target.value);
+                return;
               }
+              const mxn = Number(e.target.value);
+              onChange({
+                price_cents: Number.isFinite(mxn)
+                  ? Math.round(mxn * 100)
+                  : undefined,
+              });
             }}
           />
         </FieldRow>

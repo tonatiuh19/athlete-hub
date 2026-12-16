@@ -10418,7 +10418,7 @@ function registerMarketplaceRoutes(app: express.Express) {
         });
       }
 
-      const payUuid = newPublicUuid();
+      let payUuid = newPublicUuid();
 
       // Limited coupon: hold one use for this checkout before any payment is taken.
       if (
@@ -10430,32 +10430,52 @@ function registerMarketplaceRoutes(app: express.Express) {
 
       if (totalCents === 0) {
         checkoutTrace("free-checkout-new", { paymentPublicUuid: payUuid });
-        await pool.query<ResultSetHeader>(
-          `INSERT INTO payments (
-            public_uuid, idempotency_key, registration_id, athlete_id, organizer_id, event_id,
-            amount_cents, registration_amount_cents, service_fee_cents, currency, status, provider,
-            metadata_json, paid_at, is_simulation
-          ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,NOW(),?)`,
-          [
-            payUuid,
-            idempotencyKey,
-            null,
-            athleteId,
-            event.organizer_id,
-            event.id,
-            0,
-            registrationAmountCents,
-            serviceFeeCents,
-            category.currency || "MXN",
-            "succeeded",
-            "mock",
-            JSON.stringify({
-              ...checkoutMetadata,
-              is_simulation: isSimulation,
-            }),
-            isSimulation ? 1 : 0,
-          ],
-        );
+        try {
+          await pool.query<ResultSetHeader>(
+            `INSERT INTO payments (
+              public_uuid, idempotency_key, registration_id, athlete_id, organizer_id, event_id,
+              amount_cents, registration_amount_cents, service_fee_cents, currency, status, provider,
+              metadata_json, paid_at, is_simulation
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,NOW(),?)`,
+            [
+              payUuid,
+              idempotencyKey,
+              null,
+              athleteId,
+              event.organizer_id,
+              event.id,
+              0,
+              registrationAmountCents,
+              serviceFeeCents,
+              category.currency || "MXN",
+              "succeeded",
+              "mock",
+              JSON.stringify({
+                ...checkoutMetadata,
+                is_simulation: isSimulation,
+              }),
+              isSimulation ? 1 : 0,
+            ],
+          );
+        } catch (err) {
+          if (!isMysqlDuplicateEntry(err)) throw err;
+          // Same key re-submitted while (or after) confirm linked the first free payment to a
+          // registration: answer idempotently instead of a 500.
+          checkoutTrace("free-payment-insert-duplicate", { idempotencyKey });
+          if (discountCodeId) await releaseDiscountReservation(pool, payUuid);
+          const [dupRows] = await pool.query<RowDataPacket[]>(
+            `SELECT public_uuid, registration_id FROM payments
+             WHERE idempotency_key = ? AND athlete_id = ? LIMIT 1`,
+            [idempotencyKey, athleteId],
+          );
+          if (!dupRows[0] || dupRows[0].registration_id != null) {
+            return res.status(409).json({
+              ...apiErrorJson(req, "already_registered"),
+              code: "already_registered",
+            });
+          }
+          payUuid = String(dupRows[0].public_uuid);
+        }
         if (isSimulation) await bumpSimulationActivity(pool, Number(event.id));
 
         return res.json({

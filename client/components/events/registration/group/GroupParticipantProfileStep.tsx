@@ -36,6 +36,8 @@ interface GroupParticipantProfileStepProps {
   user: AthleteUser | null;
   categories: EventCategory[];
   eventStartDate: string;
+  /** Event IANA timezone (price-stage dates in the category picker). */
+  eventTimeZone?: string | null;
   serviceFeePercent: number;
   feeContext?: FeeContext | null;
   feePresentation: FeePresentation;
@@ -52,6 +54,7 @@ export default function GroupParticipantProfileStep({
   user,
   categories,
   eventStartDate,
+  eventTimeZone,
   serviceFeePercent,
   feeContext,
   feePresentation,
@@ -254,6 +257,7 @@ export default function GroupParticipantProfileStep({
           onChange={(categoryId) => onChange({ categoryId, fieldValues: {} })}
           athlete={athleteForEligibility}
           eventStartDate={eventStartDate}
+          eventTimeZone={eventTimeZone}
           serviceFeePercent={serviceFeePercent}
           feeContext={feeContext}
           feePresentation={feePresentation}

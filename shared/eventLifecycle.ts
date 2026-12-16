@@ -75,3 +75,62 @@ export function getRegistrationWindowError(
   }
   return null;
 }
+
+export type CategoryWindowStatus = "open" | "not_open" | "closed";
+
+/**
+ * A category's own sales window (e.g. a "Preventa" stage), ignoring the event-level window.
+ * Uses the same rule as checkout (getRegistrationWindowError), so the UI never offers a
+ * category the API would reject with registration_not_open / registration_closed.
+ */
+export function getCategoryWindowStatus(
+  category: Pick<RegistrationWindowRow, "registration_opens_at" | "registration_closes_at">,
+  nowMs: number = Date.now(),
+): CategoryWindowStatus {
+  const err = getRegistrationWindowError({}, category, nowMs);
+  if (!err) return "open";
+  return err.code === "registration_not_open" ? "not_open" : "closed";
+}
+
+/**
+ * Categories whose price still applies ("from" prices, SEO offers): drops closed price stages,
+ * falling back to all when every category has closed. Mirrors MARKETPLACE_MIN_PRICE_JOIN_SQL.
+ */
+export function categoriesForFromPrice<
+  T extends Pick<RegistrationWindowRow, "registration_opens_at" | "registration_closes_at">,
+>(categories: T[], nowMs: number = Date.now()): T[] {
+  const live = categories.filter((c) => getCategoryWindowStatus(c, nowMs) !== "closed");
+  return live.length ? live : categories;
+}
+
+/** `error` set = invalid input; otherwise `value` (undefined = untouched, null = clear). */
+export interface CategoryWindowParse {
+  error?: string;
+  value?: string | null;
+}
+
+/**
+ * Normalize an incoming category stage bound (ISO instant from the staff form) to the
+ * UTC `YYYY-MM-DD HH:MM:SS` DATETIME the pool (+00:00) stores. `undefined` = untouched,
+ * empty/null = clear. Offsets are honored, so `…T00:00-05:00` lands at 05:00 UTC.
+ */
+export function parseCategoryWindowBound(raw: unknown): CategoryWindowParse {
+  if (raw === undefined) return { value: undefined };
+  if (raw === null || String(raw).trim() === "") return { value: null };
+  const text = String(raw).trim();
+  const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(text);
+  const ms = Date.parse(hasZone ? text : `${text.replace(" ", "T")}Z`);
+  if (!Number.isFinite(ms)) return { error: "invalid registration window date" };
+  return { value: new Date(ms).toISOString().slice(0, 19).replace("T", " ") };
+}
+
+/** Validate a category's opens/closes pair (UTC DATETIME strings or null). */
+export function categoryWindowOrderError(
+  opens: string | null | undefined,
+  closes: string | null | undefined,
+): string | null {
+  if (opens && closes && opens >= closes) {
+    return "registration_opens_at must be before registration_closes_at";
+  }
+  return null;
+}

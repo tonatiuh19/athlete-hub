@@ -175,6 +175,8 @@ export default function RegistrationPaymentReturnHandler() {
 
   useEffect(() => {
     if (orphanHandled.current || !slug) return;
+    // An open wizard owns its live session — resuming it here would race its own confirm.
+    if (wizardOpen || groupWizardOpen) return;
 
     const params = new URLSearchParams(window.location.search);
     if (params.get("payment_intent")) return;
@@ -227,7 +229,7 @@ export default function RegistrationPaymentReturnHandler() {
         );
       }
     });
-  }, [dispatch, eventDetail?.categories, slug]);
+  }, [dispatch, eventDetail?.categories, slug, wizardOpen, groupWizardOpen]);
 
   useEffect(() => {
     if (handled3ds.current) return;

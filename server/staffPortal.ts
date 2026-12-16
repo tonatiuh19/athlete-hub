@@ -52,6 +52,10 @@ import {
   parseIncomingEventDateTime,
 } from "../shared/checkInWindow.js";
 import { isMinorOnReferenceDate } from "../shared/groupCheckout.js";
+import {
+  categoryWindowOrderError,
+  parseCategoryWindowBound,
+} from "../shared/eventLifecycle.js";
 import { isSelectableAthleteGender, normalizeApiDateOnly } from "../shared/api.js";
 import { validateCoursePayload } from "../shared/courseValidation.js";
 import { normalizeEventCourse } from "../shared/courseNormalize.js";
@@ -3164,11 +3168,19 @@ async function createEventCategoryRecord(
       ? null
       : Number(body.max_age);
 
+  const opens = parseCategoryWindowBound(body?.registration_opens_at);
+  if (opens.error) return { status: 400, error: opens.error };
+  const closes = parseCategoryWindowBound(body?.registration_closes_at);
+  if (closes.error) return { status: 400, error: closes.error };
+  const orderErr = categoryWindowOrderError(opens.value, closes.value);
+  if (orderErr) return { status: 400, error: orderErr };
+
   await pool.query<ResultSetHeader>(
     `INSERT INTO event_categories (
        public_uuid, event_id, name, description, distance_km, difficulty, capacity,
-       price_cents, gender_restriction, min_age, max_age, waitlist_enabled, sort_order, is_active
-     ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,1)`,
+       price_cents, gender_restriction, min_age, max_age, waitlist_enabled, sort_order,
+       registration_opens_at, registration_closes_at, is_active
+     ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`,
     [
       newUuid(),
       eventId,
@@ -3183,6 +3195,8 @@ async function createEventCategoryRecord(
       max_age != null && Number.isFinite(max_age) ? max_age : null,
       body?.waitlist_enabled ? 1 : 0,
       Number(body?.sort_order) || 0,
+      opens.value ?? null,
+      closes.value ?? null,
     ],
   );
   return null;
@@ -3336,17 +3350,30 @@ async function patchEventCategoryRecord(
     updates.push("waitlist_enabled = ?");
     params.push(body.waitlist_enabled ? 1 : 0);
   }
-  if (body.registration_opens_at !== undefined) {
-    updates.push("registration_opens_at = ?");
-    params.push(
-      body.registration_opens_at ? String(body.registration_opens_at) : null,
+  const opens = parseCategoryWindowBound(body.registration_opens_at);
+  if (opens.error) return { status: 400, error: opens.error };
+  const closes = parseCategoryWindowBound(body.registration_closes_at);
+  if (closes.error) return { status: 400, error: closes.error };
+  if (opens.value !== undefined || closes.value !== undefined) {
+    const [cur] = await pool.query<RowDataPacket[]>(
+      `SELECT DATE_FORMAT(registration_opens_at, '%Y-%m-%d %H:%i:%s') AS o,
+              DATE_FORMAT(registration_closes_at, '%Y-%m-%d %H:%i:%s') AS c
+         FROM event_categories WHERE id = ? AND event_id = ? LIMIT 1`,
+      [categoryId, eventId],
     );
+    const orderErr = categoryWindowOrderError(
+      opens.value !== undefined ? opens.value : (cur[0]?.o ?? null),
+      closes.value !== undefined ? closes.value : (cur[0]?.c ?? null),
+    );
+    if (orderErr) return { status: 400, error: orderErr };
   }
-  if (body.registration_closes_at !== undefined) {
+  if (opens.value !== undefined) {
+    updates.push("registration_opens_at = ?");
+    params.push(opens.value);
+  }
+  if (closes.value !== undefined) {
     updates.push("registration_closes_at = ?");
-    params.push(
-      body.registration_closes_at ? String(body.registration_closes_at) : null,
-    );
+    params.push(closes.value);
   }
 
   if (updates.length === 0) {

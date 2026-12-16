@@ -1,10 +1,15 @@
-export function formatEventDate(iso: string, locale: string): string {
+/**
+ * Short localized date. Pass the event's IANA `timeZone` for event-local dates (e.g. a price stage
+ * opening at 00:00 Tulum must read "21 dic", not "20 dic" for a viewer in Mexico City).
+ */
+export function formatEventDate(iso: string, locale: string, timeZone?: string | null): string {
   try {
     return new Date(iso).toLocaleDateString(locale === "es" ? "es-MX" : "en-US", {
       weekday: "short",
       month: "short",
       day: "numeric",
       year: "numeric",
+      ...(timeZone ? { timeZone } : {}),
     });
   } catch {
     return iso;

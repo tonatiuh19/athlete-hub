@@ -17,6 +17,8 @@ import type {
 
 export type RegistrationWizardStep = "auth" | "waiver" | "extras" | "checkout" | "result";
 
+export type RegistrationFailureKind = "payment" | "already_registered";
+
 interface RegistrationCheckoutState {
   open: boolean;
   step: RegistrationWizardStep;
@@ -37,6 +39,8 @@ interface RegistrationCheckoutState {
   confirmResult: RegistrationConfirmResponse | null;
   paymentFailed: boolean;
   failureMessage: string | null;
+  /** Why the result step is a failure: a declined / failed payment, or the athlete is already in. */
+  failureKind: RegistrationFailureKind | null;
   loadingConfig: boolean;
   loadingCheckout: boolean;
   loadingConfirm: boolean;
@@ -72,6 +76,7 @@ const initialState: RegistrationCheckoutState = {
   confirmResult: null,
   paymentFailed: false,
   failureMessage: null,
+  failureKind: null,
   loadingConfig: false,
   loadingCheckout: false,
   loadingConfirm: false,
@@ -414,6 +419,7 @@ const slice = createSlice({
       state.extraFieldAnswers = [];
       state.paymentFailed = false;
       state.failureMessage = null;
+      state.failureKind = null;
       state.error = null;
       state.pending3dsClientSecret = null;
     },
@@ -439,6 +445,7 @@ const slice = createSlice({
       state.confirmResult = action.payload.confirmResult;
       state.paymentFailed = !action.payload.confirmResult.success;
       state.failureMessage = action.payload.confirmResult.error ?? null;
+      state.failureKind = action.payload.confirmResult.success ? null : "payment";
       state.pending3dsClientSecret = null;
     },
     clearPending3ds(state) {
@@ -498,12 +505,21 @@ const slice = createSlice({
     setPaymentFailure(state, action: PayloadAction<string>) {
       state.paymentFailed = true;
       state.failureMessage = action.payload;
+      state.failureKind = "payment";
+      state.step = "result";
+    },
+    /** Checkout said 409 already_registered: nothing failed and retrying cannot help. */
+    setAlreadyRegisteredResult(state, action: PayloadAction<string>) {
+      state.paymentFailed = true;
+      state.failureMessage = action.payload;
+      state.failureKind = "already_registered";
       state.step = "result";
     },
     resetCheckoutSession(state) {
       state.checkout = null;
       state.paymentFailed = false;
       state.failureMessage = null;
+      state.failureKind = null;
       state.error = null;
       state.pending3dsClientSecret = null;
       state.loadingMsiPlan = false;
@@ -693,6 +709,7 @@ export const {
   clearDiscountPreview,
   syncWizardCategory,
   setPaymentFailure,
+  setAlreadyRegisteredResult,
   resetCheckoutSession,
 } = slice.actions;
 

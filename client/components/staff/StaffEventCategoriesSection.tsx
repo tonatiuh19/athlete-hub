@@ -40,6 +40,19 @@ import type {
 } from "@shared/api";
 import { formatMoneyCents } from "@/utils/eventFormat";
 
+/**
+ * PATCH value for a stage bound edited in a minute-precision local picker: `undefined` when the
+ * user left it as loaded (keeps stored seconds), `null` when cleared, else the ISO instant.
+ */
+function windowBoundPatch(
+  local: string,
+  stored: string | null | undefined,
+): string | null | undefined {
+  const loaded = stored ? toDatetimeLocal(stored) : "";
+  if (local === loaded) return undefined;
+  return local ? fromDatetimeLocal(local) : null;
+}
+
 const EMPTY_NEW: StaffEventCategoryInput = {
   name: "",
   price_cents: 0,
@@ -135,6 +148,7 @@ export default function StaffEventCategoriesSection({
       return;
     }
     setEditCategoryYupErrors({});
+    const original = categories.find((c) => c.id === editingCategoryId);
     const opensLocal =
       typeof categoryDraft.registration_opens_at === "string"
         ? categoryDraft.registration_opens_at
@@ -151,12 +165,16 @@ export default function StaffEventCategoriesSection({
         role: staffRole,
         body: {
           ...categoryDraft,
-          registration_opens_at: opensLocal
-            ? fromDatetimeLocal(opensLocal)
-            : null,
-          registration_closes_at: closesLocal
-            ? fromDatetimeLocal(closesLocal)
-            : null,
+          // The picker is minute-precision: only send a bound the user changed, so a stored
+          // "…:59:59" stage end is not silently truncated when another field is edited.
+          registration_opens_at: windowBoundPatch(
+            opensLocal,
+            original?.registration_opens_at,
+          ),
+          registration_closes_at: windowBoundPatch(
+            closesLocal,
+            original?.registration_closes_at,
+          ),
         },
       }),
     );
@@ -187,6 +205,16 @@ export default function StaffEventCategoriesSection({
         body: {
           ...candidate,
           price_cents: price_cents as number,
+          registration_opens_at:
+            typeof candidate.registration_opens_at === "string" &&
+            candidate.registration_opens_at
+              ? fromDatetimeLocal(candidate.registration_opens_at)
+              : null,
+          registration_closes_at:
+            typeof candidate.registration_closes_at === "string" &&
+            candidate.registration_closes_at
+              ? fromDatetimeLocal(candidate.registration_closes_at)
+              : null,
         },
       }),
     );
@@ -334,6 +362,7 @@ export default function StaffEventCategoriesSection({
                           variant="ghost"
                           size="icon"
                           className="h-8 w-8"
+                          aria-label={t("staffPortal.eventEdit.editCategoryAria", { name: c.name })}
                           onClick={() => startEditCategory(c)}
                         >
                           <Pencil className="w-3.5 h-3.5" />
@@ -342,6 +371,7 @@ export default function StaffEventCategoriesSection({
                           variant="ghost"
                           size="icon"
                           className="h-8 w-8 text-destructive"
+                          aria-label={t("staffPortal.eventEdit.deleteCategoryAria", { name: c.name })}
                           onClick={() =>
                             dispatch(
                               deleteEventCategory({
@@ -398,8 +428,8 @@ export default function StaffEventCategoriesSection({
                 onChange={(patch) =>
                   setNewCategory((prev) => ({ ...prev, ...patch }))
                 }
-                priceDisplay={newPriceMxn ? Number(newPriceMxn) : undefined}
-                onPriceChange={(mxn) => setNewPriceMxn(String(mxn))}
+                priceDisplay={newPriceMxn}
+                onPriceChange={setNewPriceMxn}
               />
               {feeContext ? (
                 <p

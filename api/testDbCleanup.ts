@@ -104,8 +104,11 @@ export async function cleanupIntegrationTestFixtures(
   await withDbRetry(async () => {
     if (eventIds.length > 0) {
       const placeholders = eventIds.map(() => "?").join(",");
+      // registrations → event_categories is RESTRICT; payments only SET NULL on event delete.
+      await pool.query(`DELETE FROM payments WHERE event_id IN (${placeholders})`, eventIds);
+      await pool.query(`DELETE FROM registrations WHERE event_id IN (${placeholders})`, eventIds);
       await pool.query(
-        `DELETE FROM event_registrations WHERE event_id IN (${placeholders})`,
+        `DELETE FROM registration_orders WHERE event_id IN (${placeholders})`,
         eventIds,
       );
       await pool.query(`DELETE FROM events WHERE id IN (${placeholders})`, eventIds);

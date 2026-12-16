@@ -88,7 +88,11 @@ import {
   getRegistrationWindowStatus,
   isRegistrationOpen,
 } from "@/utils/eventRegistrationWindow";
-import { hasEventDayPassed } from "@shared/eventLifecycle";
+import {
+  categoriesForFromPrice,
+  getCategoryWindowStatus,
+  hasEventDayPassed,
+} from "@shared/eventLifecycle";
 import { toast } from "@/hooks/use-toast";
 
 function pointIcon(type: CoursePoint["type"]) {
@@ -326,9 +330,9 @@ export default function EventDetail() {
 
   const recommendedCategoryId = useMemo(() => {
     if (!eventDetail?.categories?.length || !user?.dateOfBirth) return null;
-    const sorted = [...eventDetail.categories].sort(
-      (a, b) => a.sort_order - b.sort_order,
-    );
+    const sorted = eventDetail.categories
+      .filter((c) => getCategoryWindowStatus(c) === "open")
+      .sort((a, b) => a.sort_order - b.sort_order);
     return suggestCategoryId(
       sorted,
       { date_of_birth: user.dateOfBirth, gender: user.gender ?? null },
@@ -403,10 +407,11 @@ export default function EventDetail() {
   const athleteDisplayCents = (c: (typeof categories)[number]) =>
     c.total_cents ?? c.price_cents;
 
-  const minPrice = categories.reduce((min, c) => {
+  const priceCategories = categoriesForFromPrice(categories);
+  const minPrice = priceCategories.reduce((min, c) => {
     const displayCents = athleteDisplayCents(c);
     return displayCents != null && displayCents < min ? displayCents : min;
-  }, categories[0] ? athleteDisplayCents(categories[0]) : Infinity);
+  }, priceCategories[0] ? athleteDisplayCents(priceCategories[0]) : Infinity);
 
   const heroImage = optimizeEventMediaUrl(event.hero_image_url, "detail");
   const bannerImage = optimizeEventMediaUrl(event.banner_image_url, "banner");
@@ -485,7 +490,7 @@ export default function EventDetail() {
       lat: event.location_lat != null ? Number(event.location_lat) : null,
       lng: event.location_lng != null ? Number(event.location_lng) : null,
       organizerName: event.organizer_name,
-      pricesCents: categories.map((c) => Number(c.price_cents)),
+      pricesCents: priceCategories.map((c) => Number(c.price_cents)),
       currency: categories[0]?.currency ?? "MXN",
       registrationOpensAt: event.registration_opens_at ?? null,
     }),
@@ -1078,13 +1083,16 @@ export default function EventDetail() {
                         cat,
                         paymentsAvailable,
                       );
+                      // Price stage (e.g. Preventa) outside its own dates: same rule as checkout.
+                      const stageStatus = getCategoryWindowStatus(cat);
+                      const stageOpen = stageStatus === "open";
                       return (
                         <div
                           key={cat.id}
                           className={`flex h-full flex-col p-5 rounded-xl border bg-card/60 transition-colors ${
                             isRecommended
                               ? "border-accent/50 ring-1 ring-accent/30"
-                              : !eligibility.eligible && token
+                              : !stageOpen || (!eligibility.eligible && token)
                                 ? "border-border/80 opacity-75"
                                 : "border-border hover:border-primary/40"
                           }`}
@@ -1095,6 +1103,16 @@ export default function EventDetail() {
                                 <h3 className="font-bold text-foreground">
                                   {cat.name}
                                 </h3>
+                                {!stageOpen ? (
+                                  <span className="inline-flex items-center gap-1 text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground border border-border">
+                                    <Clock className="w-3 h-3" />
+                                    {stageStatus === "not_open" && cat.registration_opens_at
+                                      ? t("eventDetail.categoryOpensOn", {
+                                          date: formatEventDate(cat.registration_opens_at, i18n.language, event.timezone),
+                                        })
+                                      : t("eventDetail.categoryStageClosed")}
+                                  </span>
+                                ) : null}
                                 {isRecommended ? (
                                   <span className="inline-flex items-center gap-1 text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-accent/15 text-accent border border-accent/30">
                                     <Sparkles className="w-3 h-3" />
@@ -1172,6 +1190,7 @@ export default function EventDetail() {
                                 onClick={() => handleJoinWaitlist(cat)}
                                 disabled={
                                   !registrationOpen ||
+                                  !stageOpen ||
                                   waiverMisconfigured ||
                                   joiningWaitlist ||
                                   !eligibility.eligible
@@ -1204,6 +1223,7 @@ export default function EventDetail() {
                                 onClick={() => startRegistration(cat)}
                                 disabled={
                                   !registrationOpen ||
+                                  !stageOpen ||
                                   waiverMisconfigured ||
                                   !eligibility.eligible
                                 }

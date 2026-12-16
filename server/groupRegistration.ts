@@ -335,8 +335,12 @@ export async function validateAndPriceGroupCheckout(
   }
 
   const emails = new Set<string>();
+  // Validation creates guest athletes as it resolves lines. Run it in one transaction so a later
+  // rejection (stage window, fields, eligibility, waiver, capacity, a bad second line…) leaves
+  // no orphan guest accounts behind; commit only when the whole order is valid.
   const conn = await pool.getConnection();
-  try {
+  type PriceResult = Awaited<ReturnType<typeof validateAndPriceGroupCheckout>>;
+  const priceLines = async (): Promise<PriceResult> => {
     const resolved: GroupCheckoutLineItemResolved[] = [];
     const categoryDemand = new Map<number, number>();
 
@@ -594,6 +598,16 @@ export async function validateAndPriceGroupCheckout(
         feeParticipants: orderFeeContext?.participants ?? null,
       },
     };
+  };
+  try {
+    await conn.beginTransaction();
+    const result = await priceLines();
+    if (result.ok) await conn.commit();
+    else await conn.rollback();
+    return result;
+  } catch (err) {
+    await conn.rollback().catch(() => undefined);
+    throw err;
   } finally {
     conn.release();
   }

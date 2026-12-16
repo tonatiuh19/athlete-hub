@@ -542,6 +542,7 @@ export default function GroupRegistrationWizard() {
                   user={user}
                   categories={categories}
                   eventStartDate={String(eventDetail.event.start_date)}
+                  eventTimeZone={eventDetail.event.timezone}
                   serviceFeePercent={eventDetail.serviceFeePercent}
                   feeContext={groupFeeContext}
                   feePresentation={eventDetail.feePresentation ?? "pass_through"}

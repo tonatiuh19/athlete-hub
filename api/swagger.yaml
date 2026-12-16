@@ -2504,9 +2504,26 @@ paths:
           required: true
           schema:
             type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                registration_opens_at:
+                  type: string
+                  nullable: true
+                  description: Stage window start as an ISO instant (stored as UTC). Null/empty clears it.
+                  example: "2026-12-16T05:00:00.000Z"
+                registration_closes_at:
+                  type: string
+                  nullable: true
+                  description: Stage window end (ISO instant, UTC). Must be after registration_opens_at; 400 otherwise.
       responses:
         "201":
           description: Category added
+        "400":
+          description: Invalid field or registration window
 
   /organizer/events/{eventId}/categories/{categoryId}:
     patch:
@@ -2525,9 +2542,26 @@ paths:
           required: true
           schema:
             type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                registration_opens_at:
+                  type: string
+                  nullable: true
+                  description: Stage window start as an ISO instant (stored as UTC). Null/empty clears it.
+                  example: "2026-12-16T05:00:00.000Z"
+                registration_closes_at:
+                  type: string
+                  nullable: true
+                  description: Stage window end (ISO instant, UTC). Must be after registration_opens_at; 400 otherwise.
       responses:
         "200":
           description: Categories updated
+        "400":
+          description: Invalid field or registration window
     delete:
       tags: [Organizer]
       summary: Remove or deactivate category

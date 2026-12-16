@@ -2,6 +2,7 @@ import type { FeeContext } from "@shared/feePlans";
 import { useTranslation } from "react-i18next";
 import type { EventCategory, FeePresentation } from "@shared/api";
 import { athleteFacingTotalCents } from "@shared/checkoutBreakdown";
+import { getCategoryWindowStatus } from "@shared/eventLifecycle";
 import {
   evaluateCategoryEligibility,
   type CategoryEligibilityResult,
@@ -13,7 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { formatPriceMxn } from "@/utils/eventFormat";
+import { formatEventDate, formatPriceMxn } from "@/utils/eventFormat";
 import { cn } from "@/lib/utils";
 
 interface GroupCategoryPickerProps {
@@ -24,6 +25,8 @@ interface GroupCategoryPickerProps {
   /** Participant profile for eligibility; null = unknown (account by email). */
   athlete: { date_of_birth?: string | null; gender?: string | null } | null;
   eventStartDate: string;
+  /** Event IANA timezone for "opens on" dates of price stages. */
+  eventTimeZone?: string | null;
   serviceFeePercent: number;
   /** v2 fee plan context (single participant). */
   feeContext?: FeeContext | null;
@@ -51,6 +54,7 @@ export default function GroupCategoryPicker({
   onChange,
   athlete,
   eventStartDate,
+  eventTimeZone,
   serviceFeePercent,
   feeContext,
   feePresentation,
@@ -77,6 +81,16 @@ export default function GroupCategoryPicker({
       <SelectContent>
         {categories.map((cat) => {
           const eligibility = categoryEligibilityFor(cat, athlete, eventStartDate);
+          // Price stage outside its own dates (checkout would reject it).
+          const stageStatus = getCategoryWindowStatus(cat);
+          const stageLabel =
+            stageStatus === "open"
+              ? null
+              : stageStatus === "not_open" && cat.registration_opens_at
+                ? t("groupRegistration.categoryOpensOn", {
+                    date: formatEventDate(cat.registration_opens_at, i18n.language, eventTimeZone),
+                  })
+                : t("groupRegistration.categoryStageClosed");
           const priceCents = athleteFacingTotalCents(
             Number(cat.price_cents),
             serviceFeePercent,
@@ -95,10 +109,12 @@ export default function GroupCategoryPicker({
               key={cat.id}
               value={String(cat.id)}
               textValue={cat.name}
-              disabled={!eligibility.eligible}
+              disabled={!eligibility.eligible || stageLabel != null}
               className="py-2.5"
               description={
-                eligibility.eligible ? (
+                stageLabel ? (
+                  <span className="text-muted-foreground group-focus:text-current">{stageLabel}</span>
+                ) : eligibility.eligible ? (
                   ageRange
                 ) : (
                   <span className="text-destructive group-focus:text-current">

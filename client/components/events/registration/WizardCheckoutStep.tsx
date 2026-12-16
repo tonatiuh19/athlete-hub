@@ -39,6 +39,7 @@ import {
   setCheckoutError,
   setDiscountCodeInput,
   setPaymentFailure,
+  setAlreadyRegisteredResult,
   validateDiscountCode,
 } from "@/store/slices/registrationCheckoutSlice";
 import { formatPriceMxn } from "@/utils/eventFormat";
@@ -592,7 +593,7 @@ export default function WizardCheckoutStep({
         }
         if (payload === "ALREADY_REGISTERED") {
           dispatch(
-            setPaymentFailure(
+            setAlreadyRegisteredResult(
               t("registrationWizard.checkout.alreadyRegistered"),
             ),
           );
@@ -845,6 +846,8 @@ export default function WizardCheckoutStep({
     if (uiPhase !== "payment") return;
     if (loadingDiscount || loadingCheckout || checkoutEnsureInFlight.current)
       return;
+    // Never re-create the checkout while its payment is being confirmed (same idempotency key).
+    if (loadingConfirm) return;
     if (registrationCheckoutIsReady(checkout, totalCents, appliedDiscountCode))
       return;
     if (error && error !== "WAITLIST_AVAILABLE") return;
@@ -876,6 +879,7 @@ export default function WizardCheckoutStep({
     checkout,
     loadingDiscount,
     loadingCheckout,
+    loadingConfirm,
     loadingConfig,
     paymentConfig?.publishableKey,
     error,

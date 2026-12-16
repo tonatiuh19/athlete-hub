@@ -71,6 +71,7 @@ export default function EventRegistrationWizard() {
     category,
     paymentFailed,
     failureMessage,
+    failureKind,
     confirmResult,
     waitlistJoined,
     waitlistMode,
@@ -170,10 +171,12 @@ export default function EventRegistrationWizard() {
 
   useEffect(() => {
     if (!open || !eventSlug || !token || category?.id == null || resumeAttempted.current) return;
+    // Resume restores a session left by a reload/redirect — decide once, when the wizard opens.
+    // Re-checking later would pick up this very flow's own persisted session and race confirm.
+    resumeAttempted.current = true;
     const saved = loadRegistrationSession(eventSlug, category.id);
     if (!saved || saved.step !== "checkout") return;
     if (!saved.paymentPublicUuid && !saved.idempotencyKey) return;
-    resumeAttempted.current = true;
     void dispatch(
       resumeRegistrationCheckout({
         slug: eventSlug,
@@ -586,6 +589,10 @@ export default function EventRegistrationWizard() {
               showInvite={!simulationToken}
               waitlistJoined={waitlistJoined}
               failureMessage={failureMessage}
+              failureKind={failureKind}
+              freeRegistration={
+                checkout ? Number(checkout.amountCents) === 0 : Number(category?.price_cents ?? 0) === 0
+              }
               confirmationEmail={confirmResult?.confirmationEmail ?? athleteUser?.email ?? null}
               registration={confirmResult?.registration}
               onRetry={handleRetry}

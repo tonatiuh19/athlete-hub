@@ -22,7 +22,9 @@
     "db:migrate:status": "npx tsx scripts/migrate.ts --status",
     "db:migrate:baseline": "npx tsx scripts/migrate.ts --baseline",
     "reset:test-athlete": "node scripts/reset-test-athlete.mjs",
-    "seed:inegi-municipios": "node scripts/fetch-inegi-municipios.mjs"
+    "seed:inegi-municipios": "node scripts/fetch-inegi-municipios.mjs",
+    "test:e2e": "playwright test",
+    "test:e2e:headed": "playwright test --headed --project=desktop"
   },
   "dependencies": {
     "@clerk/backend": "^3.4.14",
@@ -83,6 +85,7 @@
   "devDependencies": {
     "@fontsource/archivo": "^5.2.5",
     "@hookform/resolvers": "^5.2.1",
+    "@playwright/test": "^1.66.0",
     "@radix-ui/react-accordion": "^1.2.11",
     "@radix-ui/react-alert-dialog": "^1.1.14",
     "@radix-ui/react-aspect-ratio": "^1.1.7",

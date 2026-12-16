@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { CheckCircle2, QrCode, XCircle, ArrowRight, RotateCcw, Clock } from "lucide-react";
+import { CheckCircle2, QrCode, XCircle, ArrowRight, RotateCcw, Clock, Info } from "lucide-react";
 import type { WaitlistEntry } from "@shared/api";
 import { useTranslation } from "react-i18next";
 import RegistrationInviteFriendsCard from "@/components/events/registration/RegistrationInviteFriendsCard";
@@ -14,6 +14,10 @@ interface WizardResultStepProps {
   success: boolean;
   waitlistJoined?: WaitlistEntry | null;
   failureMessage?: string | null;
+  /** "already_registered" shows a neutral notice without retry (retrying cannot help). */
+  failureKind?: "payment" | "already_registered" | null;
+  /** $0 checkout: a failure is not a "payment" failure. */
+  freeRegistration?: boolean;
   confirmationEmail?: string | null;
   registration?: {
     registration_number: string;
@@ -33,6 +37,8 @@ export default function WizardResultStep({
   success,
   waitlistJoined,
   failureMessage,
+  failureKind = null,
+  freeRegistration = false,
   confirmationEmail,
   registration,
   onRetry,
@@ -57,26 +63,55 @@ export default function WizardResultStep({
     return () => window.clearTimeout(timer);
   }, [success, isWaitlist]);
 
-  if (!success && !isWaitlist) {
+  if (!success && !isWaitlist && failureKind === "already_registered") {
     return (
       <div className="text-center py-6 space-y-5">
-        <div className="w-16 h-16 mx-auto rounded-full bg-red-500/10 border border-red-500/30 flex items-center justify-center">
-          <XCircle className="w-8 h-8 text-red-400" />
+        <div className="w-16 h-16 mx-auto rounded-full bg-primary/10 border border-primary/30 flex items-center justify-center">
+          <Info className="w-8 h-8 text-primary" />
         </div>
         <div>
-          <h3 className="text-lg font-bold text-foreground">{t("registrationWizard.result.failedTitle")}</h3>
+          <h3 className="text-lg font-bold text-foreground">{t("registrationWizard.result.alreadyInTitle")}</h3>
           <p className="text-sm text-muted-foreground mt-2 max-w-sm mx-auto">
-            {failureMessage || t("registrationWizard.result.failedHint")}
+            {t("registrationWizard.result.alreadyInHint")}
           </p>
         </div>
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
           <Button variant="outline" onClick={onClose} className="border-border">
             {t("registrationWizard.result.close")}
           </Button>
-          <Button
-            onClick={onRetry}
-            className="bg-gradient-to-r from-cyan to-blue-electric text-navy-deep font-bold"
-          >
+          <Button onClick={onViewRegistrations} className="btn-primary font-bold">
+            {t("registrationWizard.result.viewRegistrations")}
+            <ArrowRight className="w-4 h-4 ml-2" />
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!success && !isWaitlist) {
+    return (
+      <div className="text-center py-6 space-y-5">
+        <div className="w-16 h-16 mx-auto rounded-full bg-destructive/10 border border-destructive/30 flex items-center justify-center">
+          <XCircle className="w-8 h-8 text-destructive" />
+        </div>
+        <div>
+          <h3 className="text-lg font-bold text-foreground">
+            {freeRegistration
+              ? t("registrationWizard.result.freeFailedTitle")
+              : t("registrationWizard.result.failedTitle")}
+          </h3>
+          <p className="text-sm text-muted-foreground mt-2 max-w-sm mx-auto">
+            {failureMessage ||
+              (freeRegistration
+                ? t("registrationWizard.result.freeFailedHint")
+                : t("registrationWizard.result.failedHint"))}
+          </p>
+        </div>
+        <div className="flex flex-col sm:flex-row gap-3 justify-center">
+          <Button variant="outline" onClick={onClose} className="border-border">
+            {t("registrationWizard.result.close")}
+          </Button>
+          <Button onClick={onRetry} className="btn-primary font-bold">
             <RotateCcw className="w-4 h-4 mr-2" />
             {t("registrationWizard.result.retry")}
           </Button>

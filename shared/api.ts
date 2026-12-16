@@ -409,6 +409,9 @@ export interface EventCategory {
   max_age?: number;
   waitlist_enabled?: boolean | number;
   sort_order: number;
+  /** Category sales window (price stages such as Preventa); null = follows the event window. */
+  registration_opens_at?: string | null;
+  registration_closes_at?: string | null;
 }
 
 export interface EventRegistrationField {
@@ -1733,6 +1736,9 @@ export interface StaffEventCategoryInput {
   difficulty?: string | null;
   waitlist_enabled?: boolean;
   sort_order?: number;
+  /** Stage window: form holds `YYYY-MM-DDTHH:mm` local; API receives an ISO instant (UTC). */
+  registration_opens_at?: string | null;
+  registration_closes_at?: string | null;
 }
 
 export interface AdminAthleteDetail extends AdminAthleteRow {

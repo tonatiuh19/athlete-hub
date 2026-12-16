@@ -211,18 +211,29 @@ export function buildMarketplaceEventSelect(registrationCountSql: string): strin
   `;
 }
 
-/** Athlete-facing minimum category total (pass-through includes service fee). */
-export const MARKETPLACE_MIN_PRICE_JOIN_SQL = `
-    LEFT JOIN (
-      SELECT ec.event_id,
-        MIN(
-          CASE
+/** Athlete-facing category total (pass-through includes service fee). */
+const CATEGORY_ATHLETE_TOTAL_SQL = `CASE
             WHEN COALESCE(e_fp.fee_presentation, o_fp.fee_presentation, 'pass_through') = 'absorb_all'
             THEN ec.price_cents
             ELSE ec.price_cents + ROUND(
               ec.price_cents * COALESCE(e_fp.service_fee_percent, o_fp.service_fee_percent, 11) / 100
             )
-          END
+          END`;
+
+/**
+ * Athlete-facing minimum category total. Price stages (a "Preventa" category whose own
+ * registration_closes_at has passed) no longer count, so cards show the price athletes can
+ * still buy; when every category has closed it falls back to the lowest overall.
+ */
+export const MARKETPLACE_MIN_PRICE_JOIN_SQL = `
+    LEFT JOIN (
+      SELECT ec.event_id,
+        COALESCE(
+          MIN(CASE
+            WHEN ec.registration_closes_at IS NULL OR ec.registration_closes_at > UTC_TIMESTAMP()
+            THEN ${CATEGORY_ATHLETE_TOTAL_SQL}
+          END),
+          MIN(${CATEGORY_ATHLETE_TOTAL_SQL})
         ) AS from_price_cents
       FROM event_categories ec
       INNER JOIN events e_fp ON e_fp.id = ec.event_id
