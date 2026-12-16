@@ -297,7 +297,9 @@
       "walletSection": "Passes you hold for others",
       "mpReturnSuccess": "Mercado Pago payment received — refreshing your registrations…",
       "mpReturnPending": "Payment is pending (e.g. OXXO). Your registration confirms after Mercado Pago notifies us.",
-      "mpReturnFailure": "Mercado Pago payment was not completed. You can try again from the event page."
+      "mpReturnFailure": "Mercado Pago payment was not completed. You can try again from the event page.",
+      "answersTitle": "Your registration answers",
+      "answersContactOrganizer": "Need to fix something? Contact the organizer."
     },
     "waitlist": {
       "title": "Waitlist",
@@ -394,6 +396,16 @@
         "phoneMax": "Phone max 20 characters",
         "dateFormat": "Use YYYY-MM-DD format",
         "countryFormat": "Use a 2-letter country code"
+      },
+      "eligibilityConflictTitle": "We couldn't save this change",
+      "eligibilityConflict": "Your registration for \"{{event}}\" ({{category}}) requires {{rule}}. Contact the event organizer to change your category before updating this information.",
+      "eligibilityRule": {
+        "femaleOnly": "women only",
+        "maleOnly": "men only",
+        "ageRange": "ages {{min}}–{{max}} on race day",
+        "ageMin": "age {{min}}+ on race day",
+        "ageMax": "age {{max}} or younger on race day",
+        "generic": "a specific age or gender"
       }
     },
     "paymentMethods": {
@@ -1406,7 +1418,7 @@
         "courseDistance": "Course: {{km}} km mapped",
         "waiverRequired": "Waivers required ({{count}} configured)",
         "waiverOptional": "Waivers not required",
-        "categoryPricePassThrough": "${{inscription}} · ${{total}} athlete total",
+        "categoryPricePassThrough": "Page: ${{inscription}} + service fee · athlete pays at checkout: ${{total}}",
         "categoryPriceAbsorb": "${{price}} final",
         "close": "Back to editing",
         "confirmPublish": "Confirm & publish",
@@ -1540,7 +1552,7 @@
       "categoryPriceSticker": "Public sticker price (MXN)",
       "categoryPriceHintPassThrough": "Athletes pay this amount plus the platform service fee at checkout.",
       "categoryPriceHintAbsorb": "Athletes pay exactly this amount. Fee and illustrative IVA are deducted from your net.",
-      "categoryListPricePassThrough": "${{inscription}} inscription · ${{total}} athlete total",
+      "categoryListPricePassThrough": "Page shows ${{inscription}} + service fee · athlete pays at checkout: ${{total}}",
       "categoryListPriceAbsorb": "${{price}} final athlete price",
       "fieldHero": "Hero image URL",
       "fieldShortDesc": "Short description",
@@ -2461,6 +2473,13 @@
       "checkIn": "Check in",
       "checkedInAt": "Checked in {{date}}",
       "copyQr": "Copy QR",
+      "resendConfirmation": "Resend confirmation",
+      "resendSending": "Sending…",
+      "resendSuccess": "Confirmation email resent to {{email}}",
+      "resendErrorTitle": "Couldn't resend the confirmation",
+      "resendFailed": "The confirmation email could not be sent. Please try again.",
+      "resendRateLimited": "A confirmation email was just sent. Try again in {{seconds}} s.",
+      "resendNotConfirmed": "Only confirmed registrations can receive a confirmation email.",
       "boughtBy": "Bought by",
       "orderMates": "Others in this order",
       "refundHistory": "Refund history",
@@ -2480,7 +2499,27 @@
       "waiverAcceptedCheckbox": "Accepted via checkbox",
       "modeLabel": "Registration type",
       "bulkBibSkipped": "{{count}} row(s) were not imported:",
-      "bulkBibSuccess_one": "Updated 1 bib"
+      "bulkBibSuccess_one": "Updated 1 bib",
+      "athleteDataSection": "Athlete data",
+      "athleteName": "Name",
+      "athleteOwnedLegend": "Name and email belong to the athlete's account and only they can change them from their profile in Mi Triboo.",
+      "athleteProfileDataLegend": "Gender and date of birth are also athlete profile data.",
+      "editAnswers": "Edit answers",
+      "saveAnswers": "Save answers",
+      "answersEmpty": "No answers recorded for this registration.",
+      "answerEditedAt": "Edited by staff · {{date}}",
+      "answersNotifyAthlete": "Email the athlete an updated confirmation",
+      "answersNotifyAthleteHint": "Includes their QR pass and the corrected answers.",
+      "answersSaved": "Answers updated",
+      "answersNoChanges": "No changes to save",
+      "answersEmailSent": "Updated confirmation sent to {{email}}",
+      "answersEmailFailed": "Saved, but the updated email could not be sent. Use “Resend confirmation”.",
+      "answersSaveErrorTitle": "Could not save answers",
+      "answersSaveFailed": "Something went wrong saving the answers. Try again.",
+      "answersInvalid": "Some answers are invalid. Review the highlighted fields.",
+      "answersFieldInvalid": "Invalid value for this field",
+      "answersForbidden": "You don't have permission to edit this registration.",
+      "athleteEmailShort": "Email"
     },
     "finance": {
       "title": "Payments",
@@ -2670,7 +2709,7 @@
       "syncStatus": "Refresh status",
       "completeTribooFirst": "Confirm contact details and accept Triboo terms before continuing verification.",
       "feeCalculatorTitle": "Fee calculator",
-      "feeCalculatorHint": "All amounts include IVA. Athletes pay inscription + service fee.",
+      "feeCalculatorHint": "All amounts include IVA. The event page shows the ticket price + “service fee”; the athlete pays ticket + fees, itemized at checkout.",
       "feeCalculatorHintAbsorb": "Public sticker price includes IVA. Service fee and illustrative IVA are deducted from your net.",
       "feePresentationTitle": "Absorb fees in public price",
       "feePresentationHint": "When enabled, athletes pay only your list price. Platform fee and illustrative IVA are deducted from your net.",
@@ -2691,7 +2730,7 @@
       "samplePriceLabel": "Sample inscription",
       "lineInscription": "Inscription (IVA incl.)",
       "lineServiceFee": "Service fee ({{percent}}%, IVA incl.)",
-      "lineAthleteTotal": "Athlete pays",
+      "lineAthleteTotal": "Athlete pays at checkout",
       "lineOrganizerReceives": "You receive per registration",
       "linePlatformFee": "Triboo fee per registration",
       "ivaBreakdownToggle": "Show illustrative IVA breakdown",
@@ -4410,6 +4449,7 @@
       "paymentNotFound": "Payment not found",
       "checkoutNotFound": "Checkout not found",
       "checkoutOutdated": "This checkout session is outdated. Please start again.",
+      "finalizeInProgress": "Your payment was received and your registration is still being finalized. Please try again in a moment.",
       "checkoutExpired": "Checkout session expired — please start again",
       "sponsorNotFound": "Sponsor not found",
       "resultNotFound": "Result not found",
@@ -4490,7 +4530,9 @@
       "preferredThemeInvalid": "Invalid theme. Use light, dark or system.",
       "organizerSuspended": "This organization is suspended. Contact Triboo Sport support to restore access.",
       "organizerArchived": "This organization was archived and no longer has access. Contact Triboo Sport support.",
-      "discountCodeInUse": "This discount code is being used in another checkout right now. Try again in a few minutes."
+      "discountCodeInUse": "This discount code is being used in another checkout right now. Try again in a few minutes.",
+      "registrationAnswersInvalid": "Some registration answers are invalid. Review the highlighted fields.",
+      "profileChangeBreaksEligibility": "This change would make you ineligible for a registration you already have. Contact the event organizer to change your category first."
     },
     "success": {
       "verificationCodeSent": "Verification code sent.",
@@ -4641,5 +4683,26 @@
     },
     "footerLink": "Pricing",
     "seePricing": "See pricing & commission calculator"
+  },
+  "eventPrice": {
+    "serviceFeeNote": "+ service fee",
+    "ticketPrice": "Ticket",
+    "free": "Free"
+  },
+  "checkoutBreakdown": {
+    "ticketPrice": "Ticket price",
+    "ticketsPrice": "Tickets ({{count}})",
+    "tribooFee": "Triboo service fee",
+    "processingFee": "Payment processing ({{method}})",
+    "processingFeeGeneric": "Payment processing",
+    "serviceFee": "Service fee",
+    "discount": "Discount",
+    "total": "Total to pay",
+    "feesIncludeIva": "Fees include IVA.",
+    "methods": {
+      "card": "card",
+      "oxxo": "OXXO",
+      "spei": "SPEI"
+    }
   }
 }

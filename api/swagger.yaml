@@ -1135,7 +1135,13 @@ paths:
         "400":
           description: Validation error
         "409":
-          description: Phone already in use
+          description: |
+            `phone_in_use` — phone already in use, or
+            `profile_change_breaks_eligibility` — the new gender / date_of_birth would leave the
+            athlete outside the age/gender rules of a category they hold an active (confirmed,
+            event not yet over) registration in. Body includes `conflicts[]` with
+            registration_id, event_title, category_name, reason (age|gender|missing_profile),
+            min_age, max_age, gender_restriction. Athlete must contact the organizer.
 
   /athlete/preferences:
     patch:
@@ -1173,7 +1179,11 @@ paths:
         - bearerAuth: []
       responses:
         "200":
-          description: Registrations list (includes order_id / managed / claim-pending flags)
+          description: |
+            Registrations list (includes order_id / managed / claim-pending flags). Each item also
+            carries athlete_first_name / athlete_last_name, `answers` (read-only registration
+            answers: [{label, value}], file fields omitted) and organizer_name / organizer_email /
+            organizer_phone so the athlete can ask the organizer for corrections.
 
   /athlete/order-wallets:
     get:
@@ -3583,6 +3593,123 @@ paths:
         "200":
           description: Registration cancelled
 
+  /organizer/events/{eventId}/registrations/{registrationId}/resend-confirmation:
+    post:
+      tags: [Organizer]
+      summary: Resend the registration confirmation email
+      description: |
+        Requires registration ops role (owner, organizer, operations, timing) on an event of the caller's organizer.
+        Only confirmed registrations. Rate limited to one confirmation email per registration
+        every 60 seconds (any send counts, including the automatic one after payment).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: registrationId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Email sent
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  sent:
+                    type: boolean
+                  email:
+                    type: string
+                    nullable: true
+                    description: Address the email was sent to
+        "400":
+          description: Invalid id
+        "403":
+          description: Member role lacks registration ops permission
+        "404":
+          description: Event not accessible or registration not in this event (`registration_not_found`)
+        "409":
+          description: Registration is not confirmed (`registration_not_confirmed`)
+        "429":
+          description: Rate limited (`resend_rate_limited`, `retryAfterSeconds`, `Retry-After` header)
+        "502":
+          description: Email provider failed (`email_send_failed`)
+
+  /organizer/events/{eventId}/registrations/{registrationId}/field-values:
+    put:
+      tags: [Organizer]
+      summary: Edit a registration's answers (custom registration fields) after purchase
+      description: |
+        Organizer with registration ops role (owner, organizer, operations, timing) on own events only. Anytime, no cutoff. Editable fields = active, non-file
+        fields visible for the registration's category (see `editable_fields` in the registration
+        detail). Validated like checkout (required, select options, number, date YYYY-MM-DD).
+        Keys omitted are unchanged; empty value on an optional field clears it. Name, email,
+        gender and date of birth belong to the athlete account and are NOT editable here.
+        Writes an `audit_logs` row (`registration.answers_updated`, before/after) when anything
+        changed. With `notify_athlete` (default true) and a confirmed registration, the athlete
+        gets an updated confirmation email (forced send, QR pass + PDF).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: registrationId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [values]
+              properties:
+                values:
+                  type: object
+                  description: field_key → value (string; boolean for checkbox; null clears)
+                  additionalProperties: true
+                notify_athlete:
+                  type: boolean
+                  default: true
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  changed_keys:
+                    type: array
+                    items:
+                      type: string
+                  email_sent:
+                    type: boolean
+                  email_error:
+                    type: string
+                    nullable: true
+        "400":
+          description: Invalid id or `registration_answers_invalid` (with `field_errors` keyed by field_key)
+        "403":
+          description: Caller lacks registration ops permission for this event
+        "404":
+          description: Event not accessible or registration not in this event (`registration_not_found`)
+
   /organizer/events/{eventId}/registrations/bulk-bib:
     post:
       tags: [Organizer]
@@ -4453,6 +4580,123 @@ paths:
         "200":
           description: Bib assigned
 
+  /admin/events/{eventId}/registrations/{registrationId}/field-values:
+    put:
+      tags: [Admin]
+      summary: Edit a registration's answers (custom registration fields) after purchase
+      description: |
+        Platform admin, any event. Anytime, no cutoff. Editable fields = active, non-file
+        fields visible for the registration's category (see `editable_fields` in the registration
+        detail). Validated like checkout (required, select options, number, date YYYY-MM-DD).
+        Keys omitted are unchanged; empty value on an optional field clears it. Name, email,
+        gender and date of birth belong to the athlete account and are NOT editable here.
+        Writes an `audit_logs` row (`registration.answers_updated`, before/after) when anything
+        changed. With `notify_athlete` (default true) and a confirmed registration, the athlete
+        gets an updated confirmation email (forced send, QR pass + PDF).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: registrationId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [values]
+              properties:
+                values:
+                  type: object
+                  description: field_key → value (string; boolean for checkbox; null clears)
+                  additionalProperties: true
+                notify_athlete:
+                  type: boolean
+                  default: true
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  changed_keys:
+                    type: array
+                    items:
+                      type: string
+                  email_sent:
+                    type: boolean
+                  email_error:
+                    type: string
+                    nullable: true
+        "400":
+          description: Invalid id or `registration_answers_invalid` (with `field_errors` keyed by field_key)
+        "403":
+          description: Caller lacks registration ops permission for this event
+        "404":
+          description: Event not accessible or registration not in this event (`registration_not_found`)
+
+  /admin/events/{eventId}/registrations/{registrationId}/resend-confirmation:
+    post:
+      tags: [Admin]
+      summary: Resend the registration confirmation email
+      description: |
+        Admin variant of the organizer endpoint (any event).
+        Only confirmed registrations. Rate limited to one confirmation email per registration
+        every 60 seconds (any send counts, including the automatic one after payment).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: registrationId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Email sent
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  sent:
+                    type: boolean
+                  email:
+                    type: string
+                    nullable: true
+                    description: Address the email was sent to
+        "400":
+          description: Invalid id
+        "403":
+          description: Member role lacks registration ops permission
+        "404":
+          description: Event not accessible or registration not in this event (`registration_not_found`)
+        "409":
+          description: Registration is not confirmed (`registration_not_confirmed`)
+        "429":
+          description: Rate limited (`resend_rate_limited`, `retryAfterSeconds`, `Retry-After` header)
+        "502":
+          description: Email provider failed (`email_send_failed`)
+
   /admin/events/{eventId}/registrations/{registrationId}/cancel:
     patch:
       tags: [Admin]
@@ -4700,7 +4944,7 @@ paths:
               type: object
       responses:
         "200":
-          description: Webhook received (or duplicate safely skipped)
+          description: Webhook received (or already-processed duplicate safely skipped)
           content:
             application/json:
               schema:
@@ -4714,6 +4958,13 @@ paths:
                     type: boolean
         "400":
           description: Invalid signature
+        "409":
+          description: |
+            Another delivery of the same event is still being processed (`duplicate_in_flight`).
+            Non-2xx on purpose so Stripe retries; a `processing` row older than 60s (its function
+            was killed) is re-claimed on the next delivery.
+        "500":
+          description: Handler failed (event marked failed; Stripe retries)
         "503":
           description: Webhook not configured
 
@@ -6428,6 +6679,7 @@ components:
             processorFeeCents: { type: integer }
             processorFeeIvaCents: { type: integer }
             processor: { type: string, enum: [stripe, mercadopago] }
+            method: { type: string, enum: [card, oxxo, spei], description: "Payment method the processor fees were computed for (labels the checkout line, e.g. tarjeta / OXXO)." }
     EventCategoryPricing:
       type: object
       properties:

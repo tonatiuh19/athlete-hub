@@ -19,7 +19,9 @@ import EventRichSections from "@/components/events/EventRichSections";
 import PriceTierLadder from "@/components/events/PriceTierLadder";
 import PriceTierPreviewPanel from "@/components/staff/PriceTierPreviewPanel";
 import { collapsePriceTiers, isTierPriceHidden, priceTierItemStatus, type PriceTierItem } from "@shared/priceTiers";
-import { categoriesForFromPrice, getCategoryWindowStatus } from "@shared/eventLifecycle";
+import { getCategoryWindowStatus } from "@shared/eventLifecycle";
+import { minFromPriceCents, showsServiceFeeNote } from "@shared/eventPriceDisplay";
+import CategoryPriceBlock, { useTicketPriceFormatter } from "@/components/events/CategoryPriceBlock";
 import { Button } from "@/components/ui/button";
 import type { EventCreatePreviewData } from "@/components/staff/event-create/types";
 import type { EventCreatePreviewDevice } from "@/components/staff/event-create/types";
@@ -61,6 +63,7 @@ export default function EventPublicPagePreview({
   className,
 }: EventPublicPagePreviewProps) {
   const { t, i18n } = useTranslation();
+  const formatTicketPrice = useTicketPriceFormatter();
   const isDesktopLayout = device === "desktop";
 
   // Price tiers: the preview shows what athletes see (one card per group) at `viewAtMs`
@@ -105,27 +108,19 @@ export default function EventPublicPagePreview({
     .join(", ");
   const locationSecondary = data.locationName?.trim() || null;
 
-  // Same rule as the public page: from-price over what athletes can buy at that moment.
-  const minPrice = useMemo(() => {
-    const prices = categoriesForFromPrice(
-      categoryItems.map((i) => i.category),
-      effectiveNowMs,
-    )
-      .map((c) => c.price_cents)
-      .filter((p) => p > 0);
-    if (prices.length === 0) return Infinity;
-    return Math.min(...prices);
-  }, [categoryItems, effectiveNowMs]);
-
+  // Same helper as the live page (and marketplace): ticket list price, closed stages and
+  // future tiers excluded; pass_through adds the "+ service fee" note.
+  const minPriceCents = useMemo(
+    () => minFromPriceCents(data.categories, effectiveNowMs),
+    [data.categories, effectiveNowMs],
+  );
   const minPriceLabel =
-    Number.isFinite(minPrice) && minPrice !== Infinity
-      ? formatPriceMxn(minPrice, i18n.language)
-      : data.categories.length > 0
-        ? t("eventDetail.freeOrTbd")
-        : t("staffPortal.eventCreate.preview.priceTbd");
-
-  const fromLabelVisible =
-    Number.isFinite(minPrice) && minPrice !== Infinity && minPrice > 0;
+    minPriceCents != null
+      ? formatPriceMxn(minPriceCents, i18n.language)
+      : t("staffPortal.eventCreate.preview.priceTbd");
+  const fromLabelVisible = minPriceCents != null;
+  const fromFeeNote =
+    minPriceCents != null && showsServiceFeeNote(data.feePresentation, minPriceCents);
 
   const hasCategories = data.categories.length > 0;
   const sponsors = data.sponsors ?? [];
@@ -154,6 +149,7 @@ export default function EventPublicPagePreview({
       startDate={startDate}
       minPriceLabel={minPriceLabel}
       fromLabelVisible={fromLabelVisible}
+      serviceFeeNote={fromFeeNote}
       canRegister={false}
       canGroupRegister={false}
       isRegistered={false}
@@ -354,26 +350,15 @@ export default function EventPublicPagePreview({
                           frozenNowMs={viewAtMs ?? undefined}
                           onElapsed={refreshTick}
                           className="mb-4"
-                          formatPrice={(tier) =>
-                            tier.price_cents > 0
-                              ? formatPriceMxn(tier.price_cents, i18n.language)
-                              : t("staffPortal.eventCreate.preview.free")
-                          }
+                          formatPrice={(tier) => formatTicketPrice(tier.price_cents)}
                         />
                       ) : null}
                       <div className="mt-auto">
-                        <div className="flex justify-between items-center gap-2 text-sm border-t border-border pt-3">
-                          <span className="text-muted-foreground shrink-0">
-                            {t("eventDetail.inscription")}
-                          </span>
-                          <span className="font-bold text-primary text-base shrink-0">
-                            {isTierPriceHidden(item)
-                              ? t("eventDetail.tiers.soon")
-                              : cat.price_cents > 0
-                                ? formatPriceMxn(cat.price_cents, i18n.language)
-                                : t("staffPortal.eventCreate.preview.free")}
-                          </span>
-                        </div>
+                        <CategoryPriceBlock
+                          listPriceCents={cat.price_cents}
+                          feePresentation={data.feePresentation}
+                          priceHidden={isTierPriceHidden(item)}
+                        />
                         <Button
                           type="button"
                           disabled
@@ -445,6 +430,7 @@ export default function EventPublicPagePreview({
                 startDate={startDate}
                 minPriceLabel={minPriceLabel}
                 fromLabelVisible={fromLabelVisible}
+                serviceFeeNote={fromFeeNote}
                 canRegister={false}
                 canGroupRegister={false}
                 isRegistered={false}

@@ -265,3 +265,29 @@ export async function waitWebhookProcessed(
 export async function payIntent(piId: string, paymentMethod = "pm_card_visa") {
   return stripe().paymentIntents.confirm(piId, { payment_method: paymentMethod });
 }
+
+/** Directory for price-display screenshots (set E2E_PRICE_SHOTS_DIR to keep them). */
+export const PRICE_SHOTS_DIR = process.env.E2E_PRICE_SHOTS_DIR ?? "test-results/prices";
+
+/**
+ * Checkout breakdown (ticket → Triboo fee → processing (method) → discount → "Total a pagar"):
+ * rows sum to the total row, which equals `expectedTotal`. Returns the visible breakdown.
+ */
+export async function expectCheckoutBreakdown(
+  dialog: Locator,
+  expectedTotal: number,
+  method: "tarjeta" | "OXXO",
+): Promise<Locator> {
+  const bd = dialog.getByTestId("checkout-breakdown").filter({ visible: true }).first();
+  await expect(bd).toBeVisible();
+  await expect(bd.getByTestId("checkout-line-ticket")).toContainText("Precio del boleto");
+  await expect(bd.getByTestId("checkout-line-triboo_fee")).toContainText("Cargo por servicio Triboo");
+  await expect(bd.getByTestId("checkout-line-processing_fee")).toContainText(`Procesamiento de pago (${method})`);
+  await expect(bd.getByTestId("checkout-line-total")).toContainText("Total a pagar");
+  await expect(bd.getByTestId("checkout-line-total")).toHaveAttribute("data-cents", String(expectedTotal));
+  const parts = await bd
+    .locator('[data-testid^="checkout-line-"]:not([data-testid="checkout-line-total"])')
+    .evaluateAll((els) => els.map((e) => Number(e.getAttribute("data-cents"))));
+  expect(parts.reduce((a, b) => a + b, 0)).toBe(expectedTotal);
+  return bd;
+}

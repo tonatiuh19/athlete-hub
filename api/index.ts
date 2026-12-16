@@ -141,6 +141,12 @@ import {
   markStripeWebhookEventFailed,
   markStripeWebhookEventProcessed,
 } from "../server/stripeWebhook.js";
+import {
+  FINALIZE_LOCK_WAIT_SECONDS,
+  isLockContentionError,
+  withShortLockWait,
+} from "../server/dbLockWait.js";
+import { claimNotificationDispatch } from "../server/notificationDispatch.js";
 import { registerPhase2Routes } from "../server/phase2.js";
 import { registerEventBroadcastRoutes } from "../server/eventBroadcasts.js";
 import { registerPublicTeamRoutes } from "../server/publicTeams.js";
@@ -184,6 +190,20 @@ import {
 } from "../server/eventWaivers.js";
 import { stampRegistrationWaiverAcceptancePdfs } from "../server/stampWaiverAcceptancePdfs.js";
 import {
+  TICKET_QR_CONTENT_ID,
+  buildRegistrationTicketPdf,
+  computeTicketPriceBreakdown,
+  parseTicketFeeParts,
+  ticketFeeRows,
+  formatTicketEventDate,
+  formatTicketLocation,
+  formatTicketMoney,
+  generateTicketQrPng,
+  ticketStrings,
+  type TicketFieldAnswer,
+  type TicketPriceBreakdown,
+} from "../server/registrationTicket.js";
+import {
   parseCheckoutPaymentMetadata,
   isGroupCheckoutMetadata,
   type CheckoutPaymentMetadata,
@@ -208,6 +228,8 @@ import {
 import {
   fetchActiveRegistrationFieldsForEvent,
   fetchRegistrationFieldsForCategory,
+  fetchRegistrationAnswersForDisplay,
+  formatRegistrationAnswerForDisplay,
   mapPublicRegistrationField,
 } from "../server/registrationFields.js";
 import {
@@ -240,7 +262,11 @@ import {
   verifyAthletePassword,
 } from "../server/password.js";
 import { validateAthletePassword } from "../shared/passwordPolicy.js";
-import { evaluateCategoryEligibility } from "../shared/categoryEligibility.js";
+import {
+  eligibilityConflictMessage,
+  evaluateCategoryEligibility,
+  findProfileChangeEligibilityConflicts,
+} from "../shared/categoryEligibility.js";
 import {
   normalizeApiDateOnly,
   type RegistrationCheckoutResponse,
@@ -1414,6 +1440,149 @@ export function buildOrganizerPayoutSetupEmail(params: {
   };
 }
 
+export type RegistrationEmailTicket = {
+  athleteFullName: string;
+  bibNumber?: string | null;
+  eventDateLabel?: string | null;
+  locationLabel?: string | null;
+  organizerName?: string | null;
+  price?: TicketPriceBreakdown | null;
+  fieldAnswers?: TicketFieldAnswer[];
+  /** cid of the inline QR PNG attachment; omitted → no QR block */
+  qrContentId?: string | null;
+  /** True when the printable PDF pass is attached */
+  pdfAttached?: boolean;
+};
+
+function registrationTicketCardHtml(opts: {
+  locale: AppLocale;
+  eventTitle: string;
+  categoryName: string;
+  registrationNumber: string;
+  ticket: RegistrationEmailTicket;
+}): string {
+  const { locale, eventTitle, categoryName, registrationNumber, ticket } = opts;
+  const t = ticketStrings(locale === "en" ? "en" : "es");
+  const label = (text: string) =>
+    `<span style="display:block;font-size:11px;text-transform:uppercase;letter-spacing:0.06em;color:${EMAIL_BRAND.textDim};">${escapeHtml(text)}</span>`;
+  const value = (text: string, size = 16) =>
+    `<span style="display:block;margin-top:3px;font-size:${size}px;font-weight:700;color:${EMAIL_BRAND.textPrimary};line-height:1.3;">${escapeHtml(text)}</span>`;
+  const cell = (l: string, v: string | null | undefined, size = 15) =>
+    v ? `<tr><td style="padding:0 0 12px;">${label(l)}${value(v, size)}</td></tr>` : "";
+
+  const showBib = Boolean(ticket.bibNumber && ticket.bibNumber !== registrationNumber);
+  const qrBlock = ticket.qrContentId
+    ? `<tr><td align="center" style="padding:20px 20px 6px;">
+        <table role="presentation" cellspacing="0" cellpadding="0" border="0" bgcolor="#FFFFFF" style="background:#FFFFFF;border-radius:14px;border:3px solid ${EMAIL_BRAND.orange};">
+          <tr><td style="padding:10px;"><img src="cid:${escapeHtml(ticket.qrContentId)}" width="200" height="200" alt="${escapeHtml(t.qrAlt)}" style="display:block;width:200px;height:200px;border:0;outline:none;text-decoration:none;"/></td></tr>
+        </table>
+        <p style="margin:10px 0 0;font-size:12px;color:${EMAIL_BRAND.textMuted};line-height:1.4;">${escapeHtml(t.qrHint)}</p>
+      </td></tr>`
+    : "";
+
+  const p = ticket.price;
+  const money = (c: number) => formatTicketMoney(c, p?.currency ?? "MXN", locale === "en" ? "en" : "es");
+  const priceRow = (l: string, v: string, strong = false) =>
+    `<tr><td style="padding:4px 0;font-size:14px;color:${strong ? EMAIL_BRAND.textPrimary : EMAIL_BRAND.textMuted};${strong ? "font-weight:700;" : ""}">${escapeHtml(l)}</td><td align="right" style="padding:4px 0;font-size:14px;white-space:nowrap;color:${EMAIL_BRAND.textPrimary};${strong ? "font-weight:800;" : ""}">${escapeHtml(v)}</td></tr>`;
+  const priceHtml = p
+    ? `<tr><td style="padding:14px 20px;border-top:1px dashed ${EMAIL_BRAND.border};">
+        ${label(t.priceHeading)}
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:6px;">
+          ${priceRow(t.registration, p.registrationCents > 0 ? money(p.registrationCents) : t.free)}
+          ${p.extrasCents > 0 ? priceRow(t.extras, money(p.extrasCents)) : ""}
+          ${ticketFeeRows(p, t).map(([l, c]) => priceRow(l, money(c))).join("")}
+          ${p.discountCents > 0 ? priceRow(t.discount, `-${money(p.discountCents)}`) : ""}
+          <tr><td colspan="2" style="padding:4px 0 0;border-top:1px solid ${EMAIL_BRAND.border};font-size:0;line-height:0;">&nbsp;</td></tr>
+          ${priceRow(t.total, money(p.totalCents), true)}
+        </table>
+      </td></tr>`
+    : "";
+
+  const answers = (ticket.fieldAnswers ?? []).filter((a) => a.value.trim());
+  const answersHtml = answers.length
+    ? `<tr><td style="padding:14px 20px;border-top:1px dashed ${EMAIL_BRAND.border};">
+        ${label(t.answersHeading)}
+        ${answers
+          .map(
+            (a) =>
+              `<p style="margin:6px 0 0;font-size:14px;color:${EMAIL_BRAND.textMuted};line-height:1.45;"><span style="color:${EMAIL_BRAND.textPrimary};font-weight:600;">${escapeHtml(a.label)}:</span> ${escapeHtml(a.value)}</p>`,
+          )
+          .join("")}
+      </td></tr>`
+    : "";
+
+  const pdfHtml = ticket.pdfAttached
+    ? `<tr><td style="padding:12px 20px;border-top:1px dashed ${EMAIL_BRAND.border};font-size:12px;color:${EMAIL_BRAND.textMuted};">&#128206; ${escapeHtml(t.pdfNote)}</td></tr>`
+    : "";
+
+  return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="${EMAIL_BRAND.black}" style="border-radius:16px;border:2px solid ${EMAIL_BRAND.orange};">
+    <tr><td bgcolor="${EMAIL_BRAND.orange}" style="padding:10px 20px;border-radius:13px 13px 0 0;background:${EMAIL_BRAND.orange};background:linear-gradient(135deg,${EMAIL_BRAND.orange} 0%,${EMAIL_BRAND.red} 100%);">
+      <span style="font-size:11px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:#FFFFFF;">${escapeHtml(t.passTitle)}</span>
+    </td></tr>
+    <tr><td style="padding:18px 20px 0;">
+      <span style="display:block;font-size:20px;font-weight:800;color:${EMAIL_BRAND.textPrimary};line-height:1.25;">${escapeHtml(eventTitle)}</span>
+    </td></tr>
+    ${qrBlock}
+    <tr><td style="padding:16px 20px 4px;">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+        ${cell(t.athlete, ticket.athleteFullName, 18)}
+        ${cell(t.category, categoryName, 16)}
+        <tr><td style="padding:0 0 12px;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>
+            <td valign="top" width="50%" style="padding:0 8px 0 0;">${label(t.folio)}${value(registrationNumber, 15)}</td>
+            ${showBib ? `<td valign="top" width="50%" style="padding:0;">${label(t.bib)}${value(String(ticket.bibNumber), 22)}</td>` : "<td></td>"}
+          </tr></table>
+        </td></tr>
+        ${cell(t.date, ticket.eventDateLabel, 14)}
+        ${cell(t.location, ticket.locationLabel, 14)}
+        ${cell(t.organizer, ticket.organizerName, 14)}
+      </table>
+    </td></tr>
+    ${priceHtml}${answersHtml}${pdfHtml}
+  </table>`;
+}
+
+function registrationTicketText(opts: {
+  locale: AppLocale;
+  eventTitle: string;
+  categoryName: string;
+  registrationNumber: string;
+  ticket: RegistrationEmailTicket;
+}): string {
+  const { locale, eventTitle, categoryName, registrationNumber, ticket } = opts;
+  const loc = locale === "en" ? "en" : "es";
+  const t = ticketStrings(loc);
+  const lines: string[] = [
+    `== ${t.passTitle.toUpperCase()} ==`,
+    eventTitle,
+    `${t.athlete}: ${ticket.athleteFullName}`,
+    `${t.category}: ${categoryName}`,
+    `${t.folio}: ${registrationNumber}`,
+  ];
+  if (ticket.bibNumber && ticket.bibNumber !== registrationNumber) lines.push(`${t.bib}: ${ticket.bibNumber}`);
+  if (ticket.eventDateLabel) lines.push(`${t.date}: ${ticket.eventDateLabel}`);
+  if (ticket.locationLabel) lines.push(`${t.location}: ${ticket.locationLabel}`);
+  if (ticket.organizerName) lines.push(`${t.organizer}: ${ticket.organizerName}`);
+  const p = ticket.price;
+  if (p) {
+    const m = (c: number) => formatTicketMoney(c, p.currency, loc);
+    lines.push("", `${t.priceHeading}:`);
+    lines.push(`  ${t.registration}: ${p.registrationCents > 0 ? m(p.registrationCents) : t.free}`);
+    if (p.extrasCents > 0) lines.push(`  ${t.extras}: ${m(p.extrasCents)}`);
+    for (const [l, c] of ticketFeeRows(p, t)) lines.push(`  ${l}: ${m(c)}`);
+    if (p.discountCents > 0) lines.push(`  ${t.discount}: -${m(p.discountCents)}`);
+    lines.push(`  ${t.total}: ${m(p.totalCents)}`);
+  }
+  const answers = (ticket.fieldAnswers ?? []).filter((a) => a.value.trim());
+  if (answers.length) {
+    lines.push("", `${t.answersHeading}:`);
+    for (const a of answers) lines.push(`  ${a.label}: ${a.value}`);
+  }
+  if (ticket.qrContentId) lines.push("", t.qrHint);
+  if (ticket.pdfAttached) lines.push(t.pdfNote);
+  return lines.join("\n");
+}
+
 export function buildRegistrationConfirmedEmail(params: {
   locale: AppLocale;
   firstName: string;
@@ -1441,6 +1610,11 @@ export function buildRegistrationConfirmedEmail(params: {
   /** True only when stamped acceptance PDF bytes were produced for attach */
   waiverAcceptanceAttached?: boolean;
   organizerName?: string | null;
+  /**
+   * Pass-style ticket card. When present the email renders the QR (inline CID image, never a
+   * URL/data URI), full name, bib, date/location, price breakdown and registration answers.
+   */
+  ticket?: RegistrationEmailTicket | null;
 }): { subject: string; html: string; text: string } {
   const {
     locale,
@@ -1455,6 +1629,7 @@ export function buildRegistrationConfirmedEmail(params: {
     acceptedWaiverTitles = [],
     waiverAcceptanceAttached = false,
     organizerName = null,
+    ticket = null,
   } = params;
   const s = emailStrings(locale);
   const simPrefix = isSimulation ? simulationEmailSubjectPrefix(locale) : "";
@@ -1549,11 +1724,21 @@ export function buildRegistrationConfirmedEmail(params: {
     ${simBanner}
     <p style="margin:0 0 12px;font-size:17px;">${escapeHtml(interpolateEmail(s.registrationConfirmed.greeting, { name: firstName }))}</p>
     <p style="margin:0 0 20px;color:${EMAIL_BRAND.textMuted};">${escapeHtml(s.registrationConfirmed.intro)}</p>
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="${EMAIL_BRAND.black}" style="border-radius:12px;border:1px solid ${EMAIL_BRAND.orange};">
+    ${
+      ticket
+        ? registrationTicketCardHtml({
+            locale,
+            eventTitle,
+            categoryName,
+            registrationNumber,
+            ticket,
+          })
+        : `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="${EMAIL_BRAND.black}" style="border-radius:12px;border:1px solid ${EMAIL_BRAND.orange};">
       ${detailRow(s.registrationConfirmed.eventLabel, eventTitle)}
       ${detailRow(s.registrationConfirmed.categoryLabel, categoryName)}
       ${detailRow(s.registrationConfirmed.folioLabel, registrationNumber)}
-    </table>${extrasHtml}${waiverHtml}`;
+    </table>`
+    }${extrasHtml}${waiverHtml}`;
 
   const guestClaimHtml = guestClaimUrl
     ? `<p style="margin:20px 0 0;color:${EMAIL_BRAND.textMuted};font-size:14px;line-height:1.5;">${escapeHtml(s.registrationConfirmed.guestClaimIntro)}</p>`
@@ -1602,10 +1787,19 @@ export function buildRegistrationConfirmedEmail(params: {
       bodyHtml: bodyHtml + guestClaimHtml,
       cta: guestClaimUrl
         ? { label: s.registrationConfirmed.guestClaimCta, url: guestClaimUrl }
-        : { label: s.registrationConfirmed.cta, url: regUrl },
+        : {
+            label: ticket
+              ? ticketStrings(locale === "en" ? "en" : "es").cta
+              : s.registrationConfirmed.cta,
+            url: regUrl,
+          },
       appUrl,
     }),
-    text: `${isSimulation ? (locale === "en" ? "[SIM TEST] " : "[SIM PRUEBA] ") : ""}${interpolateEmail(s.registrationConfirmed.greeting, { name: firstName })}\n\n${eventTitle} — ${categoryName}\n${registrationNumber}${extrasText}${waiverText}\n\n${tribooDisclaimer}${guestClaimUrl ? `\n\n${s.registrationConfirmed.guestClaimIntro}\n${guestClaimUrl}` : ""}`,
+    text: `${isSimulation ? (locale === "en" ? "[SIM TEST] " : "[SIM PRUEBA] ") : ""}${interpolateEmail(s.registrationConfirmed.greeting, { name: firstName })}\n\n${s.registrationConfirmed.intro}\n\n${
+      ticket
+        ? registrationTicketText({ locale, eventTitle, categoryName, registrationNumber, ticket })
+        : `${eventTitle} — ${categoryName}\n${registrationNumber}`
+    }${extrasText}${waiverText}${ticket && !guestClaimUrl ? `\n\n${ticketStrings(locale === "en" ? "en" : "es").cta}: ${regUrl}` : ""}\n\n${tribooDisclaimer}${guestClaimUrl ? `\n\n${s.registrationConfirmed.guestClaimIntro}\n${guestClaimUrl}` : ""}`,
   };
 }
 
@@ -1686,6 +1880,12 @@ export function buildWaiverAcceptanceUpdatedEmail(params: {
   };
 }
 
+function groupPassesNote(locale: AppLocale): string {
+  return locale === "en"
+    ? "Each participant with an email on file gets their own confirmation with a check-in QR pass (PDF attached). All passes are also in Mi Triboo."
+    : "Cada participante con correo registrado recibe su propia confirmación con su pase QR de check-in (PDF adjunto). Todos los pases también están en Mi Triboo.";
+}
+
 export function buildGroupOrderSummaryEmail(params: {
   locale: AppLocale;
   firstName: string;
@@ -1697,6 +1897,7 @@ export function buildGroupOrderSummaryEmail(params: {
     categoryName: string;
     registrationNumber: string;
     totalCents: number;
+    bibNumber?: string | null;
   }>;
   appUrl: string;
   /** Passes the purchaser should hold at the gate */
@@ -1730,7 +1931,7 @@ export function buildGroupOrderSummaryEmail(params: {
         const isLast = index === participants.length - 1;
         return `<tr><td style="padding:12px 20px;${isLast ? "" : `border-bottom:1px solid ${EMAIL_BRAND.border};`}">
           <p style="margin:0;font-size:15px;font-weight:600;color:${EMAIL_BRAND.textPrimary};">${escapeHtml(p.label)}</p>
-          <p style="margin:4px 0 0;font-size:13px;color:${EMAIL_BRAND.textMuted};">${escapeHtml(p.categoryName)} · #${escapeHtml(p.registrationNumber)}</p>
+          <p style="margin:4px 0 0;font-size:13px;color:${EMAIL_BRAND.textMuted};">${escapeHtml(p.categoryName)} · #${escapeHtml(p.registrationNumber)}${p.bibNumber && p.bibNumber !== p.registrationNumber ? ` · ${escapeHtml(ticketStrings(locale === "en" ? "en" : "es").bib)} ${escapeHtml(p.bibNumber)}` : ""}</p>
           <p style="margin:4px 0 0;font-size:13px;color:${EMAIL_BRAND.textMuted};">${escapeHtml(formatMxn(p.totalCents))}</p>
         </td></tr>`;
       })
@@ -1750,6 +1951,7 @@ export function buildGroupOrderSummaryEmail(params: {
       ${detailRow(s.groupOrderSummary.totalLabel, formatMxn(totalCents))}
     </table>
     ${participantsHtml}
+    <p style="margin:16px 0 0;font-size:13px;color:${EMAIL_BRAND.textMuted};line-height:1.5;">${escapeHtml(groupPassesNote(locale))}</p>
     ${walletHtml}
   `;
 
@@ -1758,7 +1960,8 @@ export function buildGroupOrderSummaryEmail(params: {
       (p) =>
         `- ${p.label} — ${p.categoryName} (#${p.registrationNumber}) — ${formatMxn(p.totalCents)}`,
     )
-    .join("\n");
+    .join("\n")
+    .concat(`\n\n${groupPassesNote(locale)}`);
 
   return {
     subject: `${simPrefix}${s.subjects.groupOrderSummary}`,
@@ -2204,6 +2407,17 @@ async function queueAthletePasswordReset(
 
 let prodPool: Pool | null = null;
 
+/**
+ * 2 per Vercel instance (TiDB Serverless connection budget). Concurrent requests share one
+ * instance (and pool), so code must never hold a pooled connection while waiting for another one.
+ * DB_POOL_CONNECTION_LIMIT overrides it, e.g. the E2E dev server runs with 2 to mirror prod.
+ */
+function resolvePoolConnectionLimit(): number {
+  const override = Number(process.env.DB_POOL_CONNECTION_LIMIT);
+  if (Number.isInteger(override) && override > 0) return override;
+  return IS_VERCEL ? 2 : 10;
+}
+
 function initProdPool(): Pool {
   if (prodPool) return prodPool;
   prodPool = mysql.createPool({
@@ -2214,7 +2428,7 @@ function initProdPool(): Pool {
     database: process.env.DB_NAME,
     ssl: { rejectUnauthorized: true },
     waitForConnections: true,
-    connectionLimit: IS_VERCEL ? 2 : 10,
+    connectionLimit: resolvePoolConnectionLimit(),
     queueLimit: 0,
     timezone: "+00:00",
     enableKeepAlive: true,
@@ -2897,11 +3111,7 @@ async function sendEmail(opts: {
   subject: string;
   html: string;
   text?: string;
-  attachments?: Array<{
-    filename: string;
-    content: Buffer | Uint8Array;
-    contentType?: string;
-  }>;
+  attachments?: EmailAttachment[];
 }) {
   if (isTestMode()) {
     pushCapturedTestEmail(opts);
@@ -2923,6 +3133,7 @@ async function sendEmail(opts: {
       filename: a.filename,
       content: Buffer.isBuffer(a.content) ? a.content : Buffer.from(a.content),
       contentType: a.contentType ?? "application/pdf",
+      ...(a.contentId ? { contentId: a.contentId } : {}),
     })),
   });
   if (error) throw new Error(error.message);
@@ -4024,6 +4235,7 @@ async function buildCheckoutResponseForPayment(
                 processor: (pay.provider === "mercadopago" ? "mercadopago" : "stripe") as
                   | "stripe"
                   | "mercadopago",
+                method: meta.paymentMethod ?? "card",
               }
             : null,
         }
@@ -4222,15 +4434,143 @@ async function refundOrphanSucceededPayment(
   }
 }
 
+export type EmailAttachment = {
+  filename: string;
+  content: Buffer | Uint8Array;
+  contentType?: string;
+  /** Inline image referenced as cid:<contentId> in the HTML */
+  contentId?: string;
+};
+
+function attachmentManifest(attachments: EmailAttachment[]) {
+  return attachments.map((a) => ({
+    filename: a.filename,
+    content_type: a.contentType ?? "application/pdf",
+    inline: Boolean(a.contentId),
+    content_id: a.contentId ?? null,
+    bytes: a.content.length,
+  }));
+}
+
+/**
+ * QR (inline PNG) + printable PDF pass for one registration. Failures degrade to the plain
+ * card — a broken QR render must never block the confirmation email.
+ */
+export async function buildRegistrationTicketAssets(
+  reg: Record<string, unknown>,
+  opts: {
+    registrationId: number;
+    locale: AppLocale;
+    athleteFullName: string;
+    purchasedExtras: Array<{ total_cents: number }>;
+    fieldAnswers: TicketFieldAnswer[];
+    appUrl?: string;
+  },
+): Promise<{ ticket: RegistrationEmailTicket; attachments: EmailAttachment[] }> {
+  const loc = opts.locale === "en" ? "en" : "es";
+  const extrasCents = opts.purchasedExtras.reduce(
+    (sum, e) => sum + (Number(e.total_cents) || 0),
+    0,
+  );
+  const fieldAnswers = opts.fieldAnswers;
+  const ticket: RegistrationEmailTicket = {
+    athleteFullName: opts.athleteFullName,
+    bibNumber: reg.bib_number ? String(reg.bib_number) : null,
+    eventDateLabel: formatTicketEventDate(
+      reg.event_start_date as Date | null,
+      reg.event_timezone as string | null,
+      loc,
+    ),
+    locationLabel: formatTicketLocation({
+      name: reg.location_name as string | null,
+      address: reg.location_address as string | null,
+      city: reg.location_city as string | null,
+      state: reg.location_state as string | null,
+    }),
+    organizerName: reg.organizer_name ? String(reg.organizer_name) : null,
+    price: computeTicketPriceBreakdown({
+      currency: reg.currency as string | null,
+      priceCents: Number(reg.price_cents),
+      serviceFeeCents: Number(reg.service_fee_cents),
+      extrasCents,
+      totalCents: Number(reg.total_cents),
+      feeParts: parseTicketFeeParts(reg.payment_fee_parts_json),
+    }),
+    fieldAnswers,
+    qrContentId: null,
+    pdfAttached: false,
+  };
+  const attachments: EmailAttachment[] = [];
+  const token = String(reg.qr_code_token ?? "").trim();
+  if (!token) return { ticket, attachments };
+  try {
+    const qrPng = await generateTicketQrPng(token);
+    attachments.push({
+      filename: "qr-checkin.png",
+      content: qrPng,
+      contentType: "image/png",
+      contentId: TICKET_QR_CONTENT_ID,
+    });
+    ticket.qrContentId = TICKET_QR_CONTENT_ID;
+    try {
+      const pdf = await buildRegistrationTicketPdf(
+        {
+          locale: loc,
+          athleteFullName: ticket.athleteFullName,
+          eventTitle: String(reg.event_title),
+          categoryName: String(reg.category_name),
+          registrationNumber: String(reg.registration_number),
+          bibNumber: ticket.bibNumber,
+          eventDateLabel: ticket.eventDateLabel,
+          locationLabel: ticket.locationLabel,
+          organizerName: ticket.organizerName,
+          price: ticket.price,
+          fieldAnswers,
+          isSimulation: Number(reg.is_simulation) === 1,
+          appHost: (opts.appUrl ?? APP_URL).replace(/^https?:\/\//, "").replace(/\/$/, ""),
+        },
+        qrPng,
+      );
+      attachments.push({
+        filename: `pase-${String(reg.registration_number).replace(/[^A-Za-z0-9_-]/g, "")}.pdf`,
+        content: pdf,
+        contentType: "application/pdf",
+      });
+      ticket.pdfAttached = true;
+    } catch (err) {
+      console.error("[email:registration-confirmed] ticket PDF failed", {
+        registrationId: opts.registrationId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  } catch (err) {
+    console.error("[email:registration-confirmed] QR render failed", {
+      registrationId: opts.registrationId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+  return { ticket, attachments };
+}
+
 async function deliverRegistrationConfirmedEmail(
   registrationId: number,
   opts?: { force?: boolean },
 ): Promise<{ sent: boolean; skipped?: boolean; error?: string }> {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT r.registration_number, r.status, r.guest_claim_token, r.is_simulation,
+            r.qr_code_token, r.bib_number, r.price_cents, r.service_fee_cents, r.total_cents,
+            r.currency,
+            (SELECT JSON_OBJECT(
+                'triboo_fee_cents', p.triboo_fee_cents, 'triboo_fee_iva_cents', p.triboo_fee_iva_cents,
+                'processor_fee_cents', p.processor_fee_cents, 'processor_fee_iva_cents', p.processor_fee_iva_cents,
+                'payment_method_type', p.payment_method_type)
+               FROM payments p
+              WHERE p.registration_id = r.id AND p.status = 'succeeded' AND p.fee_plan_id IS NOT NULL
+              ORDER BY p.id DESC LIMIT 1) AS payment_fee_parts_json,
             a.id AS athlete_id, a.email AS athlete_email, a.first_name AS athlete_first_name,
             a.last_name AS athlete_last_name, a.preferred_language,
-            e.title AS event_title,
+            e.title AS event_title, e.start_date AS event_start_date, e.timezone AS event_timezone,
+            e.location_name, e.location_address, e.location_city, e.location_state,
             o.name AS organizer_name,
             ec.name AS category_name
      FROM registrations r
@@ -4256,20 +4596,27 @@ async function deliverRegistrationConfirmedEmail(
     return { sent: false, error: "Athlete email missing" };
   }
 
-  if (!opts?.force) {
-    const [alreadySent] = await pool.query<RowDataPacket[]>(
-      `SELECT id FROM notification_queue
-       WHERE channel = 'email' AND status IN ('sent', 'pending')
-         AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.type')) = 'registration_confirmed'
-         AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.registration_id')) = ?
-       LIMIT 1`,
-      [String(registrationId)],
-    );
-    if (alreadySent.length > 0) {
-      return { sent: false, skipped: true };
-    }
+  // Exactly-once across concurrent callers (confirm + webhook + retries); see claimNotificationDispatch.
+  const claim = await claimNotificationDispatch(pool, {
+    lockSql: `SELECT id FROM registrations WHERE id = ? AND status = 'confirmed' AND deleted_at IS NULL FOR UPDATE`,
+    lockParams: [registrationId],
+    type: "registration_confirmed",
+    keyField: "registration_id",
+    keyValue: registrationId,
+    recipientType: "athlete",
+    recipientId: Number(reg.athlete_id),
+    toAddress: athleteEmail,
+    payload: { registration_number: reg.registration_number },
+    force: opts?.force,
+  });
+  if ("reason" in claim) {
+    return claim.reason === "already_sent"
+      ? { sent: false, skipped: true }
+      : { sent: false, error: "Registration not found or not confirmed" };
   }
+  const queueId = claim.queueId;
 
+  try {
   const locale = resolveLocale(reg.preferred_language as string | undefined);
   const purchasedExtras = await fetchRegistrationPurchasedExtras(
     pool,
@@ -4313,6 +4660,18 @@ async function deliverRegistrationConfirmedEmail(
 
   const acceptedWaiverTitles = waiverTitleRows.map((w) => String(w.title));
 
+  const ticketAssets = await buildRegistrationTicketAssets(reg, {
+    registrationId,
+    locale,
+    athleteFullName: athleteFullName || String(reg.athlete_first_name || "Atleta"),
+    purchasedExtras,
+    fieldAnswers: await fetchRegistrationAnswersForDisplay(
+      pool,
+      registrationId,
+      locale === "en" ? "en" : "es",
+    ).catch(() => []),
+  });
+
   const mail = buildRegistrationConfirmedEmail({
     locale,
     firstName: String(reg.athlete_first_name || "Atleta"),
@@ -4326,38 +4685,33 @@ async function deliverRegistrationConfirmedEmail(
     acceptedWaiverTitles,
     waiverAcceptanceAttached: stamped.length > 0,
     organizerName: reg.organizer_name ? String(reg.organizer_name) : null,
+    ticket: ticketAssets.ticket,
   });
 
-  let queueId: number | null = null;
-  try {
-    const [ins] = await pool.query<ResultSetHeader>(
-      `INSERT INTO notification_queue (
-         recipient_type, recipient_id, channel, to_address, subject, body, status, payload_json
-       ) VALUES ('athlete', ?, 'email', ?, ?, ?, 'pending', ?)`,
-      [
-        reg.athlete_id,
-        athleteEmail,
-        mail.subject,
-        mail.text ?? mail.subject,
-        JSON.stringify({
-          type: "registration_confirmed",
-          registration_id: registrationId,
-          registration_number: reg.registration_number,
-        }),
-      ],
+    const attachments: EmailAttachment[] = [
+      ...ticketAssets.attachments,
+      ...stamped.map((s) => ({
+        filename: s.filename,
+        content: s.bytes,
+        contentType: "application/pdf",
+      })),
+    ];
+
+    // Manifest (no bytes) on the queue row: lets ops / e2e verify the QR + PDF went out.
+    await pool.query<ResultSetHeader>(
+      `UPDATE notification_queue
+       SET subject = ?, body = ?,
+           payload_json = JSON_SET(COALESCE(payload_json, JSON_OBJECT()), '$.attachments', CAST(? AS JSON))
+       WHERE id = ?`,
+      [mail.subject, mail.text ?? mail.subject, JSON.stringify(attachmentManifest(attachments)), queueId],
     );
-    queueId = ins.insertId;
 
     await sendEmail({
       to: athleteEmail,
       subject: mail.subject,
       html: mail.html,
       text: mail.text,
-      attachments: stamped.map((s) => ({
-        filename: s.filename,
-        content: s.bytes,
-        contentType: "application/pdf",
-      })),
+      attachments,
     });
 
     await pool.query<ResultSetHeader>(
@@ -4377,12 +4731,12 @@ async function deliverRegistrationConfirmedEmail(
       to: athleteEmail,
       error: message,
     });
-    if (queueId != null) {
-      await pool.query<ResultSetHeader>(
+    await pool
+      .query<ResultSetHeader>(
         `UPDATE notification_queue SET status = 'failed', error_message = ? WHERE id = ?`,
         [message.slice(0, 2000), queueId],
-      );
-    }
+      )
+      .catch(() => undefined);
     return { sent: false, error: message };
   }
 }
@@ -4441,22 +4795,29 @@ async function deliverGroupOrderSummaryEmail(
     return { sent: false, error: "Purchaser email missing" };
   }
 
-  if (!opts?.force) {
-    const [alreadySent] = await pool.query<RowDataPacket[]>(
-      `SELECT id FROM notification_queue
-       WHERE channel = 'email' AND status IN ('sent', 'pending')
-         AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.type')) = 'group_order_summary'
-         AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.order_id')) = ?
-       LIMIT 1`,
-      [String(orderId)],
-    );
-    if (alreadySent.length > 0) {
-      return { sent: false, skipped: true };
-    }
+  const claim = await claimNotificationDispatch(pool, {
+    lockSql: `SELECT id FROM registration_orders WHERE id = ? AND status = 'confirmed' FOR UPDATE`,
+    lockParams: [orderId],
+    type: "group_order_summary",
+    keyField: "order_id",
+    keyValue: orderId,
+    recipientType: "athlete",
+    recipientId: Number(order.athlete_id),
+    toAddress: purchaserEmail,
+    payload: { order_public_uuid: order.public_uuid },
+    force: opts?.force,
+  });
+  if ("reason" in claim) {
+    return claim.reason === "already_sent"
+      ? { sent: false, skipped: true }
+      : { sent: false, error: "Order not found" };
   }
+  const queueId = claim.queueId;
+
+  try {
 
   const [participants] = await pool.query<RowDataPacket[]>(
-    `SELECT r.registration_number, r.total_cents, r.guest_claim_token, r.purchaser_athlete_id, r.athlete_id,
+    `SELECT r.registration_number, r.bib_number, r.total_cents, r.guest_claim_token, r.purchaser_athlete_id, r.athlete_id,
             ec.name AS category_name,
             CONCAT(a.first_name, ' ', a.last_name) AS participant_label
      FROM registrations r
@@ -4488,31 +4849,17 @@ async function deliverGroupOrderSummaryEmail(
       categoryName: String(p.category_name),
       registrationNumber: String(p.registration_number),
       totalCents: Number(p.total_cents),
+      bibNumber: p.bib_number ? String(p.bib_number) : null,
     })),
     appUrl: APP_URL,
     walletHeldCount,
     isSimulation: Number(order.is_simulation) === 1,
   });
 
-  let queueId: number | null = null;
-  try {
-    const [ins] = await pool.query<ResultSetHeader>(
-      `INSERT INTO notification_queue (
-         recipient_type, recipient_id, channel, to_address, subject, body, status, payload_json
-       ) VALUES ('athlete', ?, 'email', ?, ?, ?, 'pending', ?)`,
-      [
-        order.athlete_id,
-        purchaserEmail,
-        mail.subject,
-        mail.text ?? mail.subject,
-        JSON.stringify({
-          type: "group_order_summary",
-          order_id: orderId,
-          order_public_uuid: order.public_uuid,
-        }),
-      ],
+    await pool.query<ResultSetHeader>(
+      `UPDATE notification_queue SET subject = ?, body = ? WHERE id = ?`,
+      [mail.subject, mail.text ?? mail.subject, queueId],
     );
-    queueId = ins.insertId;
 
     await sendEmail({
       to: purchaserEmail,
@@ -4538,12 +4885,12 @@ async function deliverGroupOrderSummaryEmail(
       to: purchaserEmail,
       error: message,
     });
-    if (queueId != null) {
-      await pool.query<ResultSetHeader>(
+    await pool
+      .query<ResultSetHeader>(
         `UPDATE notification_queue SET status = 'failed', error_message = ? WHERE id = ?`,
         [message.slice(0, 2000), queueId],
-      );
-    }
+      )
+      .catch(() => undefined);
     return { sent: false, error: message };
   }
 }
@@ -4580,16 +4927,117 @@ async function resolveConnectPaymentIds(
   }
 }
 
-async function finalizeRegistrationAfterPayment(
-  paymentPublicUuid: string,
-  pi: Stripe.PaymentIntent,
-): Promise<{
+type FinalizeRegistrationResult = {
   success: boolean;
   registration?: RowDataPacket;
   order?: ReturnType<typeof formatGroupOrderResponse>;
   error?: string;
   code?: string;
-}> {
+};
+
+/**
+ * Work that must run only AFTER the finalize transaction committed and its connection went back
+ * to the pool: network calls (Stripe, email) and queries on other pool connections.
+ *
+ * Root cause of the Dec 2026 prod timeouts: the confirm request and the payment_intent.succeeded
+ * webhook ran concurrently in one Vercel instance (pool connectionLimit 2). Each held its
+ * finalize connection while deliverRegistrationConfirmedEmail asked the pool for a second one —
+ * both connections were taken, so both requests waited on the pool queue until Vercel killed them
+ * at 30s (registration committed, email never sent, webhook row stuck in 'processing').
+ */
+type FinalizeFollowUp =
+  | { kind: "none" }
+  | { kind: "refund"; pay: RowDataPacket; reason: string }
+  | {
+      kind: "single";
+      registrationId: number;
+      paymentId: number;
+      backfillConnectIds: boolean;
+    }
+  | {
+      kind: "group";
+      registrationIds: number[];
+      orderId: number | null;
+      purchaserAthleteId: number;
+    };
+
+type FinalizeOutcome = {
+  result: FinalizeRegistrationResult;
+  followUp: FinalizeFollowUp;
+};
+
+const NO_FOLLOW_UP: FinalizeFollowUp = { kind: "none" };
+
+async function backfillConnectPaymentIds(
+  paymentId: number,
+  pi: Stripe.PaymentIntent,
+): Promise<void> {
+  const ids = await resolveConnectPaymentIds(pi);
+  if (!ids.transferId && !ids.applicationFeeId) return;
+  await pool.query<ResultSetHeader>(
+    `UPDATE payments
+     SET stripe_transfer_id = COALESCE(?, stripe_transfer_id),
+         stripe_application_fee_id = COALESCE(?, stripe_application_fee_id)
+     WHERE id = ?`,
+    [ids.transferId, ids.applicationFeeId, paymentId],
+  );
+}
+
+async function runFinalizeFollowUp(
+  outcome: FinalizeOutcome,
+  pi: Stripe.PaymentIntent,
+): Promise<FinalizeRegistrationResult> {
+  const { result, followUp } = outcome;
+  const logFail = (what: string) => (err: unknown) =>
+    console.error(`[registration] finalize follow-up failed: ${what}`, err);
+
+  if (followUp.kind === "refund") {
+    await refundOrphanSucceededPayment(followUp.pay, pi, followUp.reason);
+    return result;
+  }
+
+  if (followUp.kind === "group") {
+    for (const id of followUp.registrationIds) {
+      await deliverRegistrationConfirmedEmail(id).catch(logFail("registration email"));
+    }
+    if (followUp.orderId != null) {
+      await deliverGroupOrderSummaryEmail(
+        followUp.orderId,
+        followUp.purchaserAthleteId,
+      ).catch(logFail("group summary email"));
+    }
+    return result;
+  }
+
+  if (followUp.kind === "single") {
+    await deliverRegistrationConfirmedEmail(followUp.registrationId).catch(
+      logFail("registration email"),
+    );
+    if (followUp.backfillConnectIds) {
+      await backfillConnectPaymentIds(followUp.paymentId, pi).catch(
+        logFail("connect ids"),
+      );
+    }
+    if (result.registration) return result;
+    const [updated] = await pool.query<RowDataPacket[]>(
+      `SELECT r.public_uuid, r.registration_number, r.qr_code_token, r.status, r.total_cents,
+              ec.name AS category_name, e.title AS event_title, e.slug AS event_slug
+       FROM registrations r
+       JOIN event_categories ec ON ec.id = r.event_category_id
+       JOIN events e ON e.id = r.event_id
+       WHERE r.id = ?`,
+      [followUp.registrationId],
+    );
+    return { ...result, registration: updated[0] };
+  }
+
+  return result;
+}
+
+async function finalizeRegistrationAfterPayment(
+  paymentPublicUuid: string,
+  pi: Stripe.PaymentIntent,
+): Promise<FinalizeRegistrationResult> {
   if (pi.status !== "succeeded") {
     return {
       success: false,
@@ -4602,517 +5050,569 @@ async function finalizeRegistrationAfterPayment(
     return { success: false, error: "Payment does not match checkout" };
   }
 
+  let outcome: FinalizeOutcome | null = null;
+  for (let attempt = 1; outcome === null; attempt++) {
+    try {
+      outcome = await finalizeRegistrationInTransaction(paymentPublicUuid, pi);
+    } catch (err) {
+      if (!isLockContentionError(err)) throw err;
+      // Another request (confirm ↔ webhook) holds this payment's locks. It commits within a
+      // second, so one retry lands on the replay path and returns its registration.
+      console.error("[registration] finalize lock contention", {
+        paymentPublicUuid,
+        attempt,
+      });
+      if (attempt >= 2) {
+        return {
+          success: false,
+          error: apiErrorMessage("en", "finalize_in_progress"),
+          code: "finalize_in_progress",
+        };
+      }
+    }
+  }
+  return runFinalizeFollowUp(outcome, pi);
+}
+
+/**
+ * The finalize transaction proper. Rules (see FinalizeFollowUp): no network calls and no other
+ * pool connection while it runs; row locks are taken payment → registration/order → category;
+ * lock waits are bounded by FINALIZE_LOCK_WAIT_SECONDS (lock timeout → caller retries once).
+ */
+async function finalizeRegistrationInTransaction(
+  paymentPublicUuid: string,
+  pi: Stripe.PaymentIntent,
+): Promise<FinalizeOutcome> {
   const conn = await pool.getConnection();
   try {
-    await conn.beginTransaction();
+    return await withShortLockWait(conn, FINALIZE_LOCK_WAIT_SECONDS, async () => {
+      await conn.beginTransaction();
+      try {
+        const [payRows] = await conn.query<RowDataPacket[]>(
+          `SELECT p.*, e.slug AS event_slug, e.title AS event_title,
+                  e.registration_opens_at, e.registration_closes_at,
+                  a.email AS athlete_email, a.first_name AS athlete_first_name,
+                  a.preferred_language AS athlete_preferred_language
+           FROM payments p
+           JOIN events e ON e.id = p.event_id
+           JOIN athletes a ON a.id = p.athlete_id
+           WHERE p.public_uuid = ?
+           LIMIT 1
+           FOR UPDATE`,
+          [paymentPublicUuid],
+        );
 
-    const [payRows] = await conn.query<RowDataPacket[]>(
-      `SELECT p.*, e.slug AS event_slug, e.title AS event_title,
-              e.registration_opens_at, e.registration_closes_at,
-              a.email AS athlete_email, a.first_name AS athlete_first_name,
-              a.preferred_language AS athlete_preferred_language
-       FROM payments p
-       JOIN events e ON e.id = p.event_id
-       JOIN athletes a ON a.id = p.athlete_id
-       WHERE p.public_uuid = ?
-       LIMIT 1
-       FOR UPDATE`,
-      [paymentPublicUuid],
-    );
-
-    if (payRows.length === 0) {
-      await conn.rollback();
-      return {
-        success: false,
-        error: "Checkout not found",
-        code: "checkout_not_found",
-      };
-    }
-
-    const pay = payRows[0];
-
-    const failFinalize = async (error: string) => {
-      await conn.rollback();
-      if (pi.status === "succeeded" && !pay.registration_id) {
-        await refundOrphanSucceededPayment(pay, pi, error);
-      }
-      return { success: false as const, error };
-    };
-
-    if (pay.registration_id) {
-      const existingRegistrationId = Number(pay.registration_id);
-      // Locking (current) read: TiDB plain SELECTs read the transaction's start snapshot, taken
-      // BEFORE the payment row lock above was granted. When the client confirm races the
-      // payment_intent.succeeded webhook, the registration the other side just committed is
-      // invisible to a snapshot read — we would fall through and finalize the payment twice.
-      const [existing] = await conn.query<RowDataPacket[]>(
-        `SELECT r.public_uuid, r.registration_number, r.qr_code_token, r.status, r.total_cents,
-                ec.name AS category_name, e.title AS event_title, e.slug AS event_slug
-         FROM registrations r
-         JOIN event_categories ec ON ec.id = r.event_category_id
-         JOIN events e ON e.id = r.event_id
-         WHERE r.id = ? AND r.deleted_at IS NULL
-         FOR UPDATE`,
-        [existingRegistrationId],
-      );
-      await conn.commit();
-      if (existing.length > 0) {
-        await deliverRegistrationConfirmedEmail(existingRegistrationId);
-        return { success: true, registration: existing[0] };
-      }
-    }
-
-    if (Number(pi.amount) !== Number(pay.amount_cents)) {
-      return failFinalize("Payment amount mismatch");
-    }
-
-    const storedPiId = pay.stripe_payment_intent_id as string | null;
-    if (pay.provider !== "mercadopago" && storedPiId && storedPiId !== pi.id) {
-      return failFinalize("Payment intent mismatch");
-    }
-
-    const meta = parseCheckoutPaymentMetadata(
-      typeof pay.metadata_json === "string"
-        ? JSON.parse(pay.metadata_json as string)
-        : pay.metadata_json,
-    );
-    if (!meta) {
-      return failFinalize("Invalid checkout data");
-    }
-
-    if (isGroupCheckoutMetadata(meta)) {
-      const [[groupEventWindow]] = await conn.query<RowDataPacket[]>(
-        `SELECT start_date, end_date, registration_opens_at, registration_closes_at
-         FROM events WHERE id = ? LIMIT 1`,
-        [pay.event_id],
-      );
-      const categoryIds = [
-        ...new Set(
-          (meta.lineItems ?? [])
-            .map((li) => Number(li.categoryId))
-            .filter((id) => Number.isFinite(id) && id > 0),
-        ),
-      ];
-      if (categoryIds.length === 0) {
-        return failFinalize("Invalid group checkout categories");
-      }
-      const placeholders = categoryIds.map(() => "?").join(", ");
-      const [categoryWindows] = await conn.query<RowDataPacket[]>(
-        `SELECT id, registration_opens_at, registration_closes_at
-         FROM event_categories
-         WHERE event_id = ? AND id IN (${placeholders})`,
-        [pay.event_id, ...categoryIds],
-      );
-      const byId = new Map(
-        categoryWindows.map((c) => [Number(c.id), c] as const),
-      );
-      for (const categoryId of categoryIds) {
-        const cat = byId.get(categoryId);
-        if (!cat) {
-          return failFinalize("Category not found for group checkout");
+        if (payRows.length === 0) {
+          await conn.rollback();
+          return {
+            result: {
+              success: false,
+              error: "Checkout not found",
+              code: "checkout_not_found",
+            },
+            followUp: NO_FOLLOW_UP,
+          };
         }
-        const groupWindowErr = getRegistrationWindowError(
+
+        const pay = payRows[0];
+
+        const failFinalize = async (error: string): Promise<FinalizeOutcome> => {
+          await conn.rollback();
+          return {
+            result: { success: false, error },
+            // Refund (Stripe call) only after the connection is released.
+            followUp:
+              pi.status === "succeeded" && !pay.registration_id
+                ? { kind: "refund", pay, reason: error }
+                : NO_FOLLOW_UP,
+          };
+        };
+
+        if (pay.registration_id) {
+          const existingRegistrationId = Number(pay.registration_id);
+          // Locking (current) read: TiDB plain SELECTs read the transaction's start snapshot, taken
+          // BEFORE the payment row lock above was granted. When the client confirm races the
+          // payment_intent.succeeded webhook, the registration the other side just committed is
+          // invisible to a snapshot read — we would fall through and finalize the payment twice.
+          const [existing] = await conn.query<RowDataPacket[]>(
+            `SELECT r.public_uuid, r.registration_number, r.qr_code_token, r.status, r.total_cents,
+                    ec.name AS category_name, e.title AS event_title, e.slug AS event_slug
+             FROM registrations r
+             JOIN event_categories ec ON ec.id = r.event_category_id
+             JOIN events e ON e.id = r.event_id
+             WHERE r.id = ? AND r.deleted_at IS NULL
+             FOR UPDATE`,
+            [existingRegistrationId],
+          );
+          if (existing.length > 0) {
+            await conn.commit();
+            // Replay (confirm ↔ webhook ↔ Stripe retry): the request that created it may have been
+            // killed before its email went out — the follow-up sends it once (deduped).
+            return {
+              result: { success: true, registration: existing[0] },
+              followUp: {
+                kind: "single",
+                registrationId: existingRegistrationId,
+                paymentId: Number(pay.id),
+                backfillConnectIds:
+                  pay.provider === "stripe" &&
+                  !pay.stripe_transfer_id &&
+                  Boolean(pi.transfer_data?.destination),
+              },
+            };
+          }
+        }
+
+        if (Number(pi.amount) !== Number(pay.amount_cents)) {
+          return failFinalize("Payment amount mismatch");
+        }
+
+        const storedPiId = pay.stripe_payment_intent_id as string | null;
+        if (pay.provider !== "mercadopago" && storedPiId && storedPiId !== pi.id) {
+          return failFinalize("Payment intent mismatch");
+        }
+
+        const meta = parseCheckoutPaymentMetadata(
+          typeof pay.metadata_json === "string"
+            ? JSON.parse(pay.metadata_json as string)
+            : pay.metadata_json,
+        );
+        if (!meta) {
+          return failFinalize("Invalid checkout data");
+        }
+
+        if (isGroupCheckoutMetadata(meta)) {
+          const [[groupEventWindow]] = await conn.query<RowDataPacket[]>(
+            `SELECT start_date, end_date, registration_opens_at, registration_closes_at
+             FROM events WHERE id = ? LIMIT 1`,
+            [pay.event_id],
+          );
+          const categoryIds = [
+            ...new Set(
+              (meta.lineItems ?? [])
+                .map((li) => Number(li.categoryId))
+                .filter((id) => Number.isFinite(id) && id > 0),
+            ),
+          ];
+          if (categoryIds.length === 0) {
+            return failFinalize("Invalid group checkout categories");
+          }
+          const placeholders = categoryIds.map(() => "?").join(", ");
+          const [categoryWindows] = await conn.query<RowDataPacket[]>(
+            `SELECT id, registration_opens_at, registration_closes_at
+             FROM event_categories
+             WHERE event_id = ? AND id IN (${placeholders})`,
+            [pay.event_id, ...categoryIds],
+          );
+          const byId = new Map(
+            categoryWindows.map((c) => [Number(c.id), c] as const),
+          );
+          for (const categoryId of categoryIds) {
+            const cat = byId.get(categoryId);
+            if (!cat) {
+              return failFinalize("Category not found for group checkout");
+            }
+            const groupWindowErr = getRegistrationWindowError(
+              {
+                registration_opens_at: (groupEventWindow?.registration_opens_at ??
+                  null) as string | null,
+                registration_closes_at: (groupEventWindow?.registration_closes_at ??
+                  null) as string | null,
+                start_date: (groupEventWindow?.start_date as string | null) ?? null,
+                end_date: (groupEventWindow?.end_date as string | null) ?? null,
+              },
+              await tierAdjustedCategoryWindow(conn, categoryId, {
+                registration_opens_at:
+                  (cat.registration_opens_at as string | null) ?? null,
+                registration_closes_at:
+                  (cat.registration_closes_at as string | null) ?? null,
+              }),
+            );
+            if (groupWindowErr) {
+              return failFinalize(groupWindowErr.error);
+            }
+          }
+
+          const groupResult = await finalizeGroupRegistrationOrder(
+            conn,
+            pay,
+            meta,
+            pi,
+          );
+          if (!groupResult.success) {
+            return failFinalize(groupResult.error ?? "Group registration failed");
+          }
+          await conn.query<ResultSetHeader>(
+            `UPDATE payments SET status = 'succeeded', paid_at = NOW(), registration_id = NULL,
+             stripe_charge_id = ?, stripe_payment_intent_id = COALESCE(stripe_payment_intent_id, ?)
+             WHERE id = ?`,
+            [
+              typeof pi.latest_charge === "string" ? pi.latest_charge : null,
+              pi.id,
+              pay.id,
+            ],
+          );
+          await releaseCapacityHolds(conn, Number(pay.id));
+          await releaseDiscountReservation(conn, paymentPublicUuid);
+          await conn.commit();
+          const firstReg = groupResult.registrations?.[0];
+          const orderPublicUuid =
+            groupResult.orderPublicUuid ?? meta.orderPublicUuid;
+          const groupFollowUp: FinalizeFollowUp = {
+            kind: "group",
+            registrationIds: groupResult.registrationIds ?? [],
+            orderId: groupResult.orderId ?? null,
+            purchaserAthleteId: Number(pay.athlete_id),
+          };
+          return {
+            followUp: groupFollowUp,
+            result: {
+            success: true,
+            registration: firstReg
+              ? {
+                  ...firstReg,
+                  event_title: pay.event_title,
+                  event_slug: pay.event_slug,
+                }
+              : undefined,
+            order:
+              orderPublicUuid && groupResult.registrations?.length
+                ? formatGroupOrderResponse(
+                    orderPublicUuid,
+                    groupResult.registrations,
+                    pay.event_title as string,
+                    pay.event_slug as string,
+                  )
+                : undefined,
+            },
+          };
+        }
+
+        const athleteId = pay.athlete_id as number;
+        const eventId = pay.event_id as number;
+
+        const [[eventWaiverRow]] = await conn.query<RowDataPacket[]>(
+          "SELECT requires_waiver FROM events WHERE id = ? LIMIT 1",
+          [eventId],
+        );
+
+        const waiverSignatures =
+          meta.waiverSignatures ??
+          (meta.waiverId && meta.waiverSignature
+            ? [{ waiverId: meta.waiverId, signature: meta.waiverSignature }]
+            : []);
+
+        if (Boolean(eventWaiverRow?.requires_waiver)) {
+          if (waiverSignatures.length === 0) {
+            return failFinalize("Waiver acceptance required");
+          }
+          const [[athleteDobRow]] = await conn.query<RowDataPacket[]>(
+            "SELECT date_of_birth FROM athletes WHERE id = ? LIMIT 1",
+            [athleteId],
+          );
+          const [[eventStartRow]] = await conn.query<RowDataPacket[]>(
+            "SELECT start_date FROM events WHERE id = ? LIMIT 1",
+            [eventId],
+          );
+          const waiverValidation = await validateWaiverSignaturesForEvent(
+            conn as unknown as Pool,
+            eventId,
+            waiverSignatures,
+            {
+              categoryId: Number(meta.categoryId),
+              dateOfBirth: athleteDobRow?.date_of_birth ?? null,
+              eventStartDate: eventStartRow?.start_date ?? null,
+            },
+          );
+          if ("error" in waiverValidation) {
+            return failFinalize(waiverValidation.error);
+          }
+        }
+
+        const [dupReg] = await conn.query<RowDataPacket[]>(
+          `SELECT id FROM registrations
+           WHERE event_id = ? AND athlete_id = ? AND status = 'confirmed' AND deleted_at IS NULL
+           LIMIT 1`,
+          [eventId, athleteId],
+        );
+        if (dupReg.length > 0) {
+          return failFinalize("Already registered for this event");
+        }
+
+        const [catRows] = await conn.query<RowDataPacket[]>(
+          `SELECT id, name, capacity, currency,
+                  registration_opens_at, registration_closes_at,
+                  ${CATEGORY_SOLD_COUNT_UNALIASED_SQL} AS sold_count
+           FROM event_categories
+           WHERE id = ? AND event_id = ? AND is_active = 1 LIMIT 1
+           FOR UPDATE`,
+          [meta.categoryId, eventId],
+        );
+        if (catRows.length === 0) {
+          return failFinalize("Category not found");
+        }
+        const category = catRows[0];
+
+        const [[eventWindow]] = await conn.query<RowDataPacket[]>(
+          `SELECT start_date, end_date, registration_opens_at, registration_closes_at
+           FROM events WHERE id = ? LIMIT 1`,
+          [eventId],
+        );
+        const windowErr = getRegistrationWindowError(
           {
-            registration_opens_at: (groupEventWindow?.registration_opens_at ??
-              null) as string | null,
-            registration_closes_at: (groupEventWindow?.registration_closes_at ??
-              null) as string | null,
-            start_date: (groupEventWindow?.start_date as string | null) ?? null,
-            end_date: (groupEventWindow?.end_date as string | null) ?? null,
+            registration_opens_at: (eventWindow?.registration_opens_at ??
+              pay.registration_opens_at) as string | null,
+            registration_closes_at: (eventWindow?.registration_closes_at ??
+              pay.registration_closes_at) as string | null,
+            start_date: (eventWindow?.start_date as string | null) ?? null,
+            end_date: (eventWindow?.end_date as string | null) ?? null,
           },
-          await tierAdjustedCategoryWindow(conn, categoryId, {
-            registration_opens_at:
-              (cat.registration_opens_at as string | null) ?? null,
-            registration_closes_at:
-              (cat.registration_closes_at as string | null) ?? null,
+          await tierAdjustedCategoryWindow(conn, Number(category.id), {
+            registration_opens_at: category.registration_opens_at as string | null,
+            registration_closes_at: category.registration_closes_at as
+              | string
+              | null,
           }),
         );
-        if (groupWindowErr) {
-          return failFinalize(groupWindowErr.error);
+        if (windowErr) {
+          return failFinalize(windowErr.error);
         }
-      }
 
-      const groupResult = await finalizeGroupRegistrationOrder(
-        conn,
-        pay,
-        meta,
-        pi,
-        {
-          deliverRegistrationConfirmedEmail,
-          deliverGroupOrderSummaryEmail,
-        },
-      );
-      if (!groupResult.success) {
-        return failFinalize(groupResult.error ?? "Group registration failed");
-      }
-      await conn.query<ResultSetHeader>(
-        `UPDATE payments SET status = 'succeeded', paid_at = NOW(), registration_id = NULL,
-         stripe_charge_id = ?, stripe_payment_intent_id = COALESCE(stripe_payment_intent_id, ?)
-         WHERE id = ?`,
-        [
-          typeof pi.latest_charge === "string" ? pi.latest_charge : null,
-          pi.id,
-          pay.id,
-        ],
-      );
-      await releaseCapacityHolds(conn, Number(pay.id));
-      await releaseDiscountReservation(conn, paymentPublicUuid);
-      await conn.commit();
-      const firstReg = groupResult.registrations?.[0];
-      const orderPublicUuid =
-        groupResult.orderPublicUuid ?? meta.orderPublicUuid;
-      return {
-        success: true,
-        registration: firstReg
-          ? {
-              ...firstReg,
-              event_title: pay.event_title,
-              event_slug: pay.event_slug,
-            }
-          : undefined,
-        order:
-          orderPublicUuid && groupResult.registrations?.length
-            ? formatGroupOrderResponse(
-                orderPublicUuid,
-                groupResult.registrations,
-                pay.event_title as string,
-                pay.event_slug as string,
-              )
-            : undefined,
-      };
-    }
+        const waitlistEntryId = meta.waitlistEntryId;
+        let isWaitlistClaim = false;
 
-    const athleteId = pay.athlete_id as number;
-    const eventId = pay.event_id as number;
+        if (waitlistEntryId) {
+          await expireStaleWaitlistOffers(conn);
+          const [wlRows] = await conn.query<RowDataPacket[]>(
+            `SELECT id FROM waitlist_entries
+             WHERE id = ? AND athlete_id = ? AND event_id = ? AND event_category_id = ?
+               AND status = 'offered'
+               AND (offer_expires_at IS NULL OR offer_expires_at > NOW())
+             LIMIT 1 FOR UPDATE`,
+            [waitlistEntryId, athleteId, eventId, meta.categoryId],
+          );
+          if (wlRows.length === 0) {
+            return failFinalize("Waitlist offer is no longer valid");
+          }
+          isWaitlistClaim = true;
+        } else if (
+          category.capacity != null &&
+          Number(category.sold_count) >= Number(category.capacity)
+        ) {
+          return failFinalize("Category is sold out");
+        }
 
-    const [[eventWaiverRow]] = await conn.query<RowDataPacket[]>(
-      "SELECT requires_waiver FROM events WHERE id = ? LIMIT 1",
-      [eventId],
-    );
-
-    const waiverSignatures =
-      meta.waiverSignatures ??
-      (meta.waiverId && meta.waiverSignature
-        ? [{ waiverId: meta.waiverId, signature: meta.waiverSignature }]
-        : []);
-
-    if (Boolean(eventWaiverRow?.requires_waiver)) {
-      if (waiverSignatures.length === 0) {
-        return failFinalize("Waiver acceptance required");
-      }
-      const [[athleteDobRow]] = await conn.query<RowDataPacket[]>(
-        "SELECT date_of_birth FROM athletes WHERE id = ? LIMIT 1",
-        [athleteId],
-      );
-      const [[eventStartRow]] = await conn.query<RowDataPacket[]>(
-        "SELECT start_date FROM events WHERE id = ? LIMIT 1",
-        [eventId],
-      );
-      const waiverValidation = await validateWaiverSignaturesForEvent(
-        conn as unknown as Pool,
-        eventId,
-        waiverSignatures,
-        {
-          categoryId: Number(meta.categoryId),
-          dateOfBirth: athleteDobRow?.date_of_birth ?? null,
-          eventStartDate: eventStartRow?.start_date ?? null,
-        },
-      );
-      if ("error" in waiverValidation) {
-        return failFinalize(waiverValidation.error);
-      }
-    }
-
-    const [dupReg] = await conn.query<RowDataPacket[]>(
-      `SELECT id FROM registrations
-       WHERE event_id = ? AND athlete_id = ? AND status = 'confirmed' AND deleted_at IS NULL
-       LIMIT 1`,
-      [eventId, athleteId],
-    );
-    if (dupReg.length > 0) {
-      return failFinalize("Already registered for this event");
-    }
-
-    const [catRows] = await conn.query<RowDataPacket[]>(
-      `SELECT id, name, capacity, currency,
-              registration_opens_at, registration_closes_at,
-              ${CATEGORY_SOLD_COUNT_UNALIASED_SQL} AS sold_count
-       FROM event_categories
-       WHERE id = ? AND event_id = ? AND is_active = 1 LIMIT 1
-       FOR UPDATE`,
-      [meta.categoryId, eventId],
-    );
-    if (catRows.length === 0) {
-      return failFinalize("Category not found");
-    }
-    const category = catRows[0];
-
-    const [[eventWindow]] = await conn.query<RowDataPacket[]>(
-      `SELECT start_date, end_date, registration_opens_at, registration_closes_at
-       FROM events WHERE id = ? LIMIT 1`,
-      [eventId],
-    );
-    const windowErr = getRegistrationWindowError(
-      {
-        registration_opens_at: (eventWindow?.registration_opens_at ??
-          pay.registration_opens_at) as string | null,
-        registration_closes_at: (eventWindow?.registration_closes_at ??
-          pay.registration_closes_at) as string | null,
-        start_date: (eventWindow?.start_date as string | null) ?? null,
-        end_date: (eventWindow?.end_date as string | null) ?? null,
-      },
-      await tierAdjustedCategoryWindow(conn, Number(category.id), {
-        registration_opens_at: category.registration_opens_at as string | null,
-        registration_closes_at: category.registration_closes_at as
-          | string
-          | null,
-      }),
-    );
-    if (windowErr) {
-      return failFinalize(windowErr.error);
-    }
-
-    const waitlistEntryId = meta.waitlistEntryId;
-    let isWaitlistClaim = false;
-
-    if (waitlistEntryId) {
-      await expireStaleWaitlistOffers(conn);
-      const [wlRows] = await conn.query<RowDataPacket[]>(
-        `SELECT id FROM waitlist_entries
-         WHERE id = ? AND athlete_id = ? AND event_id = ? AND event_category_id = ?
-           AND status = 'offered'
-           AND (offer_expires_at IS NULL OR offer_expires_at > NOW())
-         LIMIT 1 FOR UPDATE`,
-        [waitlistEntryId, athleteId, eventId, meta.categoryId],
-      );
-      if (wlRows.length === 0) {
-        return failFinalize("Waitlist offer is no longer valid");
-      }
-      isWaitlistClaim = true;
-    } else if (
-      category.capacity != null &&
-      Number(category.sold_count) >= Number(category.capacity)
-    ) {
-      return failFinalize("Category is sold out");
-    }
-
-    const [[eventMetaRow]] = await conn.query<RowDataPacket[]>(
-      "SELECT slug, start_date FROM events WHERE id = ? LIMIT 1",
-      [eventId],
-    );
-    const eventStartsAt = eventMetaRow?.start_date as
-      | string
-      | Date
-      | null
-      | undefined;
-    const eventYear =
-      eventStartsAt != null
-        ? String(new Date(eventStartsAt).getFullYear())
-        : String(new Date().getFullYear());
-    const eventCode = String(eventMetaRow?.slug ?? eventId)
-      .toUpperCase()
-      .replace(/[^A-Z0-9]/g, "")
-      .slice(0, 8);
-
-    let discountCode: string | null = null;
-    if (meta.discountCodeId) {
-      const [[discountRow]] = await conn.query<RowDataPacket[]>(
-        "SELECT code FROM discount_codes WHERE id = ? LIMIT 1",
-        [meta.discountCodeId],
-      );
-      discountCode = discountRow?.code ? String(discountRow.code) : null;
-    }
-
-    const regUuid = newPublicUuid();
-    let regNumber: string;
-    let folioSegmentId: number | null;
-    try {
-      const allocated = await nextRegistrationNumber(
-        {
-          eventId,
-          categoryId: Number(category.id),
-          discountCodeId: meta.discountCodeId ?? null,
-          discountCode,
-          eventYear,
-          eventCode,
-        },
-        conn,
-      );
-      regNumber = allocated.registrationNumber;
-      folioSegmentId = allocated.folioSegmentId;
-    } catch (err) {
-      if (isFolioBlockFullError(err)) {
-        return failFinalize(err.message);
-      }
-      throw err;
-    }
-    const qrToken = newQrToken();
-    const priceCents =
-      meta.breakdown?.listPriceCents ?? Number(pay.registration_amount_cents);
-    const serviceFeeCents = Number(pay.service_fee_cents);
-    const totalCents = Number(pay.amount_cents);
-    const bibMode = await fetchEventBibMode(conn, eventId);
-    const bibNumber = resolveRegistrationBibNumber({
-      registrationNumber: regNumber,
-      bibMode,
-    });
-
-    const isSimReg = Number(pay.is_simulation) === 1;
-    const [regResult] = await conn.query<ResultSetHeader>(
-      `INSERT INTO registrations (
-        public_uuid, event_id, event_category_id, athlete_id, registration_number,
-        folio_segment_id, qr_code_token, bib_number, status, price_cents, service_fee_cents, total_cents,
-        discount_code_id, currency, source, payment_id, is_simulation
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      [
-        regUuid,
-        eventId,
-        category.id,
-        athleteId,
-        regNumber,
-        folioSegmentId,
-        qrToken,
-        bibNumber,
-        "confirmed",
-        priceCents,
-        serviceFeeCents,
-        totalCents,
-        meta.discountCodeId ?? null,
-        pay.currency || category.currency || "MXN",
-        "web",
-        pay.id,
-        isSimReg ? 1 : 0,
-      ],
-    );
-    const registrationId = regResult.insertId;
-
-    if (meta.discountCodeId) {
-      const [discUp] = await conn.query<ResultSetHeader>(
-        `UPDATE discount_codes SET used_count = used_count + 1
-         WHERE id = ? AND (max_uses IS NULL OR used_count < max_uses)`,
-        [meta.discountCodeId],
-      );
-      if (discUp.affectedRows === 0) {
-        return failFinalize("Discount code is no longer available");
-      }
-    }
-
-    const fieldRows = await fetchRegistrationFieldsForCategory(
-      conn,
-      eventId,
-      meta.categoryId,
-    );
-    for (const field of fieldRows) {
-      const key = field.field_key as string;
-      const raw = meta.fieldValues[key];
-      let valueText: string | null = null;
-      if (field.field_type === "checkbox") {
-        valueText = raw === true || raw === "true" ? "true" : "false";
-      } else if (raw != null && String(raw).trim()) {
-        valueText = String(raw).trim();
-      }
-      if (valueText != null) {
-        await conn.query<ResultSetHeader>(
-          `INSERT INTO registration_field_values (registration_id, field_id, value_text)
-           VALUES (?,?,?)`,
-          [registrationId, field.id, valueText],
+        const [[eventMetaRow]] = await conn.query<RowDataPacket[]>(
+          "SELECT slug, start_date FROM events WHERE id = ? LIMIT 1",
+          [eventId],
         );
+        const eventStartsAt = eventMetaRow?.start_date as
+          | string
+          | Date
+          | null
+          | undefined;
+        const eventYear =
+          eventStartsAt != null
+            ? String(new Date(eventStartsAt).getFullYear())
+            : String(new Date().getFullYear());
+        const eventCode = String(eventMetaRow?.slug ?? eventId)
+          .toUpperCase()
+          .replace(/[^A-Z0-9]/g, "")
+          .slice(0, 8);
+
+        let discountCode: string | null = null;
+        if (meta.discountCodeId) {
+          const [[discountRow]] = await conn.query<RowDataPacket[]>(
+            "SELECT code FROM discount_codes WHERE id = ? LIMIT 1",
+            [meta.discountCodeId],
+          );
+          discountCode = discountRow?.code ? String(discountRow.code) : null;
+        }
+
+        const regUuid = newPublicUuid();
+        let regNumber: string;
+        let folioSegmentId: number | null;
+        try {
+          const allocated = await nextRegistrationNumber(
+            {
+              eventId,
+              categoryId: Number(category.id),
+              discountCodeId: meta.discountCodeId ?? null,
+              discountCode,
+              eventYear,
+              eventCode,
+            },
+            conn,
+          );
+          regNumber = allocated.registrationNumber;
+          folioSegmentId = allocated.folioSegmentId;
+        } catch (err) {
+          if (isFolioBlockFullError(err)) {
+            return failFinalize(err.message);
+          }
+          throw err;
+        }
+        const qrToken = newQrToken();
+        const priceCents =
+          meta.breakdown?.listPriceCents ?? Number(pay.registration_amount_cents);
+        const serviceFeeCents = Number(pay.service_fee_cents);
+        const totalCents = Number(pay.amount_cents);
+        const bibMode = await fetchEventBibMode(conn, eventId);
+        const bibNumber = resolveRegistrationBibNumber({
+          registrationNumber: regNumber,
+          bibMode,
+        });
+
+        const isSimReg = Number(pay.is_simulation) === 1;
+        const [regResult] = await conn.query<ResultSetHeader>(
+          `INSERT INTO registrations (
+            public_uuid, event_id, event_category_id, athlete_id, registration_number,
+            folio_segment_id, qr_code_token, bib_number, status, price_cents, service_fee_cents, total_cents,
+            discount_code_id, currency, source, payment_id, is_simulation
+          ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          [
+            regUuid,
+            eventId,
+            category.id,
+            athleteId,
+            regNumber,
+            folioSegmentId,
+            qrToken,
+            bibNumber,
+            "confirmed",
+            priceCents,
+            serviceFeeCents,
+            totalCents,
+            meta.discountCodeId ?? null,
+            pay.currency || category.currency || "MXN",
+            "web",
+            pay.id,
+            isSimReg ? 1 : 0,
+          ],
+        );
+        const registrationId = regResult.insertId;
+
+        if (meta.discountCodeId) {
+          const [discUp] = await conn.query<ResultSetHeader>(
+            `UPDATE discount_codes SET used_count = used_count + 1
+             WHERE id = ? AND (max_uses IS NULL OR used_count < max_uses)`,
+            [meta.discountCodeId],
+          );
+          if (discUp.affectedRows === 0) {
+            return failFinalize("Discount code is no longer available");
+          }
+        }
+
+        const fieldRows = await fetchRegistrationFieldsForCategory(
+          conn,
+          eventId,
+          meta.categoryId,
+        );
+        for (const field of fieldRows) {
+          const key = field.field_key as string;
+          const raw = meta.fieldValues[key];
+          let valueText: string | null = null;
+          if (field.field_type === "checkbox") {
+            valueText = raw === true || raw === "true" ? "true" : "false";
+          } else if (raw != null && String(raw).trim()) {
+            valueText = String(raw).trim();
+          }
+          if (valueText != null) {
+            await conn.query<ResultSetHeader>(
+              `INSERT INTO registration_field_values (registration_id, field_id, value_text)
+               VALUES (?,?,?)`,
+              [registrationId, field.id, valueText],
+            );
+          }
+        }
+
+        if (waiverSignatures.length > 0) {
+          await insertRegistrationWaiverSignatures(
+            conn,
+            registrationId,
+            waiverSignatures,
+            {
+              clientIp: meta.clientIp,
+              userAgent: meta.userAgent,
+              deviceInfo: meta.deviceInfo,
+            },
+          );
+        }
+
+        // Connect transfer / application-fee ids need a Stripe call: filled in by the follow-up.
+        await conn.query<ResultSetHeader>(
+          `UPDATE payments SET status = 'succeeded', paid_at = NOW(), registration_id = ?,
+           stripe_charge_id = ?, stripe_payment_intent_id = COALESCE(stripe_payment_intent_id, ?)
+           WHERE id = ?`,
+          [
+            registrationId,
+            typeof pi.latest_charge === "string" ? pi.latest_charge : null,
+            pi.id,
+            pay.id,
+          ],
+        );
+        const [soldInc] = await conn.query<ResultSetHeader>(
+          isWaitlistClaim
+            ? `UPDATE event_categories SET sold_count = sold_count + 1 WHERE id = ?`
+            : `UPDATE event_categories SET sold_count = sold_count + 1
+               WHERE id = ? AND (capacity IS NULL OR sold_count < capacity)`,
+          [category.id],
+        );
+        if (soldInc.affectedRows === 0) {
+          return failFinalize("Category is sold out");
+        }
+
+        if (meta.selectedExtras?.length) {
+          const extrasSoldErr = await incrementExtrasSoldCount(
+            conn,
+            meta.selectedExtras,
+          );
+          if (extrasSoldErr) {
+            return failFinalize(extrasSoldErr.error);
+          }
+          await insertRegistrationExtras(
+            conn,
+            registrationId,
+            meta.selectedExtras,
+            meta.extraFieldAnswers,
+          );
+        }
+
+        if (isWaitlistClaim && waitlistEntryId) {
+          const [wlUp] = await conn.query<ResultSetHeader>(
+            `UPDATE waitlist_entries
+             SET status = 'converted', converted_registration_id = ?
+             WHERE id = ? AND athlete_id = ? AND status = 'offered'`,
+            [registrationId, waitlistEntryId, athleteId],
+          );
+          if (wlUp.affectedRows === 0) {
+            return failFinalize("Waitlist offer expired");
+          }
+        }
+
+        await conn.query<ResultSetHeader>(
+          `UPDATE events SET registration_count = registration_count + 1 WHERE id = ?`,
+          [eventId],
+        );
+
+        await releaseCapacityHolds(conn, Number(pay.id));
+        await releaseDiscountReservation(conn, paymentPublicUuid);
+        await conn.commit();
+
+        return {
+          result: { success: true },
+          followUp: {
+            kind: "single",
+            registrationId,
+            paymentId: Number(pay.id),
+            backfillConnectIds: Boolean(pi.latest_charge),
+          },
+        };
+      } catch (err) {
+        await conn.rollback().catch(() => undefined);
+        throw err;
       }
-    }
-
-    if (waiverSignatures.length > 0) {
-      await insertRegistrationWaiverSignatures(
-        conn,
-        registrationId,
-        waiverSignatures,
-        {
-          clientIp: meta.clientIp,
-          userAgent: meta.userAgent,
-          deviceInfo: meta.deviceInfo,
-        },
-      );
-    }
-
-    const connectIds = await resolveConnectPaymentIds(pi);
-
-    await conn.query<ResultSetHeader>(
-      `UPDATE payments SET status = 'succeeded', paid_at = NOW(), registration_id = ?,
-       stripe_charge_id = ?, stripe_payment_intent_id = COALESCE(stripe_payment_intent_id, ?),
-       stripe_transfer_id = COALESCE(?, stripe_transfer_id),
-       stripe_application_fee_id = COALESCE(?, stripe_application_fee_id)
-       WHERE id = ?`,
-      [
-        registrationId,
-        typeof pi.latest_charge === "string" ? pi.latest_charge : null,
-        pi.id,
-        connectIds.transferId,
-        connectIds.applicationFeeId,
-        pay.id,
-      ],
-    );
-    const [soldInc] = await conn.query<ResultSetHeader>(
-      isWaitlistClaim
-        ? `UPDATE event_categories SET sold_count = sold_count + 1 WHERE id = ?`
-        : `UPDATE event_categories SET sold_count = sold_count + 1
-           WHERE id = ? AND (capacity IS NULL OR sold_count < capacity)`,
-      [category.id],
-    );
-    if (soldInc.affectedRows === 0) {
-      return failFinalize("Category is sold out");
-    }
-
-    if (meta.selectedExtras?.length) {
-      const extrasSoldErr = await incrementExtrasSoldCount(
-        conn,
-        meta.selectedExtras,
-      );
-      if (extrasSoldErr) {
-        return failFinalize(extrasSoldErr.error);
-      }
-      await insertRegistrationExtras(
-        conn,
-        registrationId,
-        meta.selectedExtras,
-        meta.extraFieldAnswers,
-      );
-    }
-
-    if (isWaitlistClaim && waitlistEntryId) {
-      const [wlUp] = await conn.query<ResultSetHeader>(
-        `UPDATE waitlist_entries
-         SET status = 'converted', converted_registration_id = ?
-         WHERE id = ? AND athlete_id = ? AND status = 'offered'`,
-        [registrationId, waitlistEntryId, athleteId],
-      );
-      if (wlUp.affectedRows === 0) {
-        return failFinalize("Waitlist offer expired");
-      }
-    }
-
-    await conn.query<ResultSetHeader>(
-      `UPDATE events SET registration_count = registration_count + 1 WHERE id = ?`,
-      [eventId],
-    );
-
-    await releaseCapacityHolds(conn, Number(pay.id));
-    await releaseDiscountReservation(conn, paymentPublicUuid);
-    await conn.commit();
-
-    await deliverRegistrationConfirmedEmail(registrationId);
-
-    const [updated] = await pool.query<RowDataPacket[]>(
-      `SELECT r.public_uuid, r.registration_number, r.qr_code_token, r.status, r.total_cents,
-              ec.name AS category_name, e.title AS event_title, e.slug AS event_slug
-       FROM registrations r
-       JOIN event_categories ec ON ec.id = r.event_category_id
-       JOIN events e ON e.id = r.event_id
-       WHERE r.id = ?`,
-      [registrationId],
-    );
-    return { success: true, registration: updated[0] };
-  } catch (err) {
-    await conn.rollback();
-    throw err;
+    });
   } finally {
     conn.release();
   }
@@ -5160,6 +5660,11 @@ async function confirmRegistrationPayment(
       [pay.registration_id],
     );
     if (existing.length > 0) {
+      // The request that finalized it may have died before emailing (deduped → sent once).
+      await deliverRegistrationConfirmedEmail(Number(pay.registration_id)).catch(
+        (err) =>
+          console.error("[registration] confirm replay email failed", err),
+      );
       return { success: true, registration: existing[0] };
     }
   }
@@ -9191,6 +9696,7 @@ function registerMarketplaceRoutes(app: express.Express) {
                       processorFeeCents: ob.processorFeeCents ?? 0,
                       processorFeeIvaCents: ob.processorFeeIvaCents ?? 0,
                       processor: groupFeeContext.processor,
+                      method: groupFeeContext.method,
                     }
                   : null,
             }
@@ -10194,6 +10700,7 @@ function registerMarketplaceRoutes(app: express.Express) {
                     processorFeeCents: breakdown.processorFeeCents ?? 0,
                     processorFeeIvaCents: breakdown.processorFeeIvaCents ?? 0,
                     processor: feeContext.processor,
+                    method: feeContext.method,
                   }
                 : null,
           }
@@ -11891,6 +12398,55 @@ function registerAthleteRoutes(app: express.Express) {
         }
       }
 
+      // Gender / DOB drive category eligibility: block a change that would leave the athlete
+      // outside the rules of a category they are already confirmed in (event not yet over).
+      const [currentRows] = await pool.query<RowDataPacket[]>(
+        `SELECT date_of_birth, gender, preferred_language FROM athletes
+         WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+        [req.auth!.id],
+      );
+      if (currentRows.length === 0) {
+        return res.status(404).json(apiErrorJson(req, "athlete_not_found"));
+      }
+      const [activeRegs] = await pool.query<RowDataPacket[]>(
+        `SELECT r.id AS registration_id, e.title AS event_title, e.start_date AS event_start_date,
+                ec.name AS category_name, ec.min_age, ec.max_age, ec.gender_restriction
+         FROM registrations r
+         JOIN events e ON e.id = r.event_id AND e.deleted_at IS NULL
+         JOIN event_categories ec ON ec.id = r.event_category_id
+         WHERE r.athlete_id = ? AND r.deleted_at IS NULL AND r.status = 'confirmed'
+           AND COALESCE(e.end_date, e.start_date) >= UTC_TIMESTAMP()
+         ORDER BY e.start_date ASC`,
+        [req.auth!.id],
+      );
+      const conflicts = findProfileChangeEligibilityConflicts(
+        activeRegs.map((r) => ({
+          registration_id: Number(r.registration_id),
+          event_title: String(r.event_title),
+          category_name: String(r.category_name),
+          event_start_date: r.event_start_date as Date,
+          min_age: r.min_age == null ? null : Number(r.min_age),
+          max_age: r.max_age == null ? null : Number(r.max_age),
+          gender_restriction: r.gender_restriction ? String(r.gender_restriction) : null,
+        })),
+        {
+          date_of_birth: currentRows[0].date_of_birth as Date | null,
+          gender: currentRows[0].gender ? String(currentRows[0].gender) : null,
+        },
+        { date_of_birth: data.date_of_birth, gender: data.gender },
+      );
+      if (conflicts.length > 0) {
+        const locale = resolveRequestLocale(
+          req,
+          currentRows[0].preferred_language as string | null,
+        );
+        return res.status(409).json({
+          error: eligibilityConflictMessage(conflicts[0], locale === "en" ? "en" : "es"),
+          code: "profile_change_breaks_eligibility" satisfies ApiErrorCode,
+          conflicts,
+        });
+      }
+
       await pool.query<ResultSetHeader>(
         `UPDATE athletes SET
            first_name = ?, last_name = ?, phone = ?, date_of_birth = ?,
@@ -11968,15 +12524,44 @@ function registerAthleteRoutes(app: express.Express) {
                 r.guest_claim_token, r.athlete_id,
                 e.title AS event_title, e.slug AS event_slug, e.start_date, e.allows_transfers,
                 e.requires_waiver,
-                ec.name AS category_name
+                ec.name AS category_name,
+                a.first_name AS athlete_first_name, a.last_name AS athlete_last_name,
+                o.name AS organizer_name, o.email AS organizer_email, o.phone AS organizer_phone
          FROM registrations r
          JOIN events e ON e.id = r.event_id AND e.deleted_at IS NULL
          JOIN event_categories ec ON ec.id = r.event_category_id
+         JOIN athletes a ON a.id = r.athlete_id
+         LEFT JOIN organizers o ON o.id = e.organizer_id
          WHERE r.athlete_id = ? AND r.deleted_at IS NULL AND r.status = 'confirmed'
            AND COALESCE(r.is_simulation, 0) = 0
          ORDER BY r.created_at DESC`,
         [req.auth!.id],
       );
+
+      // Read-only registration answers (only organizers can edit them after purchase).
+      const answersByReg = new Map<number, Array<{ label: string; value: string }>>();
+      if (rows.length > 0) {
+        const answerLocale = resolveRequestLocale(req) === "en" ? "en" : "es";
+        const [answerRows] = await pool.query<RowDataPacket[]>(
+          `SELECT fv.registration_id, erf.label, erf.field_type, fv.value_text
+           FROM registration_field_values fv
+           JOIN event_registration_fields erf ON erf.id = fv.field_id
+           WHERE fv.registration_id IN (?) AND erf.field_type <> 'file'
+           ORDER BY erf.sort_order ASC, erf.id ASC`,
+          [rows.map((r) => Number(r.id))],
+        );
+        for (const a of answerRows) {
+          const value = formatRegistrationAnswerForDisplay(
+            String(a.field_type),
+            a.value_text as string | null,
+            answerLocale,
+          );
+          if (!value) continue;
+          const list = answersByReg.get(Number(a.registration_id)) ?? [];
+          list.push({ label: String(a.label), value });
+          answersByReg.set(Number(a.registration_id), list);
+        }
+      }
 
       const registrations = await Promise.all(
         rows.map(async (row) => {
@@ -12002,6 +12587,7 @@ function registerAthleteRoutes(app: express.Express) {
             !claimPending;
           return {
             ...rest,
+            answers: answersByReg.get(Number(row.id)) ?? [],
             waiver_outdated,
             is_order_purchaser:
               Number(purchaser_athlete_id) === Number(req.auth!.id),
@@ -13374,7 +13960,9 @@ async function handleStripeWebhook(req: Request, res: Response) {
   try {
     const claim = await claimStripeWebhookEvent(pool, event);
     if (claim.action === "skip") {
-      return res.json({
+      // In flight: answer non-2xx so Stripe retries later (a 200 here made Stripe drop the event
+      // for good when the first attempt was killed mid-processing). Processed: plain ack.
+      return res.status(claim.reason === "duplicate_in_flight" ? 409 : 200).json({
         received: true,
         duplicate: true,
         reason: claim.reason,
@@ -13385,7 +13973,11 @@ async function handleStripeWebhook(req: Request, res: Response) {
       const pi = event.data.object as Stripe.PaymentIntent;
       const paymentUuid = pi.metadata?.payment_public_uuid;
       if (paymentUuid) {
-        await finalizeRegistrationAfterPayment(paymentUuid, pi);
+        const finalized = await finalizeRegistrationAfterPayment(paymentUuid, pi);
+        if (finalized.code === "finalize_in_progress") {
+          // Marked failed below → Stripe retries; the retry lands on the replay path.
+          throw new Error(finalized.error ?? "finalize_in_progress");
+        }
       }
     } else if (
       event.type === "payment_intent.payment_failed" ||

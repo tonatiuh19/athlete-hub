@@ -72,6 +72,7 @@ export interface CapturedTestEmail {
     filename: string;
     content: Buffer | Uint8Array;
     contentType?: string;
+    contentId?: string;
   }>;
 }
 

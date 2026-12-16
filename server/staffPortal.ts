@@ -108,6 +108,7 @@ import {
   fetchStaffRegistrationFields,
   mapPublicRegistrationField,
   replaceEventRegistrationFields,
+  updateRegistrationAnswers,
 } from "./registrationFields.js";
 import {
   fetchStaffFolioSegments,
@@ -139,6 +140,10 @@ import {
   type PaymentMethodKey,
 } from "../shared/feePlans.js";
 import { checkPublicOrganizerRateLimit } from "./authRateLimit.js";
+import {
+  RESEND_CONFIRMATION_WINDOW_SECONDS,
+  secondsUntilNotificationAllowed,
+} from "./notificationDispatch.js";
 
 type ActorType = "athlete" | "organizer" | "admin";
 
@@ -219,9 +224,10 @@ export interface StaffPortalDeps {
     firstName: string;
     preferredLanguage?: unknown;
   }) => Promise<void>;
-  /** Optional — staff guest claim emails */
+  /** Optional — staff guest claim emails + "resend confirmation" (force) */
   deliverRegistrationConfirmedEmail?: (
     registrationId: number,
+    opts?: { force?: boolean },
   ) => Promise<{ sent: boolean; skipped?: boolean; error?: string }>;
 }
 
@@ -1310,6 +1316,7 @@ async function fetchStaffRegistrationDetail(
             ec.name AS category_name,
             a.first_name AS athlete_first_name, a.last_name AS athlete_last_name,
             a.email AS athlete_email, a.phone AS athlete_phone,
+            a.gender AS athlete_gender, DATE_FORMAT(a.date_of_birth, '%Y-%m-%d') AS athlete_date_of_birth,
             e.id AS event_id, e.title AS event_title, e.slug AS event_slug,
             p.first_name AS purchaser_first_name, p.last_name AS purchaser_last_name,
             p.email AS purchaser_email
@@ -1347,7 +1354,7 @@ async function fetchStaffRegistrationDetail(
   }
 
   const [fieldValues] = await pool.query<RowDataPacket[]>(
-    `SELECT erf.field_key, erf.label, erf.field_type, fv.value_text, fv.value_file_url
+    `SELECT erf.field_key, erf.label, erf.field_type, fv.value_text, fv.value_file_url, fv.updated_at
      FROM registration_field_values fv
      JOIN event_registration_fields erf ON erf.id = fv.field_id
      WHERE fv.registration_id = ?
@@ -1441,10 +1448,25 @@ async function fetchStaffRegistrationDetail(
     reg.order_sibling_count = order_mates.length + 1;
   }
 
+  const editable_fields = (
+    await fetchRegistrationFieldsForCategory(pool, eventId, Number(reg.event_category_id))
+  )
+    .filter((f) => String(f.field_type) !== "file")
+    .map((f) => ({
+      id: Number(f.id),
+      field_key: String(f.field_key),
+      label: String(f.label),
+      field_type: String(f.field_type),
+      options_json: (f.options_json as string[]) ?? [],
+      is_required: Boolean(f.is_required),
+      sort_order: Number(f.sort_order) || 0,
+    }));
+
   return {
     registration: reg,
     payment,
     field_values: fieldValues,
+    editable_fields,
     purchased_extras,
     waiver: waiverRows[0] ?? null,
     waivers: waiverRows,
@@ -1624,9 +1646,8 @@ function mountEventHubRoutes(
     getStripeClient?: () => import("stripe").default | null;
     deliverRegistrationConfirmedEmail?: (
       registrationId: number,
-    ) => Promise<
-      { sent: boolean; skipped?: boolean; error?: string } | unknown
-    >;
+      opts?: { force?: boolean },
+    ) => Promise<{ sent: boolean; skipped?: boolean; error?: string }>;
   },
   canMutate?: (
     req: AuthedRequest,
@@ -2016,6 +2037,121 @@ function mountEventHubRoutes(
         ok: true,
         registration: { ...reg, bib_number },
       });
+    },
+  );
+
+  // Re-send the athlete's registration confirmation email (organizer: own events only — the
+  // registration must belong to :eventId, which canMutateRegistrationOps scopes to the caller's
+  // organizer). Rate limited per registration (notification_queue-backed, survives instances).
+  app.post(
+    `${basePath}/:eventId/registrations/:registrationId/resend-confirmation`,
+    guard,
+    async (req: AuthedRequest, res) => {
+      const eventId = Number(req.params.eventId);
+      const registrationId = Number(req.params.registrationId);
+      if (!Number.isFinite(eventId) || !Number.isFinite(registrationId) || registrationId <= 0) {
+        return res.status(400).json({ error: "Invalid id" });
+      }
+      if (!(await assertRegistrationOpsWrite(req, res, eventId))) return;
+      const deliver = hubHelpers.deliverRegistrationConfirmedEmail;
+      if (!deliver) {
+        return res.status(503).json({ error: "Email delivery unavailable", code: "email_unavailable" });
+      }
+
+      const reg = await assertRegistrationInEvent(pool, registrationId, eventId);
+      if (!reg) {
+        return res.status(404).json({ error: "Registration not found", code: "registration_not_found" });
+      }
+      if (reg.status !== "confirmed") {
+        return res.status(409).json({
+          error: "Only confirmed registrations have a confirmation email",
+          code: "registration_not_confirmed",
+        });
+      }
+
+      const retryAfterSeconds = await secondsUntilNotificationAllowed(pool, {
+        type: "registration_confirmed",
+        keyField: "registration_id",
+        keyValue: registrationId,
+        windowSeconds: RESEND_CONFIRMATION_WINDOW_SECONDS,
+      });
+      if (retryAfterSeconds > 0) {
+        res.setHeader("Retry-After", String(retryAfterSeconds));
+        return res.status(429).json({
+          error: "A confirmation email was sent moments ago. Try again shortly.",
+          code: "resend_rate_limited",
+          retryAfterSeconds,
+        });
+      }
+
+      const result = await deliver(registrationId, { force: true });
+      if (!result.sent) {
+        return res.status(502).json({
+          error: result.error ?? "Could not send confirmation email",
+          code: "email_send_failed",
+        });
+      }
+      const [[athlete]] = await pool.query<RowDataPacket[]>(
+        `SELECT a.email FROM registrations r JOIN athletes a ON a.id = r.athlete_id WHERE r.id = ? LIMIT 1`,
+        [registrationId],
+      );
+      res.json({ ok: true, sent: true, email: athlete?.email ? String(athlete.email) : null });
+    },
+  );
+
+  // Edit a registration's answers ("Campos extra") after purchase — organizer (own events, same
+  // permission as check-in) or admin, anytime. Name/email/gender/DOB belong to the athlete
+  // account and are NOT editable here. Audited (audit_logs) with before/after values.
+  app.put(
+    `${basePath}/:eventId/registrations/:registrationId/field-values`,
+    guard,
+    async (req: AuthedRequest, res) => {
+      const eventId = Number(req.params.eventId);
+      const registrationId = Number(req.params.registrationId);
+      if (!Number.isFinite(eventId) || !Number.isFinite(registrationId) || registrationId <= 0) {
+        return res.status(400).json({ error: "Invalid id" });
+      }
+      if (!(await assertRegistrationOpsWrite(req, res, eventId))) return;
+      const body = (req.body ?? {}) as { values?: unknown; notify_athlete?: unknown };
+      if (!body.values || typeof body.values !== "object" || Array.isArray(body.values)) {
+        return res.status(400).json({
+          error: "values must be an object keyed by field_key",
+          code: "registration_answers_invalid",
+        });
+      }
+      const result = await updateRegistrationAnswers(pool, {
+        eventId,
+        registrationId,
+        values: body.values as Record<string, unknown>,
+        actorType: req.auth!.actor === "admin" ? "admin" : "organizer_member",
+        actorId: req.auth!.id,
+        ipAddress: req.ip ?? null,
+      });
+      if ("code" in result) {
+        return res.status(result.status).json({
+          error: result.error,
+          code: result.code,
+          ...(result.fieldErrors ? { field_errors: result.fieldErrors } : {}),
+        });
+      }
+
+      let email_sent = false;
+      let email_error: string | null = null;
+      const notify = body.notify_athlete !== false;
+      if (notify && result.changedKeys.length > 0 && result.registrationStatus === "confirmed") {
+        const deliver = hubHelpers.deliverRegistrationConfirmedEmail;
+        if (deliver) {
+          const sent = await deliver(registrationId, { force: true }).catch((err: unknown) => ({
+            sent: false,
+            error: err instanceof Error ? err.message : String(err),
+          }));
+          email_sent = sent.sent;
+          email_error = sent.sent ? null : (sent.error ?? "email_send_failed");
+        } else {
+          email_error = "email_unavailable";
+        }
+      }
+      res.json({ ok: true, changed_keys: result.changedKeys, email_sent, email_error });
     },
   );
 

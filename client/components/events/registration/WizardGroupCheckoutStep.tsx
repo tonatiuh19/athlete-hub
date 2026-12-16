@@ -22,6 +22,7 @@ import type { AsyncPaymentPendingInfo } from "@/components/events/registration/S
 import { computeCheckoutBreakdown } from "@shared/checkoutBreakdown";
 import { methodAllowedForAmount, type PaymentMethodKey } from "@shared/feePlans";
 import { buildClientFeeContext } from "@/utils/clientFeeContext";
+import CheckoutPriceBreakdown from "@/components/events/registration/CheckoutPriceBreakdown";
 import api, { athleteAuthHeaders } from "@/lib/api";
 import { formatPriceMxn } from "@/utils/eventFormat";
 import { registrationCheckoutIsReady } from "@/utils/registrationCheckoutPayment";
@@ -230,38 +231,21 @@ export default function WizardGroupCheckoutStep({
                 count: checkout.itemCount ?? checkout.lineItems?.length ?? 0,
               })}
             </p>
-            <div className="mt-3 space-y-1 text-xs text-muted-foreground">
-              {(checkout.registrationAmountCents != null ||
-                checkout.serviceFeeCents != null) &&
-              (checkout.serviceFeeCents ?? 0) > 0 ? (
-                <>
-                  <div className="flex justify-between">
-                    <span>{t("eventDetail.inscription")}</span>
-                    <span>
-                      {formatPriceMxn(
-                        checkout.registrationAmountCents ??
-                          Math.max(
-                            0,
-                            (checkout.amountCents ?? 0) -
-                              (checkout.serviceFeeCents ?? 0),
-                          ),
-                        i18n.language,
-                      )}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>{t("eventDetail.serviceFee")}</span>
-                    <span>
-                      {formatPriceMxn(checkout.serviceFeeCents ?? 0, i18n.language)}
-                    </span>
-                  </div>
-                </>
-              ) : null}
-              <div className="flex justify-between font-bold text-primary pt-1 border-t border-border">
-                <span>{t("eventDetail.total")}</span>
-                <span>{amountLabel}</span>
-              </div>
-            </div>
+            <CheckoutPriceBreakdown
+              className="mt-3"
+              feePresentation={checkout.feePresentation ?? "pass_through"}
+              listPriceCents={
+                checkout.listPriceCents ??
+                checkout.registrationAmountCents ??
+                Math.max(0, (checkout.amountCents ?? 0) - (checkout.serviceFeeCents ?? 0))
+              }
+              ticketCount={checkout.itemCount ?? checkout.lineItems?.length ?? 0}
+              discountAmountCents={checkout.discountAmountCents ?? 0}
+              discountCode={checkout.discountCode ?? null}
+              feeParts={checkout.feeBreakdown ?? null}
+              serviceFeeCents={checkout.serviceFeeCents ?? 0}
+              totalCents={checkout.amountCents ?? 0}
+            />
           </div>
         </div>
       </div>

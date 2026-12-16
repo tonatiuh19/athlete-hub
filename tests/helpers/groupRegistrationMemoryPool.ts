@@ -173,6 +173,10 @@ export class GroupRegistrationMemoryPool {
   ): Promise<[unknown, unknown]> {
     const q = normalizeSql(sql);
 
+    if (q.startsWith("set session innodb_lock_wait_timeout")) {
+      return [{ affectedRows: 0 }, []];
+    }
+
     // OXXO / SPEI spot holds (server/capacityHolds.ts): none in these scenarios.
     if (q.includes("from payment_capacity_holds")) {
       return [[{ held: 0 }], []];

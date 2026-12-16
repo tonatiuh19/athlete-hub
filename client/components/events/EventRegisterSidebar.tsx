@@ -4,11 +4,14 @@ import { AlarmClock, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import EventCountdown from "@/components/events/EventCountdown";
 import { cn } from "@/lib/utils";
+import { ServiceFeeNote } from "@/components/events/CategoryPriceBlock";
 
 interface EventRegisterSidebarProps {
   startDate: string;
   minPriceLabel: string;
   fromLabelVisible: boolean;
+  /** pass_through: show "+ service fee" under the ticket "from" price (no amount). */
+  serviceFeeNote?: boolean;
   spotsHint?: string | null;
   canRegister: boolean;
   canGroupRegister: boolean;
@@ -32,6 +35,7 @@ export default function EventRegisterSidebar({
   startDate,
   minPriceLabel,
   fromLabelVisible,
+  serviceFeeNote = false,
   spotsHint,
   canRegister,
   canGroupRegister,
@@ -79,6 +83,7 @@ export default function EventRegisterSidebar({
                   </p>
                 ) : null}
                 <p
+                  data-testid="event-from-price"
                   className={cn(
                     fromLabelVisible
                       ? "text-base font-bold text-primary truncate"
@@ -87,6 +92,9 @@ export default function EventRegisterSidebar({
                 >
                   {minPriceLabel}
                 </p>
+                {fromLabelVisible && serviceFeeNote ? (
+                  <ServiceFeeNote className="block truncate" />
+                ) : null}
               </>
             )}
           </div>
@@ -202,9 +210,12 @@ export default function EventRegisterSidebar({
                     {t("eventDetail.from")}
                   </p>
                 ) : null}
-                <p className="text-xl font-bold text-foreground mt-0.5">
+                <p data-testid="event-from-price" className="text-xl font-bold text-foreground mt-0.5">
                   {minPriceLabel}
                 </p>
+                {fromLabelVisible && serviceFeeNote ? (
+                  <ServiceFeeNote className="text-xs" />
+                ) : null}
               </div>
               <Button
                 type="button"

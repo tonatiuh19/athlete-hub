@@ -13,6 +13,7 @@ import {
   answer3DS,
   card,
   closeOxxoVoucher,
+  expectCheckoutBreakdown,
   expectConnectWiring,
   expectPaymentError,
   fillCard,
@@ -22,6 +23,7 @@ import {
   payIntent,
   paymentsFor,
   poll,
+  PRICE_SHOTS_DIR,
   registrationsFor,
   shownTotalCents,
   stripe,
@@ -40,7 +42,7 @@ test.afterAll(async () => {
 const desktopOnly = (name: string) =>
   test.skip(name !== "desktop", "paid UI edge cases run on desktop; mobile covers card success");
 
-test("card 4242: pays the fee-inclusive total, confirms the registration, webhook processed", async ({ page }, info) => {
+test("card 4242: checkout itemizes ticket + fees, pays that total, confirms the registration, webhook processed", async ({ page }, info) => {
   const who = info.project.name === "mobile" ? "cardMobile" : "cardDesktop";
   const athlete = paid.athletes[who];
   const dialog = await openPaidCheckout(page, paid, who, "10K · Regular");
@@ -48,6 +50,11 @@ test("card 4242: pays the fee-inclusive total, confirms the registration, webhoo
   await expect(dialog.getByRole("radio", { name: /Tarjeta/ })).toHaveAttribute("aria-checked", "true");
   await expect(dialog.getByRole("radio", { name: /SPEI|Transferencia/ })).toHaveCount(0);
   const total = await shownTotalCents(dialog);
+  // Itemized breakdown (visible before the pay button): ticket $550 + fees = Pay total.
+  const bd = await expectCheckoutBreakdown(dialog, total, "tarjeta");
+  await expect(bd.getByTestId("checkout-line-ticket")).toHaveAttribute("data-cents", "55000");
+  await bd.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${PRICE_SHOTS_DIR}/checkout-card-${info.project.name}.png` });
 
   await fillCard(page, CARDS.visa);
   // Double click: the button locks while confirming → a single charge.
@@ -145,6 +152,10 @@ test("OXXO: voucher issued at the OXXO total, spot held, paid via webhook → co
   await expect(dialog.getByText(/ficha para pagar en efectivo/)).toBeVisible();
   const oxxoTotal = await shownTotalCents(dialog);
   expect(oxxoTotal).not.toBe(cardTotal); // processor fee differs per method
+  const bd = await expectCheckoutBreakdown(dialog, oxxoTotal, "OXXO");
+  await expect(bd.getByTestId("checkout-line-ticket")).toHaveAttribute("data-cents", "55000");
+  await bd.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${PRICE_SHOTS_DIR}/checkout-oxxo-${info.project.name}.png` });
 
   await fillOxxo(page, OXXO_EMAIL.paid(state.runId));
   const issued = page.waitForResponse((r) => r.url().endsWith("/register/checkout/async-issued"));

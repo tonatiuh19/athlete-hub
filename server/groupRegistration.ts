@@ -619,11 +619,16 @@ export async function finalizeGroupRegistrationOrder(
   pay: RowDataPacket,
   meta: GroupCheckoutPaymentMetadata,
   _pi: Stripe.PaymentIntent,
-  deps: {
-    deliverRegistrationConfirmedEmail: (registrationId: number) => Promise<unknown>;
-    deliverGroupOrderSummaryEmail?: (orderId: number, purchaserAthleteId: number) => Promise<unknown>;
-  },
-): Promise<{ success: boolean; orderPublicUuid?: string; registrations?: RowDataPacket[]; error?: string }> {
+): Promise<{
+  success: boolean;
+  orderPublicUuid?: string;
+  /** registration_orders.id — the caller sends the order summary email after commit. */
+  orderId?: number;
+  registrations?: RowDataPacket[];
+  /** Confirmation emails are sent by the caller AFTER commit (never inside this transaction). */
+  registrationIds?: number[];
+  error?: string;
+}> {
   const eventId = pay.event_id as number;
   const purchaserAthleteId = pay.athlete_id as number;
   const orderPublicUuid = meta.orderPublicUuid;
@@ -638,7 +643,7 @@ export async function finalizeGroupRegistrationOrder(
     // (current) read — a plain SELECT returns [] on TiDB and the confirm answered 402 although
     // the athlete was charged and registered.
     const [regs] = await conn.query<RowDataPacket[]>(
-      `SELECT r.public_uuid, r.registration_number, r.qr_code_token, r.bib_number, r.status, r.total_cents,
+      `SELECT r.id, r.public_uuid, r.registration_number, r.qr_code_token, r.bib_number, r.status, r.total_cents,
               ec.name AS category_name, e.title AS event_title, e.slug AS event_slug,
               CONCAT(a.first_name, ' ', a.last_name) AS participant_label, a.email AS participant_email,
               r.guest_claim_token, r.purchaser_athlete_id, r.athlete_id
@@ -662,7 +667,13 @@ export async function finalizeGroupRegistrationOrder(
         is_managed_participant: managed,
       };
     });
-    return { success: true, orderPublicUuid, registrations: enriched };
+    return {
+      success: true,
+      orderPublicUuid,
+      orderId: Number(existingOrder[0].id),
+      registrations: enriched,
+      registrationIds: regs.map((r) => Number(r.id)),
+    };
   }
 
   const [[eventMetaRow]] = await conn.query<RowDataPacket[]>(
@@ -856,15 +867,15 @@ export async function finalizeGroupRegistrationOrder(
     );
   }
 
-  for (const reg of createdRegs) {
-    await deps.deliverRegistrationConfirmedEmail(Number(reg.id));
-  }
-
-  if (deps.deliverGroupOrderSummaryEmail) {
-    await deps.deliverGroupOrderSummaryEmail(orderId, purchaserAthleteId);
-  }
-
-  return { success: true, orderPublicUuid, registrations: createdRegs };
+  // No emails here: this runs inside the caller's open transaction. Sending from another pool
+  // connection read nothing (rows not committed yet) and could exhaust the pool (2 on Vercel).
+  return {
+    success: true,
+    orderPublicUuid,
+    orderId,
+    registrations: createdRegs,
+    registrationIds: createdRegs.map((r) => Number(r.id)),
+  };
 }
 
 export async function claimGuestRegistration(

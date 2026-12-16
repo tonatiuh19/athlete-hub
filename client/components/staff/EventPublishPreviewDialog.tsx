@@ -1,4 +1,5 @@
 import { format } from "date-fns";
+import type { FeeContext } from "@shared/feePlans";
 import { useTranslation } from "react-i18next";
 import { Calendar, MapPin, Rocket, ShieldCheck, Users, AlertTriangle } from "lucide-react";
 import {
@@ -25,6 +26,8 @@ export interface EventPublishPreviewDialogProps {
   categories: StaffEventCategory[];
   feePresentation?: FeePresentation;
   serviceFeePercent?: number;
+  /** v2 fee plan context (card) so the "athlete pays at checkout" hint matches checkout. */
+  feeContext?: FeeContext | null;
   sponsors: EventSponsorInput[];
   courseDistanceKm?: number | null;
   waiverCount?: number;
@@ -43,6 +46,7 @@ export default function EventPublishPreviewDialog({
   categories,
   feePresentation = "pass_through",
   serviceFeePercent = 11,
+  feeContext = null,
   sponsors,
   courseDistanceKm,
   waiverCount = 0,
@@ -75,6 +79,7 @@ export default function EventPublishPreviewDialog({
       priceCents,
       serviceFeePercent,
       feePresentation,
+      feeContext,
     );
     return t("staffPortal.eventEdit.preview.categoryPricePassThrough", {
       inscription: list,

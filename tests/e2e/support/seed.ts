@@ -148,6 +148,12 @@ async function main() {
     const athUiMobileEmail = `e2e-athuim-${runId}@test.local`;
     const athUi = { insertId: await insertAthlete(athUiEmail, "Escritorio") };
     const athUiMobileId = await insertAthlete(athUiMobileEmail, "Movil");
+    const athAnswersEmail = `e2e-athans-${runId}@test.local`;
+    const [athAns] = await pool.query<ResultSetHeader>(
+      `INSERT INTO athletes (public_uuid, email, email_verified_at, first_name, last_name, date_of_birth, gender, country, status)
+       VALUES (?,?,NOW(),'E2E','Respuestas','1995-03-15','female','MX','active')`,
+      [uuid(), athAnswersEmail],
+    );
 
     const [[admin]] = await pool.query<RowDataPacket[]>(
       "SELECT id, email FROM admins WHERE email = 'alex@disruptinglabs.com' AND status = 'active' AND deleted_at IS NULL LIMIT 1",
@@ -169,10 +175,12 @@ async function main() {
       athleteEmail: athEmail,
       athleteUiId: athUi.insertId,
       athleteUiMobileId: athUiMobileId,
+      athleteAnswersId: athAns.insertId,
       tokens: {
         athlete: await createSession("athlete", athleteId, athEmail, "127.0.0.1", E2E_USER_AGENT),
         athleteUi: await createSession("athlete", athUi.insertId, athUiEmail, "127.0.0.1", E2E_USER_AGENT),
         athleteUiMobile: await createSession("athlete", athUiMobileId, athUiMobileEmail, "127.0.0.1", E2E_USER_AGENT),
+        athleteAnswers: await createSession("athlete", athAns.insertId, athAnswersEmail, "127.0.0.1", E2E_USER_AGENT),
         organizer: await createSession("organizer", mem.insertId, orgEmail, "127.0.0.1", E2E_USER_AGENT, organizerId),
         admin: admin ? await createSession("admin", Number(admin.id), String(admin.email), "127.0.0.1", E2E_USER_AGENT) : null,
         mirna: mirna
@@ -183,7 +191,11 @@ async function main() {
       mirnaMemberId: mirna ? Number(mirna.id) : null,
       paid: process.env.E2E_SKIP_PAID === "1" ? null : await seedPaid(pool, runId, now),
     };
-    process.stdout.write(`\n@@E2E_STATE@@${JSON.stringify(state)}\n`);
+    // stdout is a pipe (async on POSIX): wait for the flush, or process.exit() below truncates
+    // the state line once it outgrows the 8 KB pipe buffer.
+    await new Promise<void>((resolve, reject) =>
+      process.stdout.write(`\n@@E2E_STATE@@${JSON.stringify(state)}\n`, (err) => (err ? reject(err) : resolve())),
+    );
   } finally {
     await pool.end();
   }

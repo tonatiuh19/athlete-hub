@@ -166,8 +166,9 @@ test("marketplace 'from' price: open free Kids wins; without Kids, closed $430 P
       const r = await request.patch(`/api/organizer/events/${state.eventId}/categories/${id}`, { headers: staff, data: { is_active: false } });
       expect(r.status(), `deactivate ${id}`).toBe(200);
     }
-    // Regular $550 + 11% fee; a naive MIN would return Preventa $430 + 11% = 47730.
-    expect(await marketplaceFromPrice(request)).toBe(55000 + Math.round((55000 * 11) / 100));
+    // "Desde" = ticket (list) price of what is on sale: Regular $550 — not the closed $430
+    // Preventa nor the future $650 tier, and never a fee-inclusive total.
+    expect(await marketplaceFromPrice(request)).toBe(55000);
   } finally {
     for (const id of kids) {
       await request.patch(`/api/organizer/events/${state.eventId}/categories/${id}`, { headers: staff, data: { is_active: true } });
@@ -175,9 +176,12 @@ test("marketplace 'from' price: open free Kids wins; without Kids, closed $430 P
   }
 });
 
-test("the real México Imparable event stays private while it is a draft", async ({ request }) => {
+test("the real México Imparable event is public only once published", async ({ request }) => {
+  // Read-only. The event went live in Dec 2026, so the expectation follows its stored status.
+  const [row] = await queryRows("SELECT status, visibility FROM events WHERE id = ?", [REAL_EVENT.id]);
+  const isPublic = row?.status === "published" && row?.visibility === "public";
   const res = await request.get(`/api/events/${REAL_EVENT.slug}`);
-  expect(res.status()).toBe(404);
+  expect(res.status()).toBe(isPublic ? 200 : 404);
 });
 
 test("group checkout also enforces each line's stage window (closed Preventa → 409)", async ({ request }) => {

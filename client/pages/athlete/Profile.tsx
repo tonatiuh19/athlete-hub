@@ -29,10 +29,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { useToast } from "@/hooks/use-toast";
 import {
   fetchAthleteMe,
   updateAthleteProfile,
   clearAthleteError,
+  profileEligibilityConflictMessage,
 } from "@/store/slices/athleteAuthSlice";
 import ProfileAvatarUpload from "@/components/athlete/ProfileAvatarUpload";
 import PortalErrorAlert from "@/components/athlete/PortalErrorAlert";
@@ -66,7 +68,8 @@ function emptyToNull(value: string): string | null {
 export default function AthleteProfile() {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
-  const { user, loading, updatingProfile, error } = useAppSelector(
+  const { toast } = useToast();
+  const { user, loading, updatingProfile, error, profileEligibilityConflicts } = useAppSelector(
     (s) => s.athleteAuth,
   );
   const [profileSaved, setProfileSaved] = useState(false);
@@ -145,6 +148,21 @@ export default function AthleteProfile() {
       }
     },
   });
+
+  // Server blocked a gender/DOB change that breaks an active registration: flag the field and
+  // explain (event + category + rule, contact the organizer).
+  useEffect(() => {
+    const conflict = profileEligibilityConflicts?.[0];
+    if (!conflict) return;
+    const message = profileEligibilityConflictMessage(conflict);
+    formik.setFieldError(conflict.reason === "gender" ? "gender" : "dateOfBirth", message);
+    toast({
+      variant: "destructive",
+      title: t("athletePortal.profile.eligibilityConflictTitle"),
+      description: message,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profileEligibilityConflicts]);
 
   if (loading && !user) {
     return (

@@ -38,6 +38,14 @@ export interface GroupOrderPreview {
   discountAmountCents: number;
   totalCents: number;
   feePresentation: FeePresentation;
+  /** v2 fee plans: itemized fee parts after discount (null on legacy events). */
+  feeParts: {
+    tribooFeeCents: number;
+    tribooFeeIvaCents: number;
+    processorFeeCents: number;
+    processorFeeIvaCents: number;
+    method: FeeContext["method"];
+  } | null;
   /** Set when a discount cannot apply (e.g. would make the order invalid). */
   discountError: string | null;
 }
@@ -112,6 +120,16 @@ export function computeGroupOrderPreview(opts: {
     discountAmountCents,
     totalCents: breakdown.athleteTotalCents,
     feePresentation: opts.feePresentation,
+    feeParts:
+      breakdown.feeModel === "v2" && feeContext
+        ? {
+            tribooFeeCents: breakdown.tribooFeeCents ?? 0,
+            tribooFeeIvaCents: breakdown.tribooFeeIvaCents ?? 0,
+            processorFeeCents: breakdown.processorFeeCents ?? 0,
+            processorFeeIvaCents: breakdown.processorFeeIvaCents ?? 0,
+            method: feeContext.method,
+          }
+        : null,
     discountError,
   };
 }

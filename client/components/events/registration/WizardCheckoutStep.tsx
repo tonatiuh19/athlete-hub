@@ -61,6 +61,7 @@ import AsyncPaymentPendingCard from "@/components/events/registration/AsyncPayme
 import type { AsyncPaymentPendingInfo } from "@/components/events/registration/StripePaymentForm";
 import { methodAllowedForAmount, type FeePlan, type PaymentMethodKey, type ProcessorKey } from "@shared/feePlans";
 import { buildClientFeeContext } from "@/utils/clientFeeContext";
+import CheckoutPriceBreakdown from "@/components/events/registration/CheckoutPriceBreakdown";
 import { computeCheckoutBreakdownForMsiPlan } from "@shared/msi";
 import type { MsiPlanMonths } from "@shared/msi";
 import {
@@ -104,6 +105,7 @@ interface FeeLines {
   processorFeeCents: number;
   processorFeeIvaCents: number;
   processor: ProcessorKey;
+  method?: PaymentMethodKey | null;
 }
 
 function CheckoutOrderSummary({
@@ -155,75 +157,25 @@ function CheckoutOrderSummary({
       : 0;
   const shownDiscountCents = registrationDiscountCents + feeDiscountCents;
 
+  const extrasTotalCents = extras.reduce((sum, line) => sum + line.totalCents, 0);
   const lineItems = (
     <div className="space-y-1 text-xs text-muted-foreground">
-      <div className="flex justify-between">
-        <span>
-          {absorbAll
-            ? t("registrationWizard.checkout.finalPrice")
-            : t("eventDetail.inscription")}
-        </span>
-        <span>{formatPriceMxn(priceCents + registrationDiscountCents, language)}</span>
-      </div>
-      {/* Each extra is its own line; no subtotal (it duplicated single extras). */}
-      {extras.map((line) => (
-        <div key={line.extraId} className="flex justify-between">
-          <span className="truncate pr-2">
-            {line.name}
-            {line.quantity > 1 ? ` ×${line.quantity}` : ""}
-          </span>
-          <span className="shrink-0">
-            {formatPriceMxn(line.totalCents, language)}
-          </span>
-        </div>
-      ))}
-      {/* Service fee applies to registration + extras, so it follows the items. */}
-      {!absorbAll && feeLines ? (
-        <>
-          <div className="flex justify-between">
-            <span>{t("registrationWizard.checkout.tribooFee")}</span>
-            <span>
-              {formatPriceMxn(
-                feeLines.tribooFeeCents + feeLines.tribooFeeIvaCents + feeDiscountCents,
-                language,
-              )}
-            </span>
-          </div>
-          <div className="flex justify-between">
-            <span>
-              {t("registrationWizard.checkout.processingFee", {
-                processor: t(`feeCalculator.processors.${feeLines.processor}`),
-              })}
-            </span>
-            <span>
-              {formatPriceMxn(feeLines.processorFeeCents + feeLines.processorFeeIvaCents, language)}
-            </span>
-          </div>
-          <p className="text-[10px] text-muted-foreground/80">
-            {t("registrationWizard.checkout.feesIncludeIva")}
-          </p>
-        </>
-      ) : !absorbAll ? (
-        <div className="flex justify-between">
-          <span>{t("eventDetail.serviceFee")}</span>
-          <span>{formatPriceMxn(serviceFeeCents + feeDiscountCents, language)}</span>
-        </div>
-      ) : null}
-      {shownDiscountCents > 0 ? (
-        <div className="flex justify-between text-success">
-          <span>
-            {t("registrationWizard.checkout.discountApplied")}
-            {discountPreview?.code ? ` (${discountPreview.code})` : ""}
-          </span>
-          <span>−{formatPriceMxn(shownDiscountCents, language)}</span>
-        </div>
-      ) : null}
-      {!compact ? (
-        <div className="flex justify-between font-bold text-primary pt-1 border-t border-border">
-          <span>{t("eventDetail.total")}</span>
-          <span>{formatPriceMxn(totalCents, language)}</span>
-        </div>
-      ) : null}
+      <CheckoutPriceBreakdown
+        feePresentation={feePresentation}
+        listPriceCents={priceCents + registrationDiscountCents + extrasTotalCents}
+        extras={extras.map((line) => ({
+          key: line.extraId,
+          name: line.name,
+          quantity: line.quantity,
+          totalCents: line.totalCents,
+        }))}
+        discountAmountCents={shownDiscountCents}
+        discountCode={discountPreview?.code ?? null}
+        feeParts={absorbAll ? null : feeLines}
+        serviceFeeCents={serviceFeeCents}
+        totalCents={totalCents}
+        hideTotal={compact}
+      />
       {absorbAll && displayIvaCents != null ? (
         <details className="pt-2 text-[11px] text-muted-foreground">
           <summary className="cursor-pointer text-muted-foreground">
@@ -258,7 +210,7 @@ function CheckoutOrderSummary({
 
   if (compact) {
     return (
-      <details className="rounded-xl border border-border bg-muted/40 group">
+      <details open className="rounded-xl border border-border bg-muted/40 group">
         <summary className="flex items-center gap-3 p-3 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
           <Receipt className="w-4 h-4 text-primary shrink-0" />
           <div className="flex-1 min-w-0">
@@ -266,7 +218,7 @@ function CheckoutOrderSummary({
               {categoryName}
             </p>
             <p className="text-sm font-bold text-primary tabular-nums">
-              {t("eventDetail.total")}: {formatPriceMxn(totalCents, language)}
+              {t("checkoutBreakdown.total")}: {formatPriceMxn(totalCents, language)}
             </p>
           </div>
           <span className="text-[11px] text-muted-foreground shrink-0 group-open:hidden">
@@ -478,6 +430,7 @@ export default function WizardCheckoutStep({
           processorFeeCents: combinedCheckoutPreview.processorFeeCents ?? 0,
           processorFeeIvaCents: combinedCheckoutPreview.processorFeeIvaCents ?? 0,
           processor: previewFeeContext.processor,
+          method: previewFeeContext.method,
         }
       : null;
 

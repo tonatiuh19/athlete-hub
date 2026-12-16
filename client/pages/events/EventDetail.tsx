@@ -30,7 +30,6 @@ import EventExtrasShowcase from "@/components/events/EventExtrasShowcase";
 import EventScheduleWavesList from "@/components/events/EventScheduleWavesList";
 import PriceTierLadder from "@/components/events/PriceTierLadder";
 import {
-  athleteVisibleCategories,
   collapsePriceTiers,
   isTierPriceHidden,
   priceTierItemStatus,
@@ -96,7 +95,12 @@ import {
   isRegistrationOpen,
 } from "@/utils/eventRegistrationWindow";
 import {
-  categoriesForFromPrice,
+  fromPriceCategories,
+  minFromPriceCents,
+  showsServiceFeeNote,
+} from "@shared/eventPriceDisplay";
+import CategoryPriceBlock, { useTicketPriceFormatter } from "@/components/events/CategoryPriceBlock";
+import {
   getCategoryWindowStatus,
   hasEventDayPassed,
 } from "@shared/eventLifecycle";
@@ -127,6 +131,7 @@ function pointIcon(type: CoursePoint["type"]) {
 export default function EventDetail() {
   const { slug } = useParams<{ slug: string }>();
   const { t, i18n } = useTranslation();
+  const formatTicketPrice = useTicketPriceFormatter();
   const location = useLocation();
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
@@ -424,19 +429,13 @@ export default function EventDetail() {
     eventDescriptionPlainText(event.description) ||
     event.title;
 
-  /** Athlete-facing total — matches marketplace from_price_cents (pass-through includes fee). */
-  const athleteDisplayCents = (c: (typeof categories)[number]) =>
-    c.total_cents ?? c.price_cents;
-
-  // "From" price + SEO offers: only what athletes can buy (current tier per group, no closed stages).
-  const priceCategories = categoriesForFromPrice(
-    athleteVisibleCategories(categories, tierNowMs),
-    tierNowMs,
-  );
-  const minPrice = priceCategories.reduce((min, c) => {
-    const displayCents = athleteDisplayCents(c);
-    return displayCents != null && displayCents < min ? displayCents : min;
-  }, priceCategories[0] ? athleteDisplayCents(priceCategories[0]) : Infinity);
+  // Event-facing prices = ticket (list) price; pass_through fees are itemized only in checkout.
+  // "From" price + SEO offers share the marketplace rule (closed stages / future tiers excluded).
+  const priceCategories = fromPriceCategories(categories, tierNowMs);
+  const minPriceCents = minFromPriceCents(categories, tierNowMs);
+  const minPrice = minPriceCents ?? Infinity;
+  const fromFeeNote =
+    minPriceCents != null && showsServiceFeeNote(feePresentation, minPriceCents);
 
   const heroImage = optimizeEventMediaUrl(event.hero_image_url, "detail");
   const bannerImage = optimizeEventMediaUrl(event.banner_image_url, "banner");
@@ -1174,49 +1173,15 @@ export default function EventDetail() {
                               timeZone={event.timezone}
                               onElapsed={refreshTiers}
                               className="mb-4"
-                              formatPrice={(tier) =>
-                                tier.total_formatted ||
-                                formatPriceMxn(athleteDisplayCents(tier), i18n.language)
-                              }
+                              formatPrice={(tier) => formatTicketPrice(tier.price_cents)}
                             />
                           ) : null}
                           <div className="mt-auto">
-                            <div className="flex justify-between items-center text-sm border-t border-border pt-3">
-                              <span className="text-muted-foreground">
-                                {absorbAllPricing
-                                  ? t("eventDetail.finalPrice")
-                                  : t("eventDetail.total")}
-                              </span>
-                              <div className="text-right">
-                                <span className="font-bold text-primary text-base">
-                                  {priceHidden
-                                    ? t("eventDetail.tiers.soon")
-                                    : cat.total_formatted ||
-                                      formatPriceMxn(
-                                        athleteDisplayCents(cat),
-                                        i18n.language,
-                                      )}
-                                </span>
-                                {priceHidden ? null : absorbAllPricing ? (
-                                  <p className="text-[10px] text-muted-foreground mt-0.5">
-                                    {t("eventDetail.finalPriceIvaIncluded")}
-                                  </p>
-                                ) : (cat.service_fee_cents ?? 0) > 0 ? (
-                                  <p className="text-[10px] text-muted-foreground mt-0.5">
-                                    {t("eventDetail.inscription")}:{" "}
-                                    {cat.price_formatted ||
-                                      formatPriceMxn(cat.price_cents, i18n.language)}
-                                    {" · "}
-                                    {t("eventDetail.serviceFee")}:{" "}
-                                    {cat.service_fee_formatted ||
-                                      formatPriceMxn(
-                                        cat.service_fee_cents ?? 0,
-                                        i18n.language,
-                                      )}
-                                  </p>
-                                ) : null}
-                              </div>
-                            </div>
+                            <CategoryPriceBlock
+                              listPriceCents={cat.price_cents}
+                              feePresentation={feePresentation}
+                              priceHidden={priceHidden}
+                            />
                             {spotsLeft != null && !isSoldOut && (
                               <p className="text-xs text-muted-foreground mt-3">
                                 {t("eventDetail.spotsLeft", {
@@ -1319,6 +1284,7 @@ export default function EventDetail() {
               <EventRegisterSidebar
                 startDate={event.start_date}
                 minPriceLabel={minPriceLabel}
+                serviceFeeNote={fromFeeNote}
                 fromLabelVisible={
                   Number.isFinite(minPrice) && minPrice !== Infinity
                 }
@@ -1390,6 +1356,7 @@ export default function EventDetail() {
           layout="mobileBar"
           startDate={event.start_date}
           minPriceLabel={minPriceLabel}
+          serviceFeeNote={fromFeeNote}
           fromLabelVisible={Number.isFinite(minPrice) && minPrice !== Infinity}
           canRegister={canRegister}
           canGroupRegister={canGroupRegister}

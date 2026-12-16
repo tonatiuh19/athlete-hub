@@ -297,7 +297,9 @@
       "walletSection": "Pases que tienes para otros",
       "mpReturnSuccess": "Pago de Mercado Pago recibido — actualizando tus inscripciones…",
       "mpReturnPending": "El pago está pendiente (p. ej. OXXO). Tu inscripción se confirma cuando Mercado Pago nos avise.",
-      "mpReturnFailure": "El pago con Mercado Pago no se completó. Puedes intentar de nuevo desde la página del evento."
+      "mpReturnFailure": "El pago con Mercado Pago no se completó. Puedes intentar de nuevo desde la página del evento.",
+      "answersTitle": "Tus respuestas de inscripción",
+      "answersContactOrganizer": "¿Necesitas corregir algo? Contacta al organizador."
     },
     "waitlist": {
       "title": "Lista de espera",
@@ -394,6 +396,16 @@
         "phoneMax": "Teléfono máximo 20 caracteres",
         "dateFormat": "Usa el formato AAAA-MM-DD",
         "countryFormat": "Usa un código de país de 2 letras"
+      },
+      "eligibilityConflictTitle": "No pudimos guardar este cambio",
+      "eligibilityConflict": "Tu inscripción a \"{{event}}\" ({{category}}) requiere {{rule}}. Contacta al organizador del evento para cambiar tu categoría antes de actualizar este dato.",
+      "eligibilityRule": {
+        "femaleOnly": "ser mujer",
+        "maleOnly": "ser hombre",
+        "ageRange": "tener de {{min}} a {{max}} años el día del evento",
+        "ageMin": "tener {{min}} años o más el día del evento",
+        "ageMax": "tener {{max}} años o menos el día del evento",
+        "generic": "una edad o género específicos"
       }
     },
     "paymentMethods": {
@@ -1406,7 +1418,7 @@
         "courseDistance": "Recorrido: {{km}} km mapeados",
         "waiverRequired": "Responsivas obligatorias ({{count}} configuradas)",
         "waiverOptional": "Responsivas no obligatorias",
-        "categoryPricePassThrough": "${{inscription}} · ${{total}} total atleta",
+        "categoryPricePassThrough": "Página: ${{inscription}} + comisión · el atleta pagará en checkout: ${{total}}",
         "categoryPriceAbsorb": "${{price}} final",
         "close": "Volver a editar",
         "confirmPublish": "Confirmar y publicar",
@@ -1540,7 +1552,7 @@
       "categoryPriceSticker": "Precio público final (MXN)",
       "categoryPriceHintPassThrough": "El atleta paga este monto más la comisión de plataforma en el checkout.",
       "categoryPriceHintAbsorb": "El atleta paga exactamente este monto. La comisión y el IVA informativo se descuentan de tu neto.",
-      "categoryListPricePassThrough": "${{inscription}} inscripción · ${{total}} total atleta",
+      "categoryListPricePassThrough": "La página muestra ${{inscription}} + comisión por servicio · el atleta pagará en checkout: ${{total}}",
       "categoryListPriceAbsorb": "${{price}} precio final atleta",
       "fieldHero": "URL imagen hero",
       "fieldShortDesc": "Descripción corta",
@@ -2461,6 +2473,13 @@
       "checkIn": "Check-in",
       "checkedInAt": "Check-in {{date}}",
       "copyQr": "Copiar QR",
+      "resendConfirmation": "Reenviar confirmación",
+      "resendSending": "Enviando…",
+      "resendSuccess": "Correo de confirmación reenviado a {{email}}",
+      "resendErrorTitle": "No se pudo reenviar la confirmación",
+      "resendFailed": "No se pudo enviar el correo de confirmación. Intenta de nuevo.",
+      "resendRateLimited": "Se acaba de enviar un correo de confirmación. Intenta de nuevo en {{seconds}} s.",
+      "resendNotConfirmed": "Solo las inscripciones confirmadas pueden recibir el correo de confirmación.",
       "boughtBy": "Comprado por",
       "orderMates": "Otros en este pedido",
       "refundHistory": "Historial de reembolsos",
@@ -2480,7 +2499,27 @@
       "waiverAcceptedCheckbox": "Aceptada con casilla de verificación",
       "modeLabel": "Tipo de registro",
       "bulkBibSkipped": "{{count}} fila(s) no se importaron:",
-      "bulkBibSuccess_one": "Se actualizó 1 dorsal"
+      "bulkBibSuccess_one": "Se actualizó 1 dorsal",
+      "athleteDataSection": "Datos del atleta",
+      "athleteName": "Nombre",
+      "athleteOwnedLegend": "El nombre y el correo pertenecen a la cuenta del atleta y solo él puede cambiarlos desde su perfil en Mi Triboo.",
+      "athleteProfileDataLegend": "Género y fecha de nacimiento también son datos del perfil del atleta.",
+      "editAnswers": "Editar respuestas",
+      "saveAnswers": "Guardar respuestas",
+      "answersEmpty": "No hay respuestas registradas para esta inscripción.",
+      "answerEditedAt": "Editado por staff · {{date}}",
+      "answersNotifyAthlete": "Enviar al atleta una confirmación actualizada",
+      "answersNotifyAthleteHint": "Incluye su pase QR y las respuestas corregidas.",
+      "answersSaved": "Respuestas actualizadas",
+      "answersNoChanges": "No hay cambios por guardar",
+      "answersEmailSent": "Confirmación actualizada enviada a {{email}}",
+      "answersEmailFailed": "Se guardó, pero no se pudo enviar el correo actualizado. Usa “Reenviar confirmación”.",
+      "answersSaveErrorTitle": "No se pudieron guardar las respuestas",
+      "answersSaveFailed": "Algo salió mal al guardar las respuestas. Intenta de nuevo.",
+      "answersInvalid": "Algunas respuestas no son válidas. Revisa los campos marcados.",
+      "answersFieldInvalid": "Valor no válido para este campo",
+      "answersForbidden": "No tienes permiso para editar esta inscripción.",
+      "athleteEmailShort": "Correo"
     },
     "finance": {
       "title": "Pagos",
@@ -2670,7 +2709,7 @@
       "syncStatus": "Actualizar estado",
       "completeTribooFirst": "Confirma los datos de contacto y acepta los términos de Triboo antes de continuar la verificación.",
       "feeCalculatorTitle": "Calculadora de comisiones",
-      "feeCalculatorHint": "Todos los montos incluyen IVA. El atleta paga inscripción + comisión de servicio.",
+      "feeCalculatorHint": "Todos los montos incluyen IVA. La página del evento muestra el precio del boleto + “comisión por servicio”; el atleta paga boleto + cargos, desglosados en el checkout.",
       "feeCalculatorHintAbsorb": "El precio público incluye IVA. La comisión y el IVA informativo se descuentan de tu neto.",
       "feePresentationTitle": "Absorber comisiones en el precio público",
       "feePresentationHint": "Al activar, el atleta paga solo tu precio de lista. La comisión y el IVA informativo se descuentan de tu neto.",
@@ -2691,7 +2730,7 @@
       "samplePriceLabel": "Inscripción de ejemplo",
       "lineInscription": "Inscripción (IVA incl.)",
       "lineServiceFee": "Comisión de servicio ({{percent}}%, IVA incl.)",
-      "lineAthleteTotal": "Paga el atleta",
+      "lineAthleteTotal": "El atleta pagará en checkout",
       "lineOrganizerReceives": "Recibes por inscripción",
       "linePlatformFee": "Comisión Triboo por inscripción",
       "ivaBreakdownToggle": "Ver desglose ilustrativo de IVA",
@@ -4410,6 +4449,7 @@
       "paymentNotFound": "Pago no encontrado",
       "checkoutNotFound": "Checkout no encontrado",
       "checkoutOutdated": "Esta sesión de pago está desactualizada. Empieza de nuevo.",
+      "finalizeInProgress": "Recibimos tu pago y estamos terminando tu inscripción. Intenta de nuevo en un momento.",
       "checkoutExpired": "La sesión de pago expiró — empieza de nuevo",
       "sponsorNotFound": "Patrocinador no encontrado",
       "resultNotFound": "Resultado no encontrado",
@@ -4490,7 +4530,9 @@
       "preferredThemeInvalid": "Tema no válido. Usa claro, oscuro o sistema.",
       "organizerSuspended": "Esta organización está suspendida. Contacta a soporte de Triboo Sport para recuperar el acceso.",
       "organizerArchived": "Esta organización fue archivada y ya no tiene acceso. Contacta a soporte de Triboo Sport.",
-      "discountCodeInUse": "Este código se está usando en otra compra en este momento. Intenta de nuevo en unos minutos."
+      "discountCodeInUse": "Este código se está usando en otra compra en este momento. Intenta de nuevo en unos minutos.",
+      "registrationAnswersInvalid": "Algunas respuestas de inscripción no son válidas. Revisa los campos marcados.",
+      "profileChangeBreaksEligibility": "Este cambio te dejaría fuera de una inscripción que ya tienes. Contacta al organizador del evento para cambiar primero tu categoría."
     },
     "success": {
       "verificationCodeSent": "Código de verificación enviado.",
@@ -4641,5 +4683,26 @@
     },
     "footerLink": "Precios",
     "seePricing": "Ver precios y calculadora de comisiones"
+  },
+  "eventPrice": {
+    "serviceFeeNote": "+ comisión por servicio",
+    "ticketPrice": "Boleto",
+    "free": "Gratis"
+  },
+  "checkoutBreakdown": {
+    "ticketPrice": "Precio del boleto",
+    "ticketsPrice": "Boletos ({{count}})",
+    "tribooFee": "Cargo por servicio Triboo",
+    "processingFee": "Procesamiento de pago ({{method}})",
+    "processingFeeGeneric": "Procesamiento de pago",
+    "serviceFee": "Cargo por servicio",
+    "discount": "Descuento",
+    "total": "Total a pagar",
+    "feesIncludeIva": "Los cargos incluyen IVA.",
+    "methods": {
+      "card": "tarjeta",
+      "oxxo": "OXXO",
+      "spei": "SPEI"
+    }
   }
 }

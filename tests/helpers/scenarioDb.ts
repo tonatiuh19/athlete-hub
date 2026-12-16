@@ -666,6 +666,22 @@ export class RegistrationScenarioDb {
     const q = normalizeSql(sql);
     assertEventsTableColumnNames(q, sql);
 
+    // Session lock-wait budget (server/dbLockWait.ts) — no-op in memory.
+    if (q.startsWith("set session innodb_lock_wait_timeout")) {
+      return [header(0, 0), []];
+    }
+    // Owner-row locks taken by claimNotificationDispatch (server/notificationDispatch.ts).
+    if (q.startsWith("select id from registrations where id = ? and status = 'confirmed'") && q.endsWith("for update")) {
+      const reg = this.registrations.find(
+        (r) => Number(r.id) === Number(params[0]) && r.status === "confirmed" && !r.deleted_at,
+      );
+      return [reg ? [{ id: reg.id }] : [], []];
+    }
+    if (q.startsWith("select id from registration_orders where id = ? and status = 'confirmed'") && q.endsWith("for update")) {
+      const order = this.registrationOrders.find((o) => Number(o.id) === Number(params[0]));
+      return [order ? [{ id: order.id }] : [], []];
+    }
+
     const extrasHit = handleExtrasScenarioSql(q, params, this.extrasSqlContext());
     if (extrasHit?.type === "rows") return [extrasHit.rows, []];
     if (extrasHit?.type === "header") return [extrasHit.header, []];
@@ -1277,11 +1293,13 @@ export class RegistrationScenarioDb {
     if (q.includes("update stripe_webhook_events") && q.includes("status = 'processing'")) {
       const eventId = String(params[0]);
       const row = this.webhookEvents.get(eventId);
-      if (row) {
+      // Re-claim only failed / received rows (in-memory rows are never stale).
+      const reclaimable = row && (row.status === "failed" || row.status === "received");
+      if (reclaimable) {
         row.status = "processing";
         row.error_message = null;
       }
-      return [header(0, row ? 1 : 0), []];
+      return [header(0, reclaimable ? 1 : 0), []];
     }
 
     if (q.includes("update stripe_webhook_events") && q.includes("status = 'processed'")) {
@@ -2449,23 +2467,32 @@ export class RegistrationScenarioDb {
     }
 
     if (q.startsWith("update payments set status = 'succeeded'")) {
-      const regId = Number(params[0]);
-      const chargeId = params[1] != null ? String(params[1]) : null;
-      const piId = params[2] != null ? String(params[2]) : null;
-      const transferId = params[3] != null ? String(params[3]) : null;
-      const appFeeId = params[4] != null ? String(params[4]) : null;
-      const payId = Number(params[5] ?? params[3]);
-      const pay = this.payments.find((p) => p.id === payId);
+      // Single: (registration_id, charge, pi, id). Group: registration_id = NULL → (charge, pi, id).
+      const isGroup = q.includes("registration_id = null");
+      const p = isGroup ? [null, ...params] : params;
+      const regId = p[0] != null ? Number(p[0]) : null;
+      const chargeId = p[1] != null ? String(p[1]) : null;
+      const piId = p[2] != null ? String(p[2]) : null;
+      const payId = Number(p[3]);
+      const pay = this.payments.find((row) => row.id === payId);
       if (pay) {
         pay.status = "succeeded";
         pay.registration_id = regId;
         pay.paid_at = new Date().toISOString();
         if (chargeId) pay.stripe_charge_id = chargeId;
         if (piId) pay.stripe_payment_intent_id = piId;
-        if (transferId) pay.stripe_transfer_id = transferId;
-        if (appFeeId) pay.stripe_application_fee_id = appFeeId;
       }
       return [header(0, 1), []];
+    }
+
+    // Connect ids backfilled after commit (finalize follow-up).
+    if (q.startsWith("update payments set stripe_transfer_id = coalesce(?, stripe_transfer_id)")) {
+      const pay = this.payments.find((row) => row.id === Number(params[2]));
+      if (pay) {
+        if (params[0] != null) pay.stripe_transfer_id = String(params[0]);
+        if (params[1] != null) pay.stripe_application_fee_id = String(params[1]);
+      }
+      return [header(0, pay ? 1 : 0), []];
     }
 
     if (q.includes("update event_categories set sold_count = sold_count + 1")) {

@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { BadgeCheck, Loader2, Pencil, Receipt, Tag, X } from "lucide-react";
 import type { EventCategory, FeePresentation } from "@shared/api";
+import CheckoutPriceBreakdown from "@/components/events/registration/CheckoutPriceBreakdown";
 import type { GroupOrderPreview } from "@shared/groupOrderPricing";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -180,31 +181,16 @@ export default function GroupOrderReview({
             {t("groupRegistration.orderSummary", { count: preview.lines.length })}
           </span>
         </div>
-        <div className="flex justify-between text-muted-foreground">
-          <span>{t("groupRegistration.subtotal")}</span>
-          <span className="tabular-nums">{formatPriceMxn(preview.subtotalCents, lang)}</span>
-        </div>
-        {!absorbAll ? (
-          <div className="flex justify-between text-muted-foreground">
-            <span>{t("eventDetail.serviceFee")}</span>
-            <span className="tabular-nums">{formatPriceMxn(preview.serviceFeeCents, lang)}</span>
-          </div>
-        ) : null}
-        {preview.discountAmountCents > 0 ? (
-          <div className="flex justify-between text-success">
-            <span>{t("registrationWizard.checkout.discountApplied")}</span>
-            <span className="tabular-nums">−{formatPriceMxn(preview.discountAmountCents, lang)}</span>
-          </div>
-        ) : null}
-        <div className="flex items-baseline justify-between border-t border-border pt-2">
-          <span className="font-bold text-foreground">{t("eventDetail.total")}</span>
-          <span
-            key={preview.totalCents}
-            className="text-xl font-bold tabular-nums text-primary animate-in fade-in-0 duration-300"
-          >
-            {formatPriceMxn(preview.totalCents, lang)}
-          </span>
-        </div>
+        <CheckoutPriceBreakdown
+          className="text-sm"
+          feePresentation={feePresentation}
+          listPriceCents={preview.subtotalCents}
+          ticketCount={preview.lines.length}
+          discountAmountCents={preview.discountAmountCents}
+          feeParts={absorbAll ? null : preview.feeParts}
+          serviceFeeCents={preview.serviceFeeCents}
+          totalCents={preview.totalCents}
+        />
       </div>
     </div>
   );

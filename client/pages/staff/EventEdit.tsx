@@ -1795,6 +1795,11 @@ export default function StaffEventEdit() {
         categories={eventDetail?.categories ?? []}
         feePresentation={effectiveFeePresentation}
         serviceFeePercent={staffServiceFeePercent}
+        feeContext={buildClientFeeContext({
+          feePlan: event?.fee_plan ?? null,
+          checkoutProcessor:
+            event?.organizer_payout_rail === "mercadopago" ? "mercadopago" : "stripe",
+        })}
         sponsors={sponsorDrafts}
         courseDistanceKm={courseDraft?.distanceKm}
         waiverCount={activeWaivers.length}

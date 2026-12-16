@@ -6,6 +6,7 @@ import {
   Copy,
   CreditCard,
   Loader2,
+  Mail,
   RotateCcw,
   Save,
   Users,
@@ -14,6 +15,7 @@ import {
 import { useTranslation } from "react-i18next";
 import StaffStatusBadge from "@/components/staff/StaffStatusBadge";
 import StaffRegistrationPurchasedExtras from "@/components/staff/StaffRegistrationPurchasedExtras";
+import StaffRegistrationAnswersPanel from "@/components/staff/StaffRegistrationAnswersPanel";
 import { StaffSheetSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
 import RegistrationQrPass from "@/components/shared/RegistrationQrPass";
 import { Button } from "@/components/ui/button";
@@ -34,7 +36,9 @@ import {
   clearStaffRegistrationDetail,
   fetchStaffRegistrationDetail,
   refundStaffPayment,
+  resendRegistrationConfirmation,
 } from "@/store/slices/staffPortalSlice";
+import { useToast } from "@/hooks/use-toast";
 import { getDateFnsLocale, getNumberLocale } from "@/utils/dateLocale";
 import { isStaffPaymentRefundable } from "@/utils/staffNav";
 import type { StaffRole } from "@shared/api";
@@ -75,7 +79,9 @@ export default function StaffRegistrationDetailSheet({
     cancellingRegistration,
     assigningBib,
     checkingIn,
+    resendingConfirmationId,
   } = useAppSelector((s) => s.staffPortal);
+  const { toast } = useToast();
   const dateLocale = getDateFnsLocale(i18n.language);
   const numLocale = getNumberLocale(i18n.language);
   const [bibDraft, setBibDraft] = useState("");
@@ -180,6 +186,27 @@ export default function StaffRegistrationDetailSheet({
       setOpsError(result.payload ?? t("staffPortal.errors.generic"));
     }
   };
+
+  const handleResendConfirmation = async () => {
+    if (!reg || !allowRegistrationOps || reg.status !== "confirmed") return;
+    const result = await dispatch(
+      resendRegistrationConfirmation({ eventId, registrationId: reg.id, role }),
+    );
+    if (resendRegistrationConfirmation.fulfilled.match(result)) {
+      toast({
+        title: t("staffPortal.registrations.resendSuccess", {
+          email: result.payload.email ?? reg.athlete_email ?? "",
+        }),
+      });
+      return;
+    }
+    toast({
+      variant: "destructive",
+      title: t("staffPortal.registrations.resendErrorTitle"),
+      description: result.payload?.message ?? t("staffPortal.registrations.resendFailed"),
+    });
+  };
+  const resendingConfirmation = reg != null && resendingConfirmationId === reg.id;
 
   const handleCopyQr = async () => {
     if (!reg?.qr_code_token) return;
@@ -294,6 +321,24 @@ export default function StaffRegistrationDetailSheet({
                   <Button type="button" size="sm" variant="outline" onClick={handleCopyQr}>
                     <Copy className="w-4 h-4 mr-1.5" />
                     {copied ? t("common.copied") : t("staffPortal.registrations.copyQr")}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={resendingConfirmation}
+                    aria-busy={resendingConfirmation}
+                    onClick={handleResendConfirmation}
+                    data-testid="resend-confirmation"
+                  >
+                    {resendingConfirmation ? (
+                      <Loader2 className="w-4 h-4 animate-spin mr-1.5" />
+                    ) : (
+                      <Mail className="w-4 h-4 mr-1.5" />
+                    )}
+                    {resendingConfirmation
+                      ? t("staffPortal.registrations.resendSending")
+                      : t("staffPortal.registrations.resendConfirmation")}
                   </Button>
                 </div>
                 {opsError ? (
@@ -578,22 +623,14 @@ export default function StaffRegistrationDetailSheet({
               <StaffRegistrationPurchasedExtras extras={staffRegistrationDetail.purchased_extras} />
             ) : null}
 
-            {staffRegistrationDetail?.field_values?.length ? (
-              <div className="card-sport p-4 space-y-2">
-                <h4 className="font-semibold text-sm">{t("staffPortal.registrations.fieldsSection")}</h4>
-                {staffRegistrationDetail.field_values.map((f) => (
-                  <div key={f.field_key} className="text-sm">
-                    <p className="text-muted-foreground">{f.label}</p>
-                    <p>
-                      {f.value_text === "true"
-                        ? t("common.yes")
-                        : f.value_text === "false"
-                          ? t("common.no")
-                          : f.value_text || f.value_file_url || "—"}
-                    </p>
-                  </div>
-                ))}
-              </div>
+            {staffRegistrationDetail ? (
+              <StaffRegistrationAnswersPanel
+                eventId={eventId}
+                role={role}
+                detail={staffRegistrationDetail}
+                canEdit={allowRegistrationOps}
+                onSaved={onChanged}
+              />
             ) : null}
 
             {staffRegistrationDetail?.status_history?.length ? (

@@ -3,8 +3,7 @@
  * dynamic sitemap.xml / robots.txt, and generated 1200×630 event share cards.
  * Same HTML for people and bots (no cloaking): the SPA boots on top and MetaHelmet takes over.
  */
-import { categoriesForFromPrice } from "../shared/eventLifecycle.js";
-import { athleteVisibleCategories } from "../shared/priceTiers.js";
+import { fromPriceCategories } from "../shared/eventPriceDisplay.js";
 import fs from "node:fs";
 import path from "node:path";
 import type { Pool, RowDataPacket } from "mysql2/promise";
@@ -112,10 +111,10 @@ async function eventMeta(pool: Pool, ev: SeoEventRow, lang: SeoLang): Promise<Se
      ORDER BY sort_order ASC, id ASC`,
     [ev.slug],
   );
-  // Offers = what athletes can buy now: one tier per price group, closed stages dropped.
+  // Offers = list prices athletes can buy now (same rule as the page "Desde" and marketplace):
+  // closed stages and future (unrevealed) tiers dropped.
   const isoOrNull = (v: unknown) => (v instanceof Date ? v.toISOString() : v ? String(v) : null);
-  const offerCats = categoriesForFromPrice(
-    athleteVisibleCategories(
+  const offerCats = fromPriceCategories(
       cats.map((c) => ({
         id: Number(c.id),
         name: String(c.name),
@@ -125,7 +124,6 @@ async function eventMeta(pool: Pool, ev: SeoEventRow, lang: SeoLang): Promise<Se
         registration_opens_at: isoOrNull(c.registration_opens_at),
         registration_closes_at: isoOrNull(c.registration_closes_at),
       })),
-    ),
   );
   const ownImage = absoluteImage(ev.banner_image_url || ev.hero_image_url);
   const image = ownImage ?? eventOgImageUrl(ev.slug);

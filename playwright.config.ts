@@ -43,6 +43,11 @@ export default defineConfig({
     url: "http://localhost:8080",
     reuseExistingServer: true,
     timeout: 120_000,
-    env: cliWebhookSecret ? { STRIPE_WEBHOOK_SECRET: cliWebhookSecret } : {},
+    // DB_POOL_CONNECTION_LIMIT=2 mirrors a Vercel instance's pool (see resolvePoolConnectionLimit):
+    // concurrent confirm + webhook must not exhaust it (paid-checkout.api.e2e.ts race test).
+    env: {
+      DB_POOL_CONNECTION_LIMIT: "2",
+      ...(cliWebhookSecret ? { STRIPE_WEBHOOK_SECRET: cliWebhookSecret } : {}),
+    },
   },
 });

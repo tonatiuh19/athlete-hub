@@ -144,9 +144,29 @@ export function DataGrid<T>({
     <>
       {mobileCard && (
         <div className="block sm:hidden space-y-3">
-          {data.map((item) => (
-            <div key={rowKey(item)}>{mobileCard(item)}</div>
-          ))}
+          {data.map((item) =>
+            onRowClick ? (
+              // Same affordance as the desktop row: tapping the card opens the item.
+              <div
+                key={rowKey(item)}
+                role="button"
+                tabIndex={0}
+                className="cursor-pointer rounded-md transition-transform active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => onRowClick(item)}
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return;
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onRowClick(item);
+                  }
+                }}
+              >
+                {mobileCard(item)}
+              </div>
+            ) : (
+              <div key={rowKey(item)}>{mobileCard(item)}</div>
+            ),
+          )}
         </div>
       )}
 

@@ -729,6 +729,13 @@ export interface RegistrationItem {
   guest_claim_pending?: boolean;
   is_managed_participant?: boolean;
   participant_label?: string;
+  athlete_first_name?: string | null;
+  athlete_last_name?: string | null;
+  /** Registration answers — read-only for athletes (organizer edits them) */
+  answers?: Array<{ label: string; value: string }>;
+  organizer_name?: string | null;
+  organizer_email?: string | null;
+  organizer_phone?: string | null;
 }
 
 export interface AthleteOrderWalletPass {
@@ -952,6 +959,8 @@ export interface CheckoutFeeBreakdown {
   processorFeeCents: number;
   processorFeeIvaCents: number;
   processor: "stripe" | "mercadopago";
+  /** Payment method these processor fees were computed for (labels "(tarjeta)" / "(OXXO)"). */
+  method?: "card" | "oxxo" | "spei";
 }
 
 export interface RegistrationResumeResponse {
@@ -1313,6 +1322,33 @@ export interface StaffRegistrationFieldValue {
   field_type: string;
   value_text?: string | null;
   value_file_url?: string | null;
+  /** Last staff edit (null = as submitted at checkout) */
+  updated_at?: string | null;
+}
+
+/** Field definition staff can edit for this registration (active, category-scoped, non-file). */
+export interface StaffEditableRegistrationField {
+  id: number;
+  field_key: string;
+  label: string;
+  field_type: EventRegistrationField["field_type"];
+  options_json: string[];
+  is_required: boolean;
+  sort_order: number;
+}
+
+/** PUT /api/{organizer|admin}/events/:eventId/registrations/:registrationId/field-values */
+export interface StaffUpdateRegistrationAnswersRequest {
+  values: Record<string, string | boolean | null>;
+  /** Default true: email the athlete an updated confirmation (forced resend). */
+  notify_athlete?: boolean;
+}
+
+export interface StaffUpdateRegistrationAnswersResponse {
+  ok: true;
+  changed_keys: string[];
+  email_sent: boolean;
+  email_error?: string | null;
 }
 
 export interface StaffRegistrationWaiver {
@@ -1363,6 +1399,9 @@ export interface StaffRegistrationDetailRow extends OrganizerRegistrationRow {
   event_category_id: number;
   athlete_id: number;
   athlete_phone?: string | null;
+  /** Athlete-account data — read-only for staff */
+  athlete_gender?: string | null;
+  athlete_date_of_birth?: string | null;
   payment_id?: number | null;
 }
 
@@ -1388,6 +1427,8 @@ export interface StaffRegistrationDetailResponse {
   registration: StaffRegistrationDetailRow;
   payment: StaffRegistrationPayment | null;
   field_values: StaffRegistrationFieldValue[];
+  /** Answers staff may edit for this registration (absent on older API versions) */
+  editable_fields?: StaffEditableRegistrationField[];
   purchased_extras: RegistrationPurchasedExtra[];
   /** @deprecated Use waivers */
   waiver: StaffRegistrationWaiver | null;

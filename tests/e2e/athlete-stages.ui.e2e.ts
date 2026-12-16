@@ -42,8 +42,9 @@ test.describe("public event page · price stages", () => {
   test("paid tier group keeps future prices hidden", async ({ page }) => {
     const tenK = card(page, "10K · Regular");
     const tiers = tenK.getByRole("list", { name: "Etapas de precio de 10K" }).getByRole("listitem");
-    // Past tier keeps its (fee-inclusive) price, struck through; the future tier shows no amount.
-    await expect(tiers.nth(0)).toContainText(/Preventa\$\d/);
+    // Past tier keeps its TICKET (list) price, struck through; the future tier shows no amount.
+    await expect(tiers.nth(0)).toContainText(/Preventa\s*\$430 MXN/);
+    await expect(tiers.nth(1)).toContainText(/Regular\s*\$550 MXN/);
     await expect(tiers.nth(2)).toHaveText(/^Extemporánea\s*Pronto/);
     await expect(tiers.nth(2)).not.toContainText("$");
   });

@@ -27,23 +27,23 @@ function snapshotIsolatedConn(committedRegs: RowDataPacket[]) {
 describe("finalizeGroupRegistrationOrder replay", () => {
   it("returns the registrations a concurrent finalize already committed", async () => {
     const regs = [
-      { public_uuid: "r1", purchaser_athlete_id: 1, athlete_id: 1, guest_claim_token: null },
-      { public_uuid: "r2", purchaser_athlete_id: 1, athlete_id: 2, guest_claim_token: "claim" },
+      { id: 11, public_uuid: "r1", purchaser_athlete_id: 1, athlete_id: 1, guest_claim_token: null },
+      { id: 12, public_uuid: "r2", purchaser_athlete_id: 1, athlete_id: 2, guest_claim_token: "claim" },
     ] as unknown as RowDataPacket[];
     const { conn } = snapshotIsolatedConn(regs);
-    const deliver = vi.fn();
     const result = await finalizeGroupRegistrationOrder(
       conn,
       { event_id: 5, athlete_id: 1 } as unknown as RowDataPacket,
       { orderPublicUuid: "order-1" } as never,
       {} as Stripe.PaymentIntent,
-      { deliverRegistrationConfirmedEmail: deliver },
     );
     expect(result.success).toBe(true);
     expect(result.orderPublicUuid).toBe("order-1");
     expect(result.registrations?.map((r) => r.public_uuid)).toEqual(["r1", "r2"]);
     expect(result.registrations?.[1]).toMatchObject({ wallet_held_by_purchaser: true });
-    // Replay must not re-send confirmation emails.
-    expect(deliver).not.toHaveBeenCalled();
+    // The caller (after commit) re-delivers confirmation emails, deduped by notification_queue:
+    // the request that created the order may have been killed before sending them.
+    expect(result.registrationIds).toEqual([11, 12]);
+    expect(result.orderId).toBe(77);
   });
 });

@@ -255,7 +255,7 @@ test("group order with paid lines (self + guest): one PaymentIntent, both regist
   await waitWebhookProcessed(piId, "payment_intent.succeeded");
 
   const regs = await queryRows(
-    `SELECT r.status, r.event_category_id, r.purchaser_athlete_id, r.order_id, a.email
+    `SELECT r.id, r.status, r.event_category_id, r.purchaser_athlete_id, r.order_id, a.email
        FROM registrations r JOIN athletes a ON a.id = r.athlete_id
       WHERE r.event_id = ? AND r.purchaser_athlete_id = ? ORDER BY r.id`,
     [paid.eventId, buyer.id],
@@ -274,4 +274,160 @@ test("group order with paid lines (self + guest): one PaymentIntent, both regist
   const pi = await stripe().paymentIntents.retrieve(piId);
   expectConnectWiring(pi, paid, pays[0].service_fee_cents);
   expect((await stripe().charges.list({ payment_intent: piId })).data).toHaveLength(1);
+
+  // Emails go out after commit (inside the transaction they read uncommitted rows and never
+  // sent): one confirmation per registration + one order summary, despite confirm + webhook.
+  const mails = await queryRows(
+    `SELECT JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.type')) AS type, COUNT(*) AS n
+       FROM notification_queue
+      WHERE (JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.type')) = 'registration_confirmed'
+             AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.registration_id')) IN
+                 (SELECT CAST(id AS CHAR) FROM registrations WHERE order_id = ?))
+         OR (JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.type')) = 'group_order_summary'
+             AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.order_id')) = ?)
+      GROUP BY 1 ORDER BY 1`,
+    [regs[0].order_id, String(regs[0].order_id)],
+  );
+  expect(mails.map((m) => [m.type, Number(m.n)])).toEqual([
+    ["group_order_summary", 1],
+    ["registration_confirmed", 2],
+  ]);
+  // Each participant's confirmation carries its own QR pass.
+  for (const r of regs) await expectTicketAttachments(r.id);
 });
+
+/**
+ * Prod incident (Dec 2026): the client confirm and the payment_intent.succeeded webhook for one
+ * payment ran at the same time in one Vercel instance (pool of 2 connections) and BOTH hung until
+ * the 30s function limit — registration committed, confirmation email never sent, webhook row
+ * stuck in 'processing'. The dev server runs with DB_POOL_CONNECTION_LIMIT=2 (playwright.config)
+ * so this reproduces it: two confirms + a signed webhook for the same PaymentIntent, all at once.
+ */
+test("concurrent confirm ×2 + webhook for one payment: all answer fast, one registration, one email", async ({ request }) => {
+  const secret = process.env.E2E_STRIPE_WEBHOOK_SECRET;
+  test.skip(!secret, "needs the stripe listen webhook secret");
+  const athlete = paid.athletes.race;
+  const res = await checkout(request, "race", {
+    categoryId: regular10k(),
+    idempotencyKey: `${state.runId}-race`,
+    paymentMethod: "card",
+  });
+  expect(res.status(), await res.text()).toBe(200);
+  const body = await res.json();
+  const piId = piIdOf(body.clientSecret);
+  const pi = await payIntent(piId);
+  expect(pi.status).toBe("succeeded");
+
+  // Our own signed delivery of the succeeded event (the CLI forwards Stripe's too, any moment now).
+  const payload = JSON.stringify({
+    id: `evt_e2e_race_${state.runId}`,
+    object: "event",
+    type: "payment_intent.succeeded",
+    created: Math.floor(Date.now() / 1000),
+    livemode: false,
+    api_version: "2024-06-20",
+    data: { object: pi },
+  });
+  const signature = stripe().webhooks.generateTestHeaderString({ payload, secret: secret! });
+  const timed = async <T>(fn: () => Promise<T>) => {
+    const t0 = Date.now();
+    const value = await fn();
+    return { value, ms: Date.now() - t0 };
+  };
+  const confirm = () =>
+    timed(() =>
+      request.post(url("confirm"), {
+        headers: bearer("race"),
+        data: { paymentPublicUuid: body.paymentPublicUuid },
+        timeout: 35_000,
+      }),
+    );
+  const webhook = () =>
+    timed(() =>
+      request.post("/api/webhooks/stripe", {
+        headers: { "stripe-signature": signature, "content-type": "application/json" },
+        data: payload,
+        timeout: 35_000,
+      }),
+    );
+  const [c1, wh, c2] = await Promise.all([confirm(), webhook(), confirm()]);
+
+  for (const [name, r] of [["confirm#1", c1], ["webhook", wh], ["confirm#2", c2]] as const) {
+    expect(r.value.status(), `${name}: ${await r.value.text()}`).toBe(200);
+    expect(r.ms, `${name} took ${r.ms}ms`).toBeLessThan(10_000);
+  }
+  const reg1 = (await c1.value.json()).registration;
+  const reg2 = (await c2.value.json()).registration;
+  expect(reg1.status).toBe("confirmed");
+  expect(reg2.public_uuid).toBe(reg1.public_uuid);
+
+  await waitWebhookProcessed(piId, "payment_intent.succeeded");
+  const [ours] = await queryRows("SELECT status FROM stripe_webhook_events WHERE stripe_event_id = ?", [
+    `evt_e2e_race_${state.runId}`,
+  ]);
+  expect(ours.status).toBe("processed");
+
+  const regs = await registrationsFor(athlete.id, paid.eventId);
+  expect(regs).toHaveLength(1);
+  const pays = await paymentsFor(athlete.id, paid.eventId);
+  expect(pays.map((p) => [p.status, Number(p.registration_id)])).toEqual([["succeeded", Number(regs[0].id)]]);
+  expect((await stripe().charges.list({ payment_intent: piId })).data).toHaveLength(1);
+
+  // Exactly one confirmation email attempt for the registration (all three paths ask for it).
+  const mails = await queryRows(
+    `SELECT status FROM notification_queue
+      WHERE JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.type')) = 'registration_confirmed'
+        AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.registration_id')) = ?`,
+    [String(regs[0].id)],
+  );
+  expect(mails).toHaveLength(1);
+  expect(["sent", "pending"]).toContain(mails[0].status);
+
+  // The confirmation is the ticket email: inline QR (cid) + printable PDF pass (manifest on the row).
+  await expect
+    .poll(
+      async () =>
+        (
+          await queryRows(
+            `SELECT status FROM notification_queue
+              WHERE JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.type')) = 'registration_confirmed'
+                AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.registration_id')) = ?`,
+            [String(regs[0].id)],
+          )
+        )[0]?.status,
+      { timeout: 20_000 },
+    )
+    .toBe("sent");
+  await expectTicketAttachments(regs[0].id);
+
+  // Destination charge: Connect ids are backfilled after commit (no Stripe call inside the txn).
+  if (paid.rail === "destination") {
+    const [row] = await queryRows("SELECT stripe_transfer_id FROM payments WHERE id = ?", [pays[0].id]);
+    expect(String(row.stripe_transfer_id ?? "")).toMatch(/^tr_/);
+  }
+});
+
+/** notification_queue manifest of the confirmation email: QR inline PNG + PDF pass, no bytes. */
+async function expectTicketAttachments(registrationId: number | string) {
+  await expect
+    .poll(
+      async () => {
+        const rows = await queryRows(
+          `SELECT JSON_EXTRACT(payload_json, '$.attachments') AS attachments FROM notification_queue
+            WHERE JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.type')) = 'registration_confirmed'
+              AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.registration_id')) = ?
+              AND status = 'sent'
+            ORDER BY id DESC LIMIT 1`,
+          [String(registrationId)],
+        );
+        const raw = rows[0]?.attachments;
+        const list = (typeof raw === "string" ? JSON.parse(raw) : raw) as
+          | Array<{ content_type: string; inline: boolean; content_id: string | null; bytes: number }>
+          | null
+          | undefined;
+        return (list ?? []).map((a) => `${a.content_type}:${a.inline ? a.content_id : "file"}:${a.bytes > 0}`);
+      },
+      { timeout: 20_000 },
+    )
+    .toEqual(expect.arrayContaining(["image/png:triboo-ticket-qr:true", "application/pdf:file:true"]));
+}

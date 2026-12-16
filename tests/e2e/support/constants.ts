@@ -22,10 +22,13 @@ export interface E2EState {
   athleteEmail: string;
   athleteUiId: number;
   athleteUiMobileId: number;
+  /** Athlete for registration-answers / profile-eligibility specs (female, 1995-03-15) */
+  athleteAnswersId?: number;
   tokens: {
     athlete: string;
     athleteUi: string;
     athleteUiMobile: string;
+    athleteAnswers?: string;
     organizer: string;
     admin: string | null;
     mirna: string | null;
@@ -54,6 +57,7 @@ export const PAID_ATHLETE_KEYS = [
   "idem",
   "group",
   "apiCard",
+  "race",
 ] as const;
 export type PaidAthleteKey = (typeof PAID_ATHLETE_KEYS)[number];
 

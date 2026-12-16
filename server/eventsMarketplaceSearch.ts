@@ -211,33 +211,39 @@ export function buildMarketplaceEventSelect(registrationCountSql: string): strin
   `;
 }
 
-/** Athlete-facing category total (pass-through includes service fee). */
-const CATEGORY_ATHLETE_TOTAL_SQL = `CASE
-            WHEN COALESCE(e_fp.fee_presentation, o_fp.fee_presentation, 'pass_through') = 'absorb_all'
-            THEN ec.price_cents
-            ELSE ec.price_cents + ROUND(
-              ec.price_cents * COALESCE(e_fp.service_fee_percent, o_fp.service_fee_percent, 11) / 100
-            )
-          END`;
-
 /**
- * Athlete-facing minimum category total. Price stages (a "Preventa" category whose own
- * registration_closes_at has passed) no longer count, so cards show the price athletes can
- * still buy; when every category has closed it falls back to the lowest overall.
+ * "Desde" = lowest category LIST price (pass_through fees are only shown in checkout; absorb_all
+ * list price is already the final price). Mirrors shared/eventPriceDisplay.ts
+ * fromPriceCategories(): closed price stages and FUTURE tiers (a not-yet-open category with an
+ * earlier sibling in the same price_group) don't count; when nothing is left it falls back to
+ * the lowest overall price.
  */
+const CATEGORY_FROM_PRICE_ELIGIBLE_SQL = `(
+            (ec.registration_closes_at IS NULL OR ec.registration_closes_at > UTC_TIMESTAMP())
+            AND NOT (
+              ec.price_group IS NOT NULL AND TRIM(ec.price_group) <> ''
+              AND ec.registration_opens_at IS NOT NULL AND ec.registration_opens_at > UTC_TIMESTAMP()
+              AND EXISTS (
+                SELECT 1 FROM event_categories sib
+                WHERE sib.event_id = ec.event_id AND sib.is_active = 1 AND sib.id <> ec.id
+                  AND LOWER(TRIM(sib.price_group)) = LOWER(TRIM(ec.price_group))
+                  AND (
+                    sib.registration_opens_at IS NULL
+                    OR sib.registration_opens_at < ec.registration_opens_at
+                    OR (sib.registration_opens_at = ec.registration_opens_at AND sib.id < ec.id)
+                  )
+              )
+            )
+          )`;
+
 export const MARKETPLACE_MIN_PRICE_JOIN_SQL = `
     LEFT JOIN (
       SELECT ec.event_id,
         COALESCE(
-          MIN(CASE
-            WHEN ec.registration_closes_at IS NULL OR ec.registration_closes_at > UTC_TIMESTAMP()
-            THEN ${CATEGORY_ATHLETE_TOTAL_SQL}
-          END),
-          MIN(${CATEGORY_ATHLETE_TOTAL_SQL})
+          MIN(CASE WHEN ${CATEGORY_FROM_PRICE_ELIGIBLE_SQL} THEN ec.price_cents END),
+          MIN(ec.price_cents)
         ) AS from_price_cents
       FROM event_categories ec
-      INNER JOIN events e_fp ON e_fp.id = ec.event_id
-      INNER JOIN organizers o_fp ON o_fp.id = e_fp.organizer_id AND o_fp.deleted_at IS NULL
       WHERE ec.is_active = 1
       GROUP BY ec.event_id
     ) ec_min ON ec_min.event_id = e.id`;

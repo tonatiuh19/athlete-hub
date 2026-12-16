@@ -2,6 +2,8 @@ import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 import i18n from "@/i18n";
 import api from "@/lib/api";
 import type {
+  StaffUpdateRegistrationAnswersRequest,
+  StaffUpdateRegistrationAnswersResponse,
   AdminAnalyticsResponse,
   AdminAthleteDetailResponse,
   AdminAthleteRow,
@@ -159,6 +161,9 @@ interface StaffPortalState {
   updatingAthleteStatus: boolean;
   lookingUp: boolean;
   checkingIn: boolean;
+  /** Registration whose confirmation email is being re-sent (detail sheet), or null. */
+  resendingConfirmationId: number | null;
+  savingRegistrationAnswersId: number | null;
   loadingTeam: boolean;
   invitingMember: boolean;
   eventMedia: StaffMediaAssetRow[];
@@ -349,6 +354,8 @@ const initialState: StaffPortalState = {
   updatingAthleteStatus: false,
   lookingUp: false,
   checkingIn: false,
+  resendingConfirmationId: null,
+  savingRegistrationAnswersId: null,
   loadingTeam: false,
   invitingMember: false,
   eventMedia: [],
@@ -1505,6 +1512,98 @@ export const checkInRegistration = createAsyncThunk<
     return rejectWithValue(rejectStaffAction(e, "staffPortal.errors.checkInFailed"));
   }
 });
+
+const RESEND_CONFIRMATION_ERROR_KEYS: Record<string, string> = {
+  registration_not_confirmed: "staffPortal.registrations.resendNotConfirmed",
+  registration_not_found: "staffPortal.errors.registrationNotFound",
+  email_send_failed: "staffPortal.registrations.resendFailed",
+  email_unavailable: "staffPortal.registrations.resendFailed",
+};
+
+/** Re-send the athlete's registration confirmation email (organizer + admin, event-scoped). */
+export const resendRegistrationConfirmation = createAsyncThunk<
+  { email: string | null },
+  { eventId: number; registrationId: number; role?: StaffRole },
+  { rejectValue: { message: string; code?: string } }
+>(
+  "staffPortal/resendRegistrationConfirmation",
+  async ({ eventId, registrationId, role = "organizer" }, { rejectWithValue }) => {
+    const base = hubEventBasePath(role, eventId);
+    if (!base) {
+      return rejectWithValue({ message: i18n.t("staffPortal.errors.eventIdRequired") });
+    }
+    try {
+      const { data } = await api.post<{ ok: boolean; email: string | null }>(
+        `${base}/registrations/${registrationId}/resend-confirmation`,
+      );
+      return { email: data.email ?? null };
+    } catch (e: unknown) {
+      const err = e as {
+        response?: { data?: { error?: string; code?: string; retryAfterSeconds?: number } };
+      };
+      const data = err?.response?.data;
+      const code = data?.code;
+      if (code === "resend_rate_limited") {
+        return rejectWithValue({
+          code,
+          message: i18n.t("staffPortal.registrations.resendRateLimited", {
+            seconds: data?.retryAfterSeconds ?? 60,
+          }),
+        });
+      }
+      const key = code ? RESEND_CONFIRMATION_ERROR_KEYS[code] : undefined;
+      return rejectWithValue({
+        code,
+        message: key ? i18n.t(key) : i18n.t("staffPortal.registrations.resendFailed"),
+      });
+    }
+  },
+);
+
+/** Staff edit of registration answers (organizer own events / admin); optional athlete email. */
+export const updateStaffRegistrationAnswers = createAsyncThunk<
+  StaffUpdateRegistrationAnswersResponse,
+  {
+    eventId: number;
+    registrationId: number;
+    role?: StaffRole;
+    values: StaffUpdateRegistrationAnswersRequest["values"];
+    notifyAthlete: boolean;
+  },
+  { rejectValue: { message: string; code?: string; fieldErrors?: Record<string, string> } }
+>(
+  "staffPortal/updateStaffRegistrationAnswers",
+  async ({ eventId, registrationId, role = "organizer", values, notifyAthlete }, { dispatch, rejectWithValue }) => {
+    const base = hubEventBasePath(role, eventId);
+    if (!base) {
+      return rejectWithValue({ message: i18n.t("staffPortal.errors.eventIdRequired") });
+    }
+    try {
+      const body: StaffUpdateRegistrationAnswersRequest = { values, notify_athlete: notifyAthlete };
+      const { data } = await api.put<StaffUpdateRegistrationAnswersResponse>(
+        `${base}/registrations/${registrationId}/field-values`,
+        body,
+      );
+      void dispatch(fetchStaffRegistrationDetail({ eventId, registrationId, role }));
+      return data;
+    } catch (e: unknown) {
+      const err = e as {
+        response?: { status?: number; data?: { code?: string; field_errors?: Record<string, string> } };
+      };
+      const data = err?.response?.data;
+      const code = data?.code;
+      const message =
+        code === "registration_answers_invalid"
+          ? i18n.t("staffPortal.registrations.answersInvalid")
+          : code === "registration_not_found"
+            ? i18n.t("api.errors.registrationNotFound")
+            : err?.response?.status === 403
+              ? i18n.t("staffPortal.registrations.answersForbidden")
+              : i18n.t("staffPortal.registrations.answersSaveFailed");
+      return rejectWithValue({ code, message, fieldErrors: data?.field_errors });
+    }
+  },
+);
 
 export const fetchOrganizerPayoutStatus = createAsyncThunk<
   OrganizerPayoutStatusResponse,
@@ -3041,6 +3140,26 @@ const slice = createSlice({
     });
     b.addCase(fetchCheckInWindow.rejected, (s) => {
       s.loadingCheckInWindow = false;
+    });
+
+    b.addCase(resendRegistrationConfirmation.pending, (s, a) => {
+      s.resendingConfirmationId = a.meta.arg.registrationId;
+    });
+    b.addCase(resendRegistrationConfirmation.fulfilled, (s) => {
+      s.resendingConfirmationId = null;
+    });
+    b.addCase(resendRegistrationConfirmation.rejected, (s) => {
+      s.resendingConfirmationId = null;
+    });
+
+    b.addCase(updateStaffRegistrationAnswers.pending, (s, a) => {
+      s.savingRegistrationAnswersId = a.meta.arg.registrationId;
+    });
+    b.addCase(updateStaffRegistrationAnswers.fulfilled, (s) => {
+      s.savingRegistrationAnswersId = null;
+    });
+    b.addCase(updateStaffRegistrationAnswers.rejected, (s) => {
+      s.savingRegistrationAnswersId = null;
     });
 
     b.addCase(checkInRegistration.pending, (s) => {

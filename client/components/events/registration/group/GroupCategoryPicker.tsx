@@ -1,7 +1,8 @@
 import type { FeeContext } from "@shared/feePlans";
 import { useTranslation } from "react-i18next";
 import type { EventCategory, FeePresentation } from "@shared/api";
-import { athleteFacingTotalCents } from "@shared/checkoutBreakdown";
+import { showsServiceFeeNote } from "@shared/eventPriceDisplay";
+import { ServiceFeeNote } from "@/components/events/CategoryPriceBlock";
 import { getCategoryWindowStatus } from "@shared/eventLifecycle";
 import { collapsePriceTiers, isTierPriceHidden, priceTierItemStatus } from "@shared/priceTiers";
 import {
@@ -28,8 +29,9 @@ interface GroupCategoryPickerProps {
   eventStartDate: string;
   /** Event IANA timezone for "opens on" dates of price stages. */
   eventTimeZone?: string | null;
+  /** @deprecated Prices show the ticket (list) price; fees are itemized in checkout. */
   serviceFeePercent: number;
-  /** v2 fee plan context (single participant). */
+  /** @deprecated v2 fee plan context — no longer used for display. */
   feeContext?: FeeContext | null;
   feePresentation: FeePresentation;
   invalid?: boolean;
@@ -56,8 +58,6 @@ export default function GroupCategoryPicker({
   athlete,
   eventStartDate,
   eventTimeZone,
-  serviceFeePercent,
-  feeContext,
   feePresentation,
   invalid = false,
 }: GroupCategoryPickerProps) {
@@ -95,12 +95,9 @@ export default function GroupCategoryPicker({
                     date: formatEventDate(cat.registration_opens_at, i18n.language, eventTimeZone),
                   })
                 : t("groupRegistration.categoryStageClosed");
-          const priceCents = athleteFacingTotalCents(
-            Number(cat.price_cents),
-            serviceFeePercent,
-            feePresentation,
-            feeContext,
-          );
+          // Ticket (list) price, same as the event page; fees are itemized in checkout.
+          const priceCents = Number(cat.price_cents);
+          const feeNote = !priceHidden && showsServiceFeeNote(feePresentation, priceCents);
           const ageRange =
             cat.min_age != null || cat.max_age != null
               ? t("groupRegistration.ageRange", {
@@ -129,12 +126,15 @@ export default function GroupCategoryPicker({
             >
               <span className="flex w-full items-baseline gap-3">
                 <span className="min-w-0 truncate font-medium">{cat.name}</span>
-                <span className="ml-auto shrink-0 font-semibold tabular-nums text-primary group-focus:text-current">
-                  {priceHidden
-                    ? t("eventDetail.tiers.soon")
-                    : Number(cat.price_cents) > 0
-                      ? formatPriceMxn(priceCents, i18n.language)
-                      : t("registrationWizard.extras.free")}
+                <span className="ml-auto flex shrink-0 flex-col items-end">
+                  <span className="font-semibold tabular-nums text-primary group-focus:text-current">
+                    {priceHidden
+                      ? t("eventDetail.tiers.soon")
+                      : priceCents > 0
+                        ? formatPriceMxn(priceCents, i18n.language)
+                        : t("registrationWizard.extras.free")}
+                  </span>
+                  {feeNote ? <ServiceFeeNote className="group-focus:text-current" /> : null}
                 </span>
               </span>
             </SelectItem>

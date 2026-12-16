@@ -11,6 +11,7 @@ import type {
   AthleteUser,
 } from "@shared/api";
 import { mapAthleteApiRow } from "@shared/api";
+import type { EligibilityConflict } from "@shared/categoryEligibility";
 import i18n from "@/i18n";
 
 import { extractApiErrorMessage } from "@/utils/apiError";
@@ -48,6 +49,8 @@ function authThemeBody(): { theme?: string } {
 }
 
 interface AthleteAuthState {
+  /** Set when PATCH /athlete/me was blocked: gender/DOB change breaks an active registration */
+  profileEligibilityConflicts: EligibilityConflict[] | null;
   user: AthleteUser | null;
   token: string | null;
   loading: boolean;
@@ -66,6 +69,7 @@ interface AthleteAuthState {
 }
 
 const initialState: AthleteAuthState = {
+  profileEligibilityConflicts: null,
   user: null,
   token: getAthleteToken(),
   loading: false,
@@ -275,19 +279,43 @@ export const updateAthleteProfile = createAsyncThunk<
   { athlete: AthleteUser },
   AthleteProfileUpdateRequest,
   { rejectValue: string }
->("athleteAuth/updateProfile", async (payload, { rejectWithValue }) => {
+>("athleteAuth/updateProfile", async (payload, { dispatch, rejectWithValue }) => {
   try {
     const { data } = await api.patch("/athlete/me", payload, athleteRequest);
     return {
       athlete: mapAthleteApiRow(data.athlete as Record<string, unknown>),
     };
   } catch (e: unknown) {
-    const err = e as { response?: { data?: { error?: string } } };
-    return rejectWithValue(
-      err?.response?.data?.error || "Could not update profile",
-    );
+    const err = e as {
+      response?: { data?: { error?: string; code?: string; conflicts?: EligibilityConflict[] } };
+    };
+    const data = err?.response?.data;
+    if (data?.code === "profile_change_breaks_eligibility" && data.conflicts?.length) {
+      // Localized client-side: names the event + category and the rule that would break.
+      dispatch(setProfileEligibilityConflicts(data.conflicts));
+      return rejectWithValue(profileEligibilityConflictMessage(data.conflicts[0]));
+    }
+    return rejectWithValue(data?.error || "Could not update profile");
   }
 });
+
+export function profileEligibilityConflictMessage(conflict: EligibilityConflict): string {
+  const rule =
+    conflict.reason === "gender" && (conflict.gender_restriction === "female" || conflict.gender_restriction === "male")
+      ? i18n.t(`athletePortal.profile.eligibilityRule.${conflict.gender_restriction}Only`)
+      : conflict.min_age != null && conflict.max_age != null
+        ? i18n.t("athletePortal.profile.eligibilityRule.ageRange", { min: conflict.min_age, max: conflict.max_age })
+        : conflict.min_age != null
+          ? i18n.t("athletePortal.profile.eligibilityRule.ageMin", { min: conflict.min_age })
+          : conflict.max_age != null
+            ? i18n.t("athletePortal.profile.eligibilityRule.ageMax", { max: conflict.max_age })
+            : i18n.t("athletePortal.profile.eligibilityRule.generic");
+  return i18n.t("athletePortal.profile.eligibilityConflict", {
+    event: conflict.event_title,
+    category: conflict.category_name,
+    rule,
+  });
+}
 
 export const updateAthleteLanguage = createAsyncThunk<
   { preferred_language: string },
@@ -369,6 +397,9 @@ const slice = createSlice({
   reducers: {
     clearAthleteError(state) {
       state.error = null;
+    },
+    setProfileEligibilityConflicts(state, action: PayloadAction<EligibilityConflict[] | null>) {
+      state.profileEligibilityConflicts = action.payload;
     },
     clearPasswordResetSent(state) {
       state.passwordResetSent = false;
@@ -522,6 +553,7 @@ const slice = createSlice({
     b.addCase(updateAthleteProfile.pending, (s) => {
       s.updatingProfile = true;
       s.error = null;
+      s.profileEligibilityConflicts = null;
     });
     b.addCase(updateAthleteProfile.fulfilled, (s, a) => {
       s.updatingProfile = false;
@@ -581,7 +613,7 @@ const slice = createSlice({
   },
 });
 
-export const { clearAthleteError, clearPasswordResetSent, setAthleteUserLocal, setAthletePreferredTheme,
+export const { clearAthleteError, setProfileEligibilityConflicts, clearPasswordResetSent, setAthleteUserLocal, setAthletePreferredTheme,
   setAthletePreferredLanguage } =
   slice.actions;
 export default slice.reducer;

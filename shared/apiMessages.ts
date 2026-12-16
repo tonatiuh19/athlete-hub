@@ -28,6 +28,9 @@ export type ApiErrorCode =
   | "payment_not_found"
   | "checkout_not_found"
   | "checkout_outdated"
+  | "finalize_in_progress"
+  | "registration_answers_invalid"
+  | "profile_change_breaks_eligibility"
   | "checkout_expired"
   | "sponsor_not_found"
   | "result_not_found"
@@ -158,6 +161,12 @@ const API_MESSAGES: Record<AppLocale, Record<ApiErrorCode, string>> = {
     payment_not_found: "Payment not found",
     checkout_not_found: "Checkout not found",
     checkout_outdated: "This checkout session is outdated. Please start again.",
+    registration_answers_invalid:
+      "Some registration answers are invalid. Review the highlighted fields.",
+    profile_change_breaks_eligibility:
+      "This change would make you ineligible for a registration you already have. Contact the event organizer to change your category first.",
+    finalize_in_progress:
+      "Your payment was received and your registration is still being finalized. Please try again in a moment.",
     checkout_expired: "Checkout session expired — please start again",
     sponsor_not_found: "Sponsor not found",
     result_not_found: "Result not found",
@@ -296,6 +305,12 @@ const API_MESSAGES: Record<AppLocale, Record<ApiErrorCode, string>> = {
     checkout_not_found: "Checkout no encontrado",
     checkout_outdated:
       "Esta sesión de pago está desactualizada. Empieza de nuevo.",
+    registration_answers_invalid:
+      "Algunas respuestas de inscripción no son válidas. Revisa los campos marcados.",
+    profile_change_breaks_eligibility:
+      "Este cambio te dejaría fuera de una inscripción que ya tienes. Contacta al organizador del evento para cambiar primero tu categoría.",
+    finalize_in_progress:
+      "Recibimos tu pago y estamos terminando tu inscripción. Intenta de nuevo en un momento.",
     checkout_expired: "La sesión de pago expiró — empieza de nuevo",
     sponsor_not_found: "Patrocinador no encontrado",
     result_not_found: "Resultado no encontrado",
@@ -443,6 +458,9 @@ export const API_ERROR_I18N_KEYS: Record<ApiErrorCode, string> = {
   payment_not_found: "api.errors.paymentNotFound",
   checkout_not_found: "api.errors.checkoutNotFound",
   checkout_outdated: "api.errors.checkoutOutdated",
+  finalize_in_progress: "api.errors.finalizeInProgress",
+  registration_answers_invalid: "api.errors.registrationAnswersInvalid",
+  profile_change_breaks_eligibility: "api.errors.profileChangeBreaksEligibility",
   checkout_expired: "api.errors.checkoutExpired",
   sponsor_not_found: "api.errors.sponsorNotFound",
   result_not_found: "api.errors.resultNotFound",
@@ -552,6 +570,7 @@ export const API_ERROR_STRING_TO_CODE: Array<[RegExp, ApiErrorCode]> = [
   [/payment not found|pago no encontrado/i, "payment_not_found"],
   [/checkout not found|checkout no encontrado/i, "checkout_not_found"],
   [/checkout session is outdated|sesión de pago está desactualizada/i, "checkout_outdated"],
+  [/still being finalized|terminando tu inscripción/i, "finalize_in_progress"],
   [/checkout session expired|sesión de pago expiró/i, "checkout_expired"],
   [/category is sold out|categoría está agotada/i, "category_sold_out"],
   [/already registered for this event|ya estás inscrito/i, "already_registered"],

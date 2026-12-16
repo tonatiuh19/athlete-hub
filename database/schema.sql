@@ -1364,6 +1364,7 @@ CREATE TABLE `registration_field_values` (
   `value_text` text COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `value_file_url` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime DEFAULT NULL,
   PRIMARY KEY (`id`) /*T![clustered_index] CLUSTERED */,
   UNIQUE KEY `uk_reg_field_value` (`registration_id`,`field_id`),
   KEY `fk_reg_field_values_field` (`field_id`),

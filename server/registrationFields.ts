@@ -1,6 +1,10 @@
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import type { EventExtraScopeType } from "../shared/api.js";
-import { parseRegistrationFieldOptions } from "../shared/registrationFields.js";
+import {
+  parseRegistrationFieldOptions,
+  serializeRegistrationFieldValue,
+  validateRegistrationFieldInput,
+} from "../shared/registrationFields.js";
 
 export type RegistrationFieldRouteError = {
   status: number;
@@ -282,4 +286,184 @@ export function mapPublicRegistrationField(row: RowDataPacket) {
     scope_type: String(row.scope_type ?? "all_categories"),
     category_ids: (row.category_ids as number[]) ?? [],
   };
+}
+
+/** Display value for a stored registration answer (checkbox → Sí/No; files are not listed). */
+export function formatRegistrationAnswerForDisplay(
+  fieldType: string,
+  valueText: string | null | undefined,
+  locale: "en" | "es",
+): string {
+  if (fieldType === "checkbox") {
+    if (valueText === "true") return locale === "en" ? "Yes" : "Sí";
+    if (valueText === "false") return "No";
+    return "";
+  }
+  return String(valueText ?? "").trim();
+}
+
+/** Registration answers (organizer "Campos extra") in field order, ready for email/PDF. */
+export async function fetchRegistrationAnswersForDisplay(
+  executor: DbConn,
+  registrationId: number,
+  locale: "en" | "es",
+): Promise<Array<{ label: string; value: string }>> {
+  const [rows] = await executor.query<RowDataPacket[]>(
+    `SELECT erf.label, erf.field_type, fv.value_text
+     FROM registration_field_values fv
+     JOIN event_registration_fields erf ON erf.id = fv.field_id
+     WHERE fv.registration_id = ? AND erf.field_type <> 'file'
+     ORDER BY erf.sort_order ASC, erf.id ASC`,
+    [registrationId],
+  );
+  return rows
+    .map((r) => ({
+      label: String(r.label ?? ""),
+      value: formatRegistrationAnswerForDisplay(String(r.field_type), r.value_text as string | null, locale),
+    }))
+    .filter((a) => a.label && a.value);
+}
+
+export type RegistrationAnswersUpdateResult =
+  | { ok: true; changedKeys: string[]; athleteId: number; registrationStatus: string }
+  | {
+      ok: false;
+      status: number;
+      code: "registration_not_found" | "registration_answers_invalid";
+      error: string;
+      fieldErrors?: Record<string, string>;
+    };
+
+/**
+ * Staff (organizer/admin) edit of a registration's answers. Editable = active, non-file fields
+ * visible for the registration's category. Validates like checkout, upserts in one transaction
+ * (row-locks the registration) and writes an audit_logs row with before/after values.
+ * Keys not sent are left unchanged.
+ */
+export async function updateRegistrationAnswers(
+  pool: Pool,
+  input: {
+    eventId: number;
+    registrationId: number;
+    values: Record<string, unknown>;
+    actorType: "organizer_member" | "admin";
+    actorId: number;
+    ipAddress?: string | null;
+  },
+): Promise<RegistrationAnswersUpdateResult> {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [regRows] = await conn.query<RowDataPacket[]>(
+      `SELECT id, athlete_id, event_category_id, status FROM registrations
+       WHERE id = ? AND event_id = ? AND deleted_at IS NULL FOR UPDATE`,
+      [input.registrationId, input.eventId],
+    );
+    if (regRows.length === 0) {
+      await conn.rollback();
+      return { ok: false, status: 404, code: "registration_not_found", error: "Registration not found" };
+    }
+    const reg = regRows[0];
+    const fields = (
+      await fetchRegistrationFieldsForCategory(conn, input.eventId, Number(reg.event_category_id))
+    ).filter((f) => String(f.field_type) !== "file");
+    const byKey = new Map(fields.map((f) => [String(f.field_key), f]));
+
+    const unknownKeys = Object.keys(input.values).filter((k) => !byKey.has(k));
+    const fieldErrors: Record<string, string> = {};
+    for (const k of unknownKeys) fieldErrors[k] = "Unknown or non-editable field";
+
+    const [beforeRows] = await conn.query<RowDataPacket[]>(
+      `SELECT field_id, value_text FROM registration_field_values WHERE registration_id = ?`,
+      [input.registrationId],
+    );
+    const beforeById = new Map(beforeRows.map((r) => [Number(r.field_id), r.value_text as string | null]));
+
+    // Validate the resulting state of every editable field (sent value, else the stored one) so a
+    // required answer can't be blanked out.
+    const next = new Map<number, string | null>();
+    for (const f of fields) {
+      const key = String(f.field_key);
+      const sent = Object.prototype.hasOwnProperty.call(input.values, key);
+      const raw = sent ? input.values[key] : beforeById.get(Number(f.id));
+      const candidate =
+        typeof raw === "boolean" ? raw : raw == null ? null : String(raw);
+      const err = validateRegistrationFieldInput(
+        {
+          field_key: key,
+          label: String(f.label),
+          field_type: String(f.field_type),
+          is_required: Boolean(f.is_required),
+          options_json: f.options_json as string[],
+        },
+        candidate,
+      );
+      if (err && sent) fieldErrors[key] = err;
+      if (sent && !err) next.set(Number(f.id), serializeRegistrationFieldValue({ field_type: String(f.field_type) }, candidate));
+    }
+    if (Object.keys(fieldErrors).length > 0) {
+      await conn.rollback();
+      return {
+        ok: false,
+        status: 400,
+        code: "registration_answers_invalid",
+        error: Object.values(fieldErrors)[0],
+        fieldErrors,
+      };
+    }
+
+    const before: Record<string, string | null> = {};
+    const after: Record<string, string | null> = {};
+    const changedKeys: string[] = [];
+    for (const f of fields) {
+      const id = Number(f.id);
+      if (!next.has(id)) continue;
+      const prev = beforeById.has(id) ? (beforeById.get(id) ?? null) : null;
+      const value = next.get(id) ?? null;
+      if (prev === value) continue;
+      const key = String(f.field_key);
+      changedKeys.push(key);
+      before[key] = prev;
+      after[key] = value;
+      if (value == null) {
+        await conn.query<ResultSetHeader>(
+          `DELETE FROM registration_field_values WHERE registration_id = ? AND field_id = ?`,
+          [input.registrationId, id],
+        );
+      } else {
+        await conn.query<ResultSetHeader>(
+          `INSERT INTO registration_field_values (registration_id, field_id, value_text, updated_at)
+           VALUES (?, ?, ?, NOW())
+           ON DUPLICATE KEY UPDATE value_text = VALUES(value_text), updated_at = NOW()`,
+          [input.registrationId, id, value],
+        );
+      }
+    }
+
+    if (changedKeys.length > 0) {
+      await conn.query<ResultSetHeader>(
+        `INSERT INTO audit_logs (actor_type, actor_id, action, entity_type, entity_id, metadata_json, ip_address)
+         VALUES (?, ?, 'registration.answers_updated', 'registration', ?, ?, ?)`,
+        [
+          input.actorType,
+          input.actorId,
+          input.registrationId,
+          JSON.stringify({ event_id: input.eventId, changed_keys: changedKeys, before, after }),
+          input.ipAddress ? String(input.ipAddress).slice(0, 45) : null,
+        ],
+      );
+    }
+    await conn.commit();
+    return {
+      ok: true,
+      changedKeys,
+      athleteId: Number(reg.athlete_id),
+      registrationStatus: String(reg.status),
+    };
+  } catch (err) {
+    await conn.rollback().catch(() => undefined);
+    throw err;
+  } finally {
+    conn.release();
+  }
 }
