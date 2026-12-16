@@ -32,6 +32,7 @@ import {
 } from "../server/staffEventsList.js";
 import { canOrganizerEditEvents } from "../shared/staffRoles.js";
 import { getRegistrationWindowError } from "../shared/eventLifecycle.js";
+import { tierAdjustedCategoryWindow } from "../server/priceTierWindow.js";
 import {
   MARKETPLACE_AUTO_DEACTIVATE_SQL,
   maybeAutoDeactivateEvent,
@@ -4642,12 +4643,12 @@ async function finalizeRegistrationAfterPayment(
             start_date: (groupEventWindow?.start_date as string | null) ?? null,
             end_date: (groupEventWindow?.end_date as string | null) ?? null,
           },
-          {
+          await tierAdjustedCategoryWindow(conn, categoryId, {
             registration_opens_at:
               (cat.registration_opens_at as string | null) ?? null,
             registration_closes_at:
               (cat.registration_closes_at as string | null) ?? null,
-          },
+          }),
         );
         if (groupWindowErr) {
           return failFinalize(groupWindowErr.error);
@@ -4783,12 +4784,12 @@ async function finalizeRegistrationAfterPayment(
         start_date: (eventWindow?.start_date as string | null) ?? null,
         end_date: (eventWindow?.end_date as string | null) ?? null,
       },
-      {
+      await tierAdjustedCategoryWindow(conn, Number(category.id), {
         registration_opens_at: category.registration_opens_at as string | null,
         registration_closes_at: category.registration_closes_at as
           | string
           | null,
-      },
+      }),
     );
     if (windowErr) {
       return failFinalize(windowErr.error);
@@ -8517,7 +8518,7 @@ function registerMarketplaceRoutes(app: express.Express) {
         `SELECT id, public_uuid, name, description, distance_km, difficulty, capacity,
               ${CATEGORY_SOLD_COUNT_UNALIASED_SQL} AS sold_count,
               price_cents, currency, gender_restriction, min_age, max_age, waitlist_enabled,
-              registration_opens_at, registration_closes_at, sort_order
+              registration_opens_at, registration_closes_at, sort_order, price_group
        FROM event_categories
        WHERE event_id = ? AND is_active = 1
        ORDER BY sort_order ASC`,
@@ -8821,14 +8822,14 @@ function registerMarketplaceRoutes(app: express.Express) {
           start_date: event.start_date as string | null,
           end_date: (event.end_date as string | null) ?? null,
         },
-        {
+        await tierAdjustedCategoryWindow(pool, categoryId, {
           registration_opens_at: category.registration_opens_at as
             | string
             | null,
           registration_closes_at: category.registration_closes_at as
             | string
             | null,
-        },
+        }),
       );
       if (windowErr) {
         return res
@@ -9792,14 +9793,14 @@ function registerMarketplaceRoutes(app: express.Express) {
           start_date: event.start_date as string | null,
           end_date: (event as { end_date?: string | null }).end_date ?? null,
         },
-        {
+        await tierAdjustedCategoryWindow(pool, categoryId, {
           registration_opens_at: category.registration_opens_at as
             | string
             | null,
           registration_closes_at: category.registration_closes_at as
             | string
             | null,
-        },
+        }),
       );
       if (windowErr) {
         return res

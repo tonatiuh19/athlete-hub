@@ -410,6 +410,8 @@ export interface EventCategory {
   waitlist_enabled?: boolean | number;
   sort_order: number;
   /** Category sales window (price stages such as Preventa); null = follows the event window. */
+  /** Festival tiers: categories sharing a group are price stages of one ticket (null = ungrouped). */
+  price_group?: string | null;
   registration_opens_at?: string | null;
   registration_closes_at?: string | null;
 }
@@ -1580,6 +1582,8 @@ export interface StaffEventCategory {
   sort_order: number;
   is_active: number | boolean;
   waitlist_enabled?: boolean | number;
+  /** Festival tiers: categories sharing a group are price stages of one ticket (null = ungrouped). */
+  price_group?: string | null;
   registration_opens_at?: string | null;
   registration_closes_at?: string | null;
 }
@@ -1737,6 +1741,8 @@ export interface StaffEventCategoryInput {
   waitlist_enabled?: boolean;
   sort_order?: number;
   /** Stage window: form holds `YYYY-MM-DDTHH:mm` local; API receives an ISO instant (UTC). */
+  /** Festival tiers: categories sharing a group are price stages of one ticket (null = ungrouped). */
+  price_group?: string | null;
   registration_opens_at?: string | null;
   registration_closes_at?: string | null;
 }
@@ -1927,6 +1933,8 @@ export interface StaffEventCategoryPatch {
   sort_order?: number;
   is_active?: boolean;
   waitlist_enabled?: boolean;
+  /** Festival tiers: categories sharing a group are price stages of one ticket (null = ungrouped). */
+  price_group?: string | null;
   registration_opens_at?: string | null;
   registration_closes_at?: string | null;
 }

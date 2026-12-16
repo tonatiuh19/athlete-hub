@@ -71,24 +71,41 @@ async function main() {
       open: [utc(now - 2 * DAY + 1000), utc(now + 20 * DAY)],
       upcoming: [utc(now + 20 * DAY + 1000), utc(now + 50 * DAY)],
     } as const;
-    const cats: Array<{ name: string; price: number; win: keyof typeof windows; km: number }> = [
-      { name: "10K · Preventa", price: 43000, win: "closed", km: 10 },
-      { name: "10K · Regular", price: 55000, win: "open", km: 10 },
-      { name: "10K · Extemporánea", price: 65000, win: "upcoming", km: 10 },
-      { name: "Kids · Preventa", price: 0, win: "closed", km: 1 },
-      { name: "Kids · Regular", price: 0, win: "open", km: 1 },
-      { name: "Kids · Extemporánea", price: 0, win: "upcoming", km: 1 },
+    // Festival tiers: 10K and Kids are price groups (athletes see only the current tier);
+    // "Medalla virtual" is a standalone ticket that must render exactly as before (no group).
+    const cats: Array<{ name: string; price: number; win: keyof typeof windows; km: number; group: string | null }> = [
+      { name: "10K · Preventa", price: 43000, win: "closed", km: 10, group: "10K" },
+      { name: "10K · Regular", price: 55000, win: "open", km: 10, group: "10K" },
+      { name: "10K · Extemporánea", price: 65000, win: "upcoming", km: 10, group: "10K" },
+      { name: "Kids · Preventa", price: 0, win: "closed", km: 1, group: "Kids" },
+      { name: "Kids · Regular", price: 0, win: "open", km: 1, group: "Kids" },
+      { name: "Kids · Extemporánea", price: 0, win: "upcoming", km: 1, group: "Kids" },
+      { name: "Medalla virtual", price: 90000, win: "open", km: 5, group: null },
     ];
     const categoryIds: Record<string, number> = {};
     for (const [i, c] of cats.entries()) {
       const [r] = await pool.query<ResultSetHeader>(
         `INSERT INTO event_categories (public_uuid, event_id, name, distance_km, price_cents, gender_restriction,
-           min_age, sort_order, is_active, registration_opens_at, registration_closes_at)
-         VALUES (?,?,?,?,?, 'any', 14, ?, 1, ?, ?)`,
-        [uuid(), eventId, c.name, c.km, c.price, i, windows[c.win][0], windows[c.win][1]],
+           min_age, sort_order, is_active, registration_opens_at, registration_closes_at, price_group)
+         VALUES (?,?,?,?,?, 'any', 14, ?, 1, ?, ?, ?)`,
+        [uuid(), eventId, c.name, c.km, c.price, i, windows[c.win][0], windows[c.win][1], c.group],
       );
       categoryIds[c.name] = r.insertId;
     }
+    // Gallery (3 images) so previews / public page must render the carousel.
+    const galleryUrls = [
+      "https://disruptinglabs.com/data/api/data/triboo-sport/event_image_event_3046267_media_1/main_image/6b223080749a0_1797402752.jpg",
+      "https://disruptinglabs.com/data/api/data/triboo-sport/event_image_event_3046267_media_2/main_image/6b223080becf8_1797402752.jpg",
+      "https://disruptinglabs.com/data/api/data/triboo-sport/event_image_event_3046267_media_3/main_image/6b223081166bc_1797402753.jpg",
+    ];
+    for (const [i, url] of galleryUrls.entries()) {
+      await pool.query(
+        `INSERT INTO media_assets (public_uuid, entity_type, entity_id, asset_type, url, alt_text, mime_type, sort_order, is_primary)
+         VALUES (?, 'event', ?, 'gallery', ?, ?, 'image/jpeg', ?, ?)`,
+        [uuid(), eventId, url, `E2E galería ${i + 1}`, i, i === 0 ? 1 : 0],
+      );
+    }
+
     await pool.query(
       `INSERT INTO event_registration_fields (event_id, field_key, label, field_type, options_json, is_required, sort_order, is_active, scope_type)
        VALUES (?, 'talla_playera', 'Talla de playera', 'select', ?, 1, 0, 1, 'all_categories')`,

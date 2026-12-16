@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { EventCategory, FeePresentation } from "@shared/api";
 import { athleteFacingTotalCents } from "@shared/checkoutBreakdown";
 import { getCategoryWindowStatus } from "@shared/eventLifecycle";
+import { collapsePriceTiers, isTierPriceHidden, priceTierItemStatus } from "@shared/priceTiers";
 import {
   evaluateCategoryEligibility,
   type CategoryEligibilityResult,
@@ -46,7 +47,7 @@ export function categoryEligibilityFor(
   return result;
 }
 
-/** Category dropdown with athlete-facing price and age/gender eligibility. */
+/** Category dropdown with athlete-facing price, age/gender eligibility and price tiers. */
 export default function GroupCategoryPicker({
   id,
   categories,
@@ -79,10 +80,13 @@ export default function GroupCategoryPicker({
         <SelectValue placeholder={t("groupRegistration.selectCategory")} />
       </SelectTrigger>
       <SelectContent>
-        {categories.map((cat) => {
+        {/* Price tiers: only the current tier of each group is offered (ungrouped unchanged). */}
+        {collapsePriceTiers(categories).map((tierItem) => {
+          const cat = tierItem.category;
+          const priceHidden = isTierPriceHidden(tierItem);
           const eligibility = categoryEligibilityFor(cat, athlete, eventStartDate);
           // Price stage outside its own dates (checkout would reject it).
-          const stageStatus = getCategoryWindowStatus(cat);
+          const stageStatus = priceTierItemStatus(tierItem);
           const stageLabel =
             stageStatus === "open"
               ? null
@@ -126,9 +130,11 @@ export default function GroupCategoryPicker({
               <span className="flex w-full items-baseline gap-3">
                 <span className="min-w-0 truncate font-medium">{cat.name}</span>
                 <span className="ml-auto shrink-0 font-semibold tabular-nums text-primary group-focus:text-current">
-                  {Number(cat.price_cents) > 0
-                    ? formatPriceMxn(priceCents, i18n.language)
-                    : t("registrationWizard.extras.free")}
+                  {priceHidden
+                    ? t("eventDetail.tiers.soon")
+                    : Number(cat.price_cents) > 0
+                      ? formatPriceMxn(priceCents, i18n.language)
+                      : t("registrationWizard.extras.free")}
                 </span>
               </span>
             </SelectItem>

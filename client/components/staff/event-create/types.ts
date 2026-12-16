@@ -55,8 +55,17 @@ export type EventCreatePreviewDevice = "phone" | "tablet" | "desktop";
 
 export type EventCreatePreviewCategory = Pick<
   StaffEventCategory,
-  "id" | "name" | "price_cents" | "distance_km" | "description"
->;
+  | "id"
+  | "name"
+  | "price_cents"
+  | "distance_km"
+  | "description"
+  | "price_group"
+  | "registration_opens_at"
+  | "registration_closes_at"
+  | "sort_order"
+> &
+  Partial<Pick<StaffEventCategory, "capacity" | "sold_count">>;
 
 export type EventCreatePreviewData = {
   title: string;
@@ -90,3 +99,9 @@ export type EventCreatePreviewData = {
   /** Event IANA time zone — wave times render in it. */
   timeZone?: string | null;
 };
+
+/** Preview dialog's starting layout: a phone can't render the desktop frame legibly. */
+export function initialPreviewDevice(): EventCreatePreviewDevice {
+  if (typeof window === "undefined") return "desktop";
+  return window.innerWidth < 768 ? "phone" : "desktop";
+}

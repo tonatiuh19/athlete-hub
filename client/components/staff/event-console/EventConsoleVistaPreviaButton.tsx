@@ -1,10 +1,22 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Eye } from "lucide-react";
 import EventCreatePreviewDialog from "@/components/staff/event-create/EventCreatePreviewDialog";
 import type { EventCreatePreviewDevice } from "@/components/staff/event-create/types";
+import { initialPreviewDevice } from "@/components/staff/event-create/types";
 import { Button } from "@/components/ui/button";
-import { useAppSelector } from "@/store/hooks";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import {
+  fetchEventMedia,
+  fetchEventSponsors,
+  fetchScheduleWaves,
+} from "@/store/slices/staffPortalSlice";
+import {
+  galleryItemsFromEvent,
+  previewHeroAndMediaFromGallery,
+} from "@/utils/eventCreateGallery";
+import { resolveStaffEventFeePresentation } from "@/utils/staffFeePresentation";
+import type { StaffRole } from "@shared/api";
 import { buildEventEditPreviewData } from "@/utils/buildEventEditPreviewData";
 import { useInitialEventPreviewScheme } from "@/hooks/use-initial-event-preview-scheme";
 import { cn } from "@/lib/utils";
@@ -27,11 +39,28 @@ export default function EventConsoleVistaPreviaButton({
   iconOnly = false,
 }: Props) {
   const { t } = useTranslation();
+  const dispatch = useAppDispatch();
   const eventDetail = useAppSelector((s) => s.staffPortal.eventDetail);
+  const { eventMedia, eventMediaEventId, eventSponsors, scheduleWaves } = useAppSelector(
+    (s) => s.staffPortal,
+  );
+  const role = useAppSelector((s) => s.staffAuth.role);
+  const staffRole: StaffRole = role === "admin" ? "admin" : "organizer";
   const event = eventDetail?.event;
   const categories = eventDetail?.categories ?? [];
   const [open, setOpen] = useState(false);
-  const [device, setDevice] = useState<EventCreatePreviewDevice>("desktop");
+
+  // Same inputs as the editor's live preview (gallery, sponsors, waves, add-ons, fees).
+  // The console button is reachable from every console page, so refresh on open: the store
+  // may hold nothing (or another event's media) when the editor hasn't loaded them.
+  const eventId = event?.id;
+  useEffect(() => {
+    if (!open || !eventId) return;
+    void dispatch(fetchEventMedia({ eventId, role: staffRole }));
+    void dispatch(fetchEventSponsors({ eventId, role: staffRole }));
+    void dispatch(fetchScheduleWaves({ eventId, role: staffRole }));
+  }, [open, eventId, staffRole, dispatch]);
+  const [device, setDevice] = useState<EventCreatePreviewDevice>(initialPreviewDevice);
   const [colorScheme, setColorScheme] = useInitialEventPreviewScheme();
 
   const buttonVariant =
@@ -40,6 +69,17 @@ export default function EventConsoleVistaPreviaButton({
       : variant === "default"
         ? "default"
         : variant;
+
+  const gallery = useMemo(
+    () =>
+      previewHeroAndMediaFromGallery(
+        galleryItemsFromEvent(
+          event?.hero_image_url,
+          eventMediaEventId === event?.id ? eventMedia : [],
+        ),
+      ),
+    [event?.hero_image_url, event?.id, eventMedia, eventMediaEventId],
+  );
 
   const previewData = useMemo(() => {
     if (!event) return null;
@@ -61,10 +101,19 @@ export default function EventConsoleVistaPreviaButton({
       },
       event,
       categories,
+      heroPreviewUrl: gallery.heroUrl,
+      media: gallery.media,
       sportName: event.sport_name ?? undefined,
       organizerName: event.organizer_name ?? undefined,
+      sponsors: eventSponsors,
+      scheduleWaves,
+      extras: eventDetail?.extras,
+      feePresentation: resolveStaffEventFeePresentation(
+        event.fee_presentation ?? null,
+        event.organizer_fee_presentation,
+      ),
     });
-  }, [event, categories]);
+  }, [event, categories, gallery, eventSponsors, scheduleWaves, eventDetail?.extras]);
 
   const label = t("staffPortal.eventConsole.vistaPrevia");
 

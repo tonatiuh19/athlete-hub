@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
@@ -16,6 +16,10 @@ import EventSponsorsCarousel from "@/components/events/EventSponsorsCarousel";
 import EventExtrasShowcase from "@/components/events/EventExtrasShowcase";
 import EventScheduleWavesList from "@/components/events/EventScheduleWavesList";
 import EventRichSections from "@/components/events/EventRichSections";
+import PriceTierLadder from "@/components/events/PriceTierLadder";
+import PriceTierPreviewPanel from "@/components/staff/PriceTierPreviewPanel";
+import { collapsePriceTiers, isTierPriceHidden, priceTierItemStatus, type PriceTierItem } from "@shared/priceTiers";
+import { categoriesForFromPrice, getCategoryWindowStatus } from "@shared/eventLifecycle";
 import { Button } from "@/components/ui/button";
 import type { EventCreatePreviewData } from "@/components/staff/event-create/types";
 import type { EventCreatePreviewDevice } from "@/components/staff/event-create/types";
@@ -38,6 +42,8 @@ export interface EventPublicPagePreviewProps {
   previewMode?: boolean;
   /** Hide fixed mobile CTA bar (embedded sidebar clip) */
   showMobileBar?: boolean;
+  /** Interactive organizer guide for price tiers (full preview dialog only, not inline embeds). */
+  showOrganizerGuide?: boolean;
   className?: string;
 }
 
@@ -51,10 +57,32 @@ export default function EventPublicPagePreview({
   device = "phone",
   previewMode = true,
   showMobileBar = true,
+  showOrganizerGuide = false,
   className,
 }: EventPublicPagePreviewProps) {
   const { t, i18n } = useTranslation();
   const isDesktopLayout = device === "desktop";
+
+  // Price tiers: the preview shows what athletes see (one card per group) at `viewAtMs`
+  // (null = now); staff can time-travel or reveal every tier.
+  const [viewAtMs, setViewAtMs] = useState<number | null>(null);
+  const [showAllStages, setShowAllStages] = useState(false);
+  const [tickMs, setTickMs] = useState(() => Date.now());
+  const effectiveNowMs = viewAtMs ?? tickMs;
+  const refreshTick = useCallback(() => setTickMs(Date.now()), []);
+  const categoryItems = useMemo<PriceTierItem<(typeof data.categories)[number]>[]>(
+    () =>
+      showAllStages
+        ? data.categories.map((category) => ({
+            category,
+            group: category.price_group ?? null,
+            tiers: null,
+            currentIndex: 0,
+            nextChange: null,
+          }))
+        : collapsePriceTiers(data.categories, effectiveNowMs),
+    [data.categories, effectiveNowMs, showAllStages],
+  );
 
   const title =
     data.title.trim() || t("staffPortal.eventCreate.preview.placeholderTitle");
@@ -77,13 +105,17 @@ export default function EventPublicPagePreview({
     .join(", ");
   const locationSecondary = data.locationName?.trim() || null;
 
+  // Same rule as the public page: from-price over what athletes can buy at that moment.
   const minPrice = useMemo(() => {
-    const prices = data.categories
+    const prices = categoriesForFromPrice(
+      categoryItems.map((i) => i.category),
+      effectiveNowMs,
+    )
       .map((c) => c.price_cents)
       .filter((p) => p > 0);
     if (prices.length === 0) return Infinity;
     return Math.min(...prices);
-  }, [data.categories]);
+  }, [categoryItems, effectiveNowMs]);
 
   const minPriceLabel =
     Number.isFinite(minPrice) && minPrice !== Infinity
@@ -266,16 +298,44 @@ export default function EventPublicPagePreview({
                 <h2 className="text-lg sm:text-xl font-bold text-foreground">
                   {t("eventDetail.tabPricing")}
                 </h2>
+                {previewMode && showOrganizerGuide ? (
+                  <PriceTierPreviewPanel
+                    categories={data.categories}
+                    viewAtMs={viewAtMs}
+                    onViewAtChange={setViewAtMs}
+                    showAllStages={showAllStages}
+                    onShowAllStagesChange={setShowAllStages}
+                    timeZone={data.timeZone}
+                  />
+                ) : null}
                 <div className={categoryGridClass}>
-                  {data.categories.map((cat) => (
+                  {categoryItems.map((item) => {
+                    const cat = item.category;
+                    const stage = item.tiers ? priceTierItemStatus(item, effectiveNowMs) : getCategoryWindowStatus(cat, effectiveNowMs);
+                    return (
                     <div
                       key={cat.id ?? cat.name}
                       className="flex flex-col rounded-2xl border border-border bg-card/60 p-4 sm:p-5 shadow-sm min-w-0"
                     >
                       <div className="mb-2 min-w-0">
-                        <p className="font-bold text-foreground break-words">
-                          {cat.name}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-bold text-foreground break-words">
+                            {cat.name}
+                          </p>
+                          {stage === "closed" || (stage === "not_open" && !item.tiers) ? (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] font-bold uppercase text-muted-foreground">
+                              {stage === "closed"
+                                ? item.tiers
+                                  ? t("eventDetail.tiers.allClosed")
+                                  : t("eventDetail.categoryStageClosed")
+                                : cat.registration_opens_at
+                                  ? t("eventDetail.categoryOpensOn", {
+                                      date: formatEventDate(cat.registration_opens_at, i18n.language, data.timeZone),
+                                    })
+                                  : t("eventDetail.categoryStageClosed")}
+                            </span>
+                          ) : null}
+                        </div>
                         {cat.distance_km ? (
                           <p className="text-xs text-muted-foreground mt-0.5">
                             {cat.distance_km} km
@@ -287,15 +347,31 @@ export default function EventPublicPagePreview({
                           {cat.description}
                         </p>
                       ) : null}
+                      {item.tiers ? (
+                        <PriceTierLadder
+                          item={item}
+                          timeZone={data.timeZone}
+                          frozenNowMs={viewAtMs ?? undefined}
+                          onElapsed={refreshTick}
+                          className="mb-4"
+                          formatPrice={(tier) =>
+                            tier.price_cents > 0
+                              ? formatPriceMxn(tier.price_cents, i18n.language)
+                              : t("staffPortal.eventCreate.preview.free")
+                          }
+                        />
+                      ) : null}
                       <div className="mt-auto">
                         <div className="flex justify-between items-center gap-2 text-sm border-t border-border pt-3">
                           <span className="text-muted-foreground shrink-0">
                             {t("eventDetail.inscription")}
                           </span>
                           <span className="font-bold text-primary text-base shrink-0">
-                            {cat.price_cents > 0
-                              ? formatPriceMxn(cat.price_cents, i18n.language)
-                              : t("staffPortal.eventCreate.preview.free")}
+                            {isTierPriceHidden(item)
+                              ? t("eventDetail.tiers.soon")
+                              : cat.price_cents > 0
+                                ? formatPriceMxn(cat.price_cents, i18n.language)
+                                : t("staffPortal.eventCreate.preview.free")}
                           </span>
                         </div>
                         <Button
@@ -303,11 +379,14 @@ export default function EventPublicPagePreview({
                           disabled
                           className="w-full mt-4 btn-primary font-bold opacity-80"
                         >
-                          {t("eventDetail.selectCategory")}
+                          {item.tiers && stage === "not_open"
+                            ? t("eventDetail.tiers.soonCta")
+                            : t("eventDetail.selectCategory")}
                         </Button>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </section>
             ) : null}

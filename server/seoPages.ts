@@ -3,6 +3,8 @@
  * dynamic sitemap.xml / robots.txt, and generated 1200×630 event share cards.
  * Same HTML for people and bots (no cloaking): the SPA boots on top and MetaHelmet takes over.
  */
+import { categoriesForFromPrice } from "../shared/eventLifecycle.js";
+import { athleteVisibleCategories } from "../shared/priceTiers.js";
 import fs from "node:fs";
 import path from "node:path";
 import type { Pool, RowDataPacket } from "mysql2/promise";
@@ -104,9 +106,26 @@ function eventDescription(ev: SeoEventRow, lang: SeoLang): string {
 
 async function eventMeta(pool: Pool, ev: SeoEventRow, lang: SeoLang): Promise<SeoMeta> {
   const [cats] = await pool.query<RowDataPacket[]>(
-    `SELECT price_cents, capacity, sold_count, currency FROM event_categories
-     WHERE event_id = (SELECT id FROM events WHERE slug = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1) AND is_active = 1`,
+    `SELECT id, name, price_group, sort_order, registration_opens_at, registration_closes_at,
+            price_cents, capacity, sold_count, currency FROM event_categories
+     WHERE event_id = (SELECT id FROM events WHERE slug = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1) AND is_active = 1
+     ORDER BY sort_order ASC, id ASC`,
     [ev.slug],
+  );
+  // Offers = what athletes can buy now: one tier per price group, closed stages dropped.
+  const isoOrNull = (v: unknown) => (v instanceof Date ? v.toISOString() : v ? String(v) : null);
+  const offerCats = categoriesForFromPrice(
+    athleteVisibleCategories(
+      cats.map((c) => ({
+        id: Number(c.id),
+        name: String(c.name),
+        price_group: c.price_group ? String(c.price_group) : null,
+        sort_order: Number(c.sort_order ?? 0),
+        price_cents: Number(c.price_cents),
+        registration_opens_at: isoOrNull(c.registration_opens_at),
+        registration_closes_at: isoOrNull(c.registration_closes_at),
+      })),
+    ),
   );
   const ownImage = absoluteImage(ev.banner_image_url || ev.hero_image_url);
   const image = ownImage ?? eventOgImageUrl(ev.slug);
@@ -144,7 +163,7 @@ async function eventMeta(pool: Pool, ev: SeoEventRow, lang: SeoLang): Promise<Se
         lat: ev.location_lat != null ? Number(ev.location_lat) : null,
         lng: ev.location_lng != null ? Number(ev.location_lng) : null,
         organizerName: ev.organizer_name,
-        pricesCents: cats.map((c) => Number(c.price_cents)),
+        pricesCents: offerCats.map((c) => Number(c.price_cents)),
         currency: String(cats[0]?.currency ?? "MXN"),
         soldOut,
         registrationOpensAt: iso(ev.registration_opens_at),

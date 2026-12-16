@@ -55,18 +55,21 @@ test("editing a stage's opening time in Cancun stores the matching UTC instant",
     await openCategories(page);
     await page.getByRole("button", { name: "Editar Kids · Extemporánea" }).filter({ visible: true }).first().click();
     await page.locator(`#cat-edit-${id}-reg-opens`).click();
-    await pickTime(page, "00");
+    // 23:00 (later the same day): moving earlier would overlap Kids · Regular, which the
+    // tier guard now rejects (covered in staff-admin-tiers-gallery).
+    await pickTime(page, "23");
     await editForm(page, id).getByRole("button", { name: "Guardar cambios" }).click();
 
-    // 00:00 in Cancun (UTC−5, no DST) == 05:00 UTC on the same calendar day.
-    await expect.poll(async () => (await storedCategoryWindow(id))?.opens, { timeout: 15_000 }).toBe(`${day} 05:00:00`);
+    // 23:00 in Cancun (UTC−5, no DST) == 04:00 UTC the next calendar day.
+    const expected = new Date(Date.parse(`${day}T23:00:00-05:00`)).toISOString().slice(0, 19).replace("T", " ");
+    await expect.poll(async () => (await storedCategoryWindow(id))?.opens, { timeout: 15_000 }).toBe(expected);
     // Closing bound untouched.
     expect((await storedCategoryWindow(id))?.closes).toBe(original!.closes);
 
     // Athlete side: public API serves the same instant; the page still shows it as upcoming.
     const pub = await (await request.get(`/api/events/${state.eventSlug}`)).json();
     const cat = (pub.categories as Array<{ id: number; registration_opens_at: string }>).find((c) => c.id === id);
-    expect(Date.parse(cat!.registration_opens_at)).toBe(Date.parse(`${day}T05:00:00Z`));
+    expect(Date.parse(cat!.registration_opens_at)).toBe(Date.parse(`${day}T23:00:00-05:00`));
   } finally {
     const r = await request.patch(catUrl(id), {
       headers: staff,

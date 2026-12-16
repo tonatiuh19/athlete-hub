@@ -118,6 +118,12 @@ export function buildEventEditPreviewData(
         price_cents: c.price_cents,
         distance_km: c.distance_km ?? undefined,
         description: c.description ?? undefined,
+        price_group: c.price_group ?? null,
+        registration_opens_at: c.registration_opens_at ?? null,
+        registration_closes_at: c.registration_closes_at ?? null,
+        sort_order: c.sort_order,
+        capacity: c.capacity ?? null,
+        sold_count: c.sold_count,
       })),
     ...previewEventExtrasData(input),
   };

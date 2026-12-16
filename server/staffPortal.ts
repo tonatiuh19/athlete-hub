@@ -56,6 +56,7 @@ import {
   categoryWindowOrderError,
   parseCategoryWindowBound,
 } from "../shared/eventLifecycle.js";
+import { normalizePriceGroup, priceTierSaveError } from "../shared/priceTiers.js";
 import { isSelectableAthleteGender, normalizeApiDateOnly } from "../shared/api.js";
 import { validateCoursePayload } from "../shared/courseValidation.js";
 import { normalizeEventCourse } from "../shared/courseNormalize.js";
@@ -664,7 +665,7 @@ async function fetchEventCategories(pool: Pool, eventId: number) {
             ${CATEGORY_SOLD_COUNT_UNALIASED_SQL} AS sold_count,
             price_cents, currency, gender_restriction, min_age, max_age, waitlist_enabled,
             registration_opens_at, registration_closes_at,
-            sort_order, is_active
+            sort_order, is_active, price_group
      FROM event_categories WHERE event_id = ? ORDER BY sort_order ASC, id ASC`,
     [eventId],
   );
@@ -3101,6 +3102,47 @@ async function assertV2MinimumPrice(
   };
 }
 
+/**
+ * Festival tiers: validate a grouped category's ladder (siblings in the same price group,
+ * case-insensitive, with this category's new values applied). Overlaps / missing middle bounds
+ * → 400, so the athlete card never has to hide a second on-sale price.
+ */
+async function assertPriceTierLadder(
+  pool: Pool,
+  eventId: number,
+  candidate: {
+    id: number | null;
+    name: string;
+    price_group: string | null;
+    registration_opens_at: string | null;
+    registration_closes_at: string | null;
+    is_active?: number;
+  },
+): Promise<CategoryRouteError | null> {
+  if (!candidate.price_group || candidate.is_active === 0) return null;
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT id, name, price_group, sort_order,
+            DATE_FORMAT(registration_opens_at, '%Y-%m-%d %H:%i:%s') AS registration_opens_at,
+            DATE_FORMAT(registration_closes_at, '%Y-%m-%d %H:%i:%s') AS registration_closes_at
+       FROM event_categories
+      WHERE event_id = ? AND is_active = 1 AND LOWER(price_group) = LOWER(?) AND id <> ?`,
+    [eventId, candidate.price_group, candidate.id ?? 0],
+  );
+  const ladder = [
+    ...rows.map((r) => ({
+      id: Number(r.id),
+      name: String(r.name),
+      price_group: String(r.price_group),
+      sort_order: Number(r.sort_order ?? 0),
+      registration_opens_at: r.registration_opens_at ? String(r.registration_opens_at) : null,
+      registration_closes_at: r.registration_closes_at ? String(r.registration_closes_at) : null,
+    })),
+    { ...candidate, id: candidate.id ?? Number.MAX_SAFE_INTEGER, sort_order: 0 },
+  ];
+  const err = priceTierSaveError(ladder);
+  return err ? { status: 400, error: err } : null;
+}
+
 async function createEventCategoryRecord(
   pool: Pool,
   newUuid: () => string,
@@ -3174,13 +3216,21 @@ async function createEventCategoryRecord(
   if (closes.error) return { status: 400, error: closes.error };
   const orderErr = categoryWindowOrderError(opens.value, closes.value);
   if (orderErr) return { status: 400, error: orderErr };
+  const tierErr = await assertPriceTierLadder(pool, eventId, {
+    id: null,
+    name: name.slice(0, 150),
+    price_group: normalizePriceGroup(body?.price_group),
+    registration_opens_at: opens.value ?? null,
+    registration_closes_at: closes.value ?? null,
+  });
+  if (tierErr) return tierErr;
 
   await pool.query<ResultSetHeader>(
     `INSERT INTO event_categories (
        public_uuid, event_id, name, description, distance_km, difficulty, capacity,
        price_cents, gender_restriction, min_age, max_age, waitlist_enabled, sort_order,
-       registration_opens_at, registration_closes_at, is_active
-     ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`,
+       registration_opens_at, registration_closes_at, price_group, is_active
+     ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`,
     [
       newUuid(),
       eventId,
@@ -3197,6 +3247,7 @@ async function createEventCategoryRecord(
       Number(body?.sort_order) || 0,
       opens.value ?? null,
       closes.value ?? null,
+      normalizePriceGroup(body?.price_group),
     ],
   );
   return null;
@@ -3354,18 +3405,40 @@ async function patchEventCategoryRecord(
   if (opens.error) return { status: 400, error: opens.error };
   const closes = parseCategoryWindowBound(body.registration_closes_at);
   if (closes.error) return { status: 400, error: closes.error };
-  if (opens.value !== undefined || closes.value !== undefined) {
+  if (
+    opens.value !== undefined ||
+    closes.value !== undefined ||
+    body.price_group !== undefined ||
+    body.name !== undefined ||
+    body.is_active != null
+  ) {
     const [cur] = await pool.query<RowDataPacket[]>(
-      `SELECT DATE_FORMAT(registration_opens_at, '%Y-%m-%d %H:%i:%s') AS o,
+      `SELECT name, price_group, is_active,
+              DATE_FORMAT(registration_opens_at, '%Y-%m-%d %H:%i:%s') AS o,
               DATE_FORMAT(registration_closes_at, '%Y-%m-%d %H:%i:%s') AS c
          FROM event_categories WHERE id = ? AND event_id = ? LIMIT 1`,
       [categoryId, eventId],
     );
-    const orderErr = categoryWindowOrderError(
-      opens.value !== undefined ? opens.value : (cur[0]?.o ?? null),
-      closes.value !== undefined ? closes.value : (cur[0]?.c ?? null),
-    );
+    const nextOpens = opens.value !== undefined ? opens.value : (cur[0]?.o ?? null);
+    const nextCloses = closes.value !== undefined ? closes.value : (cur[0]?.c ?? null);
+    const orderErr = categoryWindowOrderError(nextOpens, nextCloses);
     if (orderErr) return { status: 400, error: orderErr };
+    const tierErr = await assertPriceTierLadder(pool, eventId, {
+      id: categoryId,
+      name: body.name !== undefined ? String(body.name).trim().slice(0, 150) : String(cur[0]?.name ?? ""),
+      price_group:
+        body.price_group !== undefined
+          ? normalizePriceGroup(body.price_group)
+          : normalizePriceGroup(cur[0]?.price_group),
+      registration_opens_at: nextOpens,
+      registration_closes_at: nextCloses,
+      is_active: body.is_active != null ? (body.is_active ? 1 : 0) : Number(cur[0]?.is_active ?? 1),
+    });
+    if (tierErr) return tierErr;
+  }
+  if (body.price_group !== undefined) {
+    updates.push("price_group = ?");
+    params.push(normalizePriceGroup(body.price_group));
   }
   if (opens.value !== undefined) {
     updates.push("registration_opens_at = ?");

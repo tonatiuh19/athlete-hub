@@ -162,6 +162,8 @@ interface StaffPortalState {
   loadingTeam: boolean;
   invitingMember: boolean;
   eventMedia: StaffMediaAssetRow[];
+  /** Event the `eventMedia` rows belong to (null until loaded) — guards cross-event reuse. */
+  eventMediaEventId: number | null;
   loadingEventMedia: boolean;
   savingEventMedia: boolean;
   eventMediaError: string | null;
@@ -350,6 +352,7 @@ const initialState: StaffPortalState = {
   loadingTeam: false,
   invitingMember: false,
   eventMedia: [],
+  eventMediaEventId: null,
   loadingEventMedia: false,
   savingEventMedia: false,
   eventMediaError: null,
@@ -2652,6 +2655,9 @@ const slice = createSlice({
       state.categoryError = null;
       state.sponsorsError = null;
     },
+    clearCategoryError(state) {
+      state.categoryError = null;
+    },
     clearEventHub(state) {
       state.eventHubSummary = null;
       state.eventHubRegistrations = [];
@@ -3335,8 +3341,14 @@ const slice = createSlice({
       s.teamMembers = a.payload;
     });
 
+    b.addCase(updateEventCategory.pending, (s) => {
+      s.categoryError = null;
+    });
     b.addCase(updateEventCategory.fulfilled, (s, a) => {
       if (s.eventDetail) s.eventDetail.categories = a.payload;
+    });
+    b.addCase(updateEventCategory.rejected, (s, a) => {
+      s.categoryError = (a.payload as string | undefined) || "staffPortal.errors.updateCategory";
     });
 
     b.addCase(fetchRegistrationFields.fulfilled, (s, a) => {
@@ -3691,6 +3703,7 @@ const slice = createSlice({
     b.addCase(fetchEventMedia.fulfilled, (s, a) => {
       s.loadingEventMedia = false;
       s.eventMedia = a.payload;
+      s.eventMediaEventId = a.meta.arg.eventId;
     });
     b.addCase(fetchEventMedia.rejected, (s, a) => {
       s.loadingEventMedia = false;
@@ -3704,6 +3717,7 @@ const slice = createSlice({
     b.addCase(updateEventMedia.fulfilled, (s, a) => {
       s.savingEventMedia = false;
       s.eventMedia = a.payload;
+      s.eventMediaEventId = a.meta.arg.eventId;
     });
     b.addCase(updateEventMedia.rejected, (s, a) => {
       s.savingEventMedia = false;
@@ -4083,6 +4097,7 @@ const slice = createSlice({
 
 export const {
   clearEventDetail,
+  clearCategoryError,
   clearEventHub,
   clearAthleteDetail,
   clearLookup,

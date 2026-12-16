@@ -363,6 +363,7 @@ CREATE TABLE `event_categories` (
   `min_age` tinyint unsigned DEFAULT NULL,
   `max_age` tinyint unsigned DEFAULT NULL,
   `sort_order` int NOT NULL DEFAULT '0',
+  `price_group` varchar(60) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `is_active` tinyint(1) NOT NULL DEFAULT '1',
   `waitlist_enabled` tinyint(1) NOT NULL DEFAULT '0',
   `registration_opens_at` datetime DEFAULT NULL,

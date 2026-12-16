@@ -6,6 +6,7 @@ import EventCreatePreviewDialog from "@/components/staff/event-create/EventCreat
 import { EventPreviewColorSchemeRoot } from "@/components/staff/event-create/EventPreviewColorScheme";
 import EventPreviewToolbar from "@/components/staff/event-create/EventPreviewToolbar";
 import {
+  initialPreviewDevice,
   type EventCreatePreviewData,
   type EventCreatePreviewDevice,
 } from "@/components/staff/event-create/types";
@@ -27,7 +28,7 @@ export default function EventCreateLivePreview({
   const { t } = useTranslation();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [colorScheme, setColorScheme] = useInitialEventPreviewScheme();
-  const [modalDevice, setModalDevice] = useState<EventCreatePreviewDevice>("desktop");
+  const [modalDevice, setModalDevice] = useState<EventCreatePreviewDevice>(initialPreviewDevice);
 
   return (
     <>

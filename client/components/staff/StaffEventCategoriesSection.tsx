@@ -1,7 +1,7 @@
 import { V2_MIN_PAID_PRICE_CENTS, v2PaidPriceTooLow, type FeeContext } from "@shared/feePlans";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { Layers, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import StaffEventCategoryFormFields from "@/components/staff/StaffEventCategoryFormFields";
 import StaffFormMissingChips from "@/components/staff/StaffFormMissingChips";
 import { FieldGroup, SectionShell } from "@/components/staff/event-edit/primitives";
@@ -10,6 +10,7 @@ import { useFormikDirtyReport } from "@/hooks/use-formik-dirty-report";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   addEventCategory,
+  clearCategoryError,
   deleteEventCategory,
   updateEventCategory,
 } from "@/store/slices/staffPortalSlice";
@@ -32,6 +33,8 @@ import {
 import type { FeePresentation } from "@shared/checkoutBreakdown";
 import { fromDatetimeLocal, toDatetimeLocal } from "@/utils/datetimeLocal";
 import { getCategoryFormMissing } from "@/utils/staffFormMissing";
+import { formatStaffCategoryError } from "@/utils/staffCategoryError";
+import { normalizePriceGroup, suggestPriceGroup } from "@shared/priceTiers";
 import type {
   StaffEventCategory,
   StaffEventCategoryInput,
@@ -93,6 +96,13 @@ export default function StaffEventCategoriesSection({
     ...EMPTY_NEW,
   });
   const [newPriceMxn, setNewPriceMxn] = useState("");
+  const priceGroupSuggestions = useMemo(
+    () =>
+      [...new Set(categories.map((c) => normalizePriceGroup(c.price_group)).filter(Boolean) as string[])].sort(),
+    [categories],
+  );
+  const patchNewCategory = (patch: Partial<StaffEventCategoryInput>) =>
+    setNewCategory((prev) => ({ ...prev, ...patch }));
   const [newCategoryYupErrors, setNewCategoryYupErrors] = useState<
     Record<string, string>
   >({});
@@ -114,6 +124,7 @@ export default function StaffEventCategoriesSection({
   useFormikDirtyReport(categoriesDirty, onDirtyChange);
 
   const startEditCategory = (c: StaffEventCategory) => {
+    dispatch(clearCategoryError());
     setEditingCategoryId(c.id);
     setEditCategoryYupErrors({});
     setCategoryDraft({
@@ -127,6 +138,7 @@ export default function StaffEventCategoriesSection({
       max_age: c.max_age ?? null,
       difficulty: c.difficulty ?? null,
       waitlist_enabled: Boolean(c.waitlist_enabled),
+      price_group: c.price_group ?? null,
       registration_opens_at: c.registration_opens_at
         ? toDatetimeLocal(c.registration_opens_at)
         : null,
@@ -158,7 +170,7 @@ export default function StaffEventCategoriesSection({
         ? categoryDraft.registration_closes_at
         : "";
 
-    await dispatch(
+    const result = await dispatch(
       updateEventCategory({
         eventId,
         categoryId: editingCategoryId,
@@ -178,7 +190,8 @@ export default function StaffEventCategoriesSection({
         },
       }),
     );
-    setEditingCategoryId(null);
+    // Keep the form open (with the error) when the server rejects the change.
+    if (updateEventCategory.fulfilled.match(result)) setEditingCategoryId(null);
   };
 
   const handleAddCategory = async () => {
@@ -226,11 +239,7 @@ export default function StaffEventCategoriesSection({
     const template = EVENT_CATEGORY_TEMPLATES.find((tpl) => tpl.id === templateId);
     if (!template) return;
     const name = t(`staffPortal.eventEdit.categoryTemplates.${template.nameKey}`);
-    setNewCategory((prev) => ({
-      ...prev,
-      name,
-      ...template.defaults,
-    }));
+    patchNewCategory({ name, ...template.defaults });
   };
 
   const absorbAll = feePresentation === "absorb_all";
@@ -298,11 +307,18 @@ export default function StaffEventCategoriesSection({
                       idPrefix={`cat-edit-${c.id}`}
                       values={categoryDraft}
                       feePresentation={feePresentation}
+                      priceGroupSuggestions={priceGroupSuggestions}
+                      priceGroupHint={suggestPriceGroup(categoryDraft.name)}
                       onChange={(patch) =>
                         setCategoryDraft((d) => ({ ...d, ...patch }))
                       }
                     />
                     <StaffFormMissingChips items={editCategoryMissing} />
+                    {categoryError ? (
+                      <p className="text-xs text-destructive" role="alert">
+                        {formatStaffCategoryError(categoryError, t)}
+                      </p>
+                    ) : null}
                     {Object.keys(editCategoryYupErrors).length > 0 ? (
                       <div className="space-y-0.5">
                         {Object.entries(editCategoryYupErrors).map(([k, msg]) => (
@@ -319,7 +335,10 @@ export default function StaffEventCategoriesSection({
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() => setEditingCategoryId(null)}
+                        onClick={() => {
+                          dispatch(clearCategoryError());
+                          setEditingCategoryId(null);
+                        }}
                       >
                         {t("common.cancel")}
                       </Button>
@@ -328,7 +347,15 @@ export default function StaffEventCategoriesSection({
                 ) : (
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 space-y-0.5">
-                      <p className="text-sm font-medium leading-tight">{c.name}</p>
+                      <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium leading-tight">
+                        {c.name}
+                        {c.price_group ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                            <Layers className="h-3 w-3" aria-hidden />
+                            {c.price_group}
+                          </span>
+                        ) : null}
+                      </p>
                       <p className="text-[11px] text-muted-foreground leading-snug">
                         {formatCategoryPriceLine(c.price_cents)} ·{" "}
                         {c.sold_count}
@@ -417,17 +444,19 @@ export default function StaffEventCategoriesSection({
           </FieldGroup>
 
           <FieldGroup title={t("staffPortal.eventEdit.addCategory")}>
-            {categoryError ? (
-              <p className="text-xs text-destructive">{categoryError}</p>
+            {categoryError && editingCategoryId == null ? (
+              <p className="text-xs text-destructive" role="alert">
+                {formatStaffCategoryError(categoryError, t)}
+              </p>
             ) : null}
             <div className="space-y-2.5">
               <StaffEventCategoryFormFields
                 idPrefix="cat-new"
                 values={newCategory}
                 feePresentation={feePresentation}
-                onChange={(patch) =>
-                  setNewCategory((prev) => ({ ...prev, ...patch }))
-                }
+                priceGroupSuggestions={priceGroupSuggestions}
+                priceGroupHint={suggestPriceGroup(newCategory.name)}
+                onChange={patchNewCategory}
                 priceDisplay={newPriceMxn}
                 onPriceChange={setNewPriceMxn}
               />

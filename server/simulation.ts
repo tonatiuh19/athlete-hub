@@ -571,8 +571,8 @@ async function cloneEventChildren(
       `INSERT INTO event_categories (
          public_uuid, event_id, name, description, distance_km, difficulty, capacity,
          price_cents, currency, gender_restriction, min_age, max_age, waitlist_enabled,
-         registration_opens_at, registration_closes_at, sort_order, is_active, sold_count
-       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)`,
+         registration_opens_at, registration_closes_at, sort_order, is_active, price_group, sold_count
+       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)`,
       [
         newPublicUuid(),
         toId,
@@ -591,6 +591,7 @@ async function cloneEventChildren(
         c.registration_closes_at,
         c.sort_order ?? 0,
         c.is_active ?? 1,
+        c.price_group ?? null,
       ],
     );
     categoryIdMap.set(Number(c.id), ins.insertId);

@@ -437,6 +437,17 @@
     }
   },
   "staffPortal": {
+    "tierPreview": {
+      "title": "Organizer view · price tiers",
+      "body": "Athletes see one card per price group: only the current tier, with a countdown to the next change. Future prices stay hidden.",
+      "issueGap": "{{group}}: no tier on sale from {{from}} to {{to}} — athletes can't register in that gap.",
+      "issueOverlap": "{{group}}: “{{a}}” and “{{b}}” overlap — two prices would be on sale at once.",
+      "issueMissing": "“{{tier}}” needs both an opening and a closing date to work as a tier.",
+      "noIssues": "Tiers are back-to-back: no gaps or overlaps.",
+      "viewAs": "See it as athletes will on…",
+      "today": "Today",
+      "showAll": "Show every tier (staff only)"
+    },
     "errors": {
       "generic": "Something went wrong. Please try again.",
       "restoreSession": "We could not restore your staff session. Check your connection and try again — you should not need a new login code.",
@@ -1551,6 +1562,12 @@
       "noCategories": "No ticket types yet. Add at least one before publishing.",
       "addCategory": "Add ticket type",
       "addCategorySubmit": "Add ticket type",
+      "categoryPriceGroup": "Price group (tiers)",
+      "categoryPriceGroupHint": "Same group = stages of one ticket (e.g. 6K Presale → Regular → Late). Athletes only see the tier on sale now.",
+      "categoryPriceGroupPlaceholder": "e.g. 6K — leave empty for a standalone ticket",
+      "categoryPriceGroupUse": "Group as stage of “{{group}}”",
+      "tierErrorOverlap": "“{{a}}” and “{{b}}” would be on sale at the same time. Adjust the dates so one tier ends before the next starts.",
+      "tierErrorMissingWindow": "“{{tier}}” is a middle tier of its price group: it needs both an opening and a closing date.",
       "editCategoryAria": "Edit {{name}}",
       "deleteCategoryAria": "Delete {{name}}",
       "categoryName": "Ticket type name",
@@ -3938,6 +3955,20 @@
     "selectCategory": "Select category to register",
     "categoryOpensOn": "Opens {{date}}",
     "categoryStageClosed": "Closed",
+    "tiers": {
+      "ladderAria": "Price tiers for {{group}}",
+      "soon": "Soon",
+      "opensIn": "Opens in {{time}}",
+      "priceUpIn": "Price goes up in {{time}}",
+      "closesIn": "Sales close in {{time}}",
+      "srPast": "(ended)",
+      "srCurrent": "(current price)",
+      "srFuture": "(coming soon, price not announced)",
+      "soonCta": "Coming soon",
+      "allClosed": "Sales closed",
+      "soldOut": "Sold out",
+      "srSoldOut": "sold out — next price is on sale"
+    },
     "categoryRecommended": "Recommended for you",
     "categoryNotEligibleAge": "Age does not match this category",
     "categoryNotEligibleGender": "Gender does not match this category",

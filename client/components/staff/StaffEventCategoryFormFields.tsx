@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { Layers } from "lucide-react";
 import DateTimePickerField from "@/components/ui/datetime-picker-field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -13,6 +14,7 @@ import {
 import { FieldRow } from "@/components/staff/event-edit/primitives";
 import type { StaffEventCategoryPatch } from "@shared/api";
 import type { FeePresentation } from "@shared/checkoutBreakdown";
+import { PRICE_GROUP_MAX_LENGTH } from "@shared/priceTiers";
 
 export type CategoryFormValues = StaffEventCategoryPatch & {
   name?: string;
@@ -28,6 +30,10 @@ export interface StaffEventCategoryFormFieldsProps {
   priceDisplay?: string;
   onPriceChange?: (priceMxnText: string) => void;
   feePresentation?: FeePresentation;
+  /** Price groups already used in this event (festival tiers), offered as suggestions. */
+  priceGroupSuggestions?: string[];
+  /** One-tap suggestion derived from a "6K · Preventa" name — never applied silently. */
+  priceGroupHint?: string | null;
 }
 
 const DIFFICULTIES = ["beginner", "intermediate", "advanced", "expert"] as const;
@@ -41,6 +47,8 @@ export default function StaffEventCategoryFormFields({
   priceDisplay,
   onPriceChange,
   feePresentation = "pass_through",
+  priceGroupSuggestions = [],
+  priceGroupHint = null,
 }: StaffEventCategoryFormFieldsProps) {
   const { t } = useTranslation();
   const absorbAll = feePresentation === "absorb_all";
@@ -260,6 +268,39 @@ export default function StaffEventCategoryFormFields({
         />
         {t("staffPortal.eventEdit.categoryWaitlist")}
       </label>
+
+      <FieldRow
+        id={`${idPrefix}-price-group`}
+        label={t("staffPortal.eventEdit.categoryPriceGroup")}
+        hint={t("staffPortal.eventEdit.categoryPriceGroupHint")}
+        fullWidth
+      >
+        <Input
+          id={`${idPrefix}-price-group`}
+          className="h-9"
+          maxLength={PRICE_GROUP_MAX_LENGTH}
+          list={`${idPrefix}-price-group-options`}
+          autoComplete="off"
+          value={values.price_group ?? ""}
+          onChange={(e) => onChange({ price_group: e.target.value || null })}
+          placeholder={t("staffPortal.eventEdit.categoryPriceGroupPlaceholder")}
+        />
+        <datalist id={`${idPrefix}-price-group-options`}>
+          {priceGroupSuggestions.map((g) => (
+            <option key={g} value={g} />
+          ))}
+        </datalist>
+        {priceGroupHint && !values.price_group ? (
+          <button
+            type="button"
+            onClick={() => onChange({ price_group: priceGroupHint })}
+            className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/5 px-2.5 py-1 text-[11px] font-medium text-primary transition-colors hover:bg-primary/10 touch-manipulation"
+          >
+            <Layers className="h-3 w-3" aria-hidden />
+            {t("staffPortal.eventEdit.categoryPriceGroupUse", { group: priceGroupHint })}
+          </button>
+        ) : null}
+      </FieldRow>
 
       <FieldRow
         id={`${idPrefix}-reg-opens`}

@@ -22,7 +22,10 @@ test("public event detail exposes every category with its own window", async ({ 
   expect(res.status()).toBe(200);
   const body = await res.json();
   const cats = body.categories as Array<Record<string, unknown>>;
-  expect(cats).toHaveLength(6);
+  expect(cats).toHaveLength(7);
+  // Tier metadata is public so the client can build the ladder; ungrouped stays null.
+  expect(cats.find((c) => c.name === "Kids · Regular")?.price_group).toBe("Kids");
+  expect(cats.find((c) => c.name === "Medalla virtual")?.price_group ?? null).toBeNull();
   for (const c of cats) {
     expect(c.registration_opens_at, String(c.name)).toBeTruthy();
     expect(c.registration_closes_at, String(c.name)).toBeTruthy();
@@ -100,6 +103,47 @@ test("open free stage: checkout + confirm registers, then a second registration 
   });
   expect(again.status()).toBe(409);
   expect((await again.json()).code).toBe("already_registered");
+});
+
+test("sold-out tier hands over early: full Kids · Regular opens Kids · Extemporánea", async ({ request, page }) => {
+  const guestLine = (key: string) => ({
+    idempotencyKey: `${state.runId}-${key}`,
+    lineItems: [
+      {
+        lineId: "g1",
+        participantType: "guest",
+        categoryId: cat("Kids · Extemporánea"),
+        fieldValues: { talla_playera: "S" },
+        guest: {
+          firstName: "Etapa",
+          lastName: "E2E",
+          email: `e2e-tier-${state.runId}@test.local`,
+          dateOfBirth: "1995-03-03",
+          gender: "female",
+        },
+      },
+    ],
+  });
+  // Before: Extemporánea has not opened yet.
+  const before = await request.post(checkoutUrl, { headers: auth, data: guestLine("tier-before") });
+  expect(before.status()).toBe(409);
+  expect((await before.json()).code).toBe("registration_not_open");
+
+  // The previous test registered one athlete: capacity 1 sells Kids · Regular out.
+  await queryRows("UPDATE event_categories SET capacity = 1 WHERE id = ?", [cat("Kids · Regular")]);
+  try {
+    await page.goto(`/events/${state.eventSlug}`);
+    await page.getByRole("tab", { name: "Precios" }).click();
+    await expect(page.getByRole("heading", { name: "Kids · Extemporánea", exact: true })).toBeVisible();
+    const ladder = page.getByRole("list", { name: /Kids/ });
+    await expect(ladder.getByRole("listitem").filter({ hasText: "Agotada" })).toContainText("Regular");
+    await expect(ladder.locator('[aria-current="step"]')).toContainText("Extemporánea");
+
+    const after = await request.post(checkoutUrl, { headers: auth, data: guestLine("tier-after") });
+    expect(after.status(), await after.text()).toBe(200);
+  } finally {
+    await queryRows("UPDATE event_categories SET capacity = NULL WHERE id = ?", [cat("Kids · Regular")]);
+  }
 });
 
 async function marketplaceFromPrice(request: import("@playwright/test").APIRequestContext): Promise<number> {

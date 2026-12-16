@@ -106,6 +106,7 @@ export default function EventCreatePreviewDialog({
               data={data}
               device={device}
               previewMode
+              showOrganizerGuide
               showMobileBar={device !== "desktop"}
             />
           </EventPreviewColorSchemeRoot>

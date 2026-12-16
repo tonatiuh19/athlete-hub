@@ -28,6 +28,13 @@ import CourseRouteDownloadPanel from "@/components/events/CourseRouteDownloadPan
 import EventSponsorsCarousel from "@/components/events/EventSponsorsCarousel";
 import EventExtrasShowcase from "@/components/events/EventExtrasShowcase";
 import EventScheduleWavesList from "@/components/events/EventScheduleWavesList";
+import PriceTierLadder from "@/components/events/PriceTierLadder";
+import {
+  athleteVisibleCategories,
+  collapsePriceTiers,
+  isTierPriceHidden,
+  priceTierItemStatus,
+} from "@shared/priceTiers";
 import EventRichSections from "@/components/events/EventRichSections";
 import EventLocationMapDialog from "@/components/events/EventLocationMapDialog";
 import EventMediaGallery from "@/components/events/EventMediaGallery";
@@ -330,8 +337,9 @@ export default function EventDetail() {
 
   const recommendedCategoryId = useMemo(() => {
     if (!eventDetail?.categories?.length || !user?.dateOfBirth) return null;
-    const sorted = eventDetail.categories
-      .filter((c) => getCategoryWindowStatus(c) === "open")
+    const sorted = collapsePriceTiers(eventDetail.categories)
+      .filter((item) => priceTierItemStatus(item) === "open")
+      .map((item) => item.category)
       .sort((a, b) => a.sort_order - b.sort_order);
     return suggestCategoryId(
       sorted,
@@ -348,6 +356,19 @@ export default function EventDetail() {
   // still in the store) — otherwise "not found" flashes for a frame.
   const awaitingDetail =
     !detailError && (!eventDetail || eventDetail.event.slug !== slug);
+  // Festival price tiers: one card per price group, re-evaluated every minute and the
+  // moment a countdown hits zero (a tier unlocks without a reload).
+  const [tierNowMs, setTierNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setTierNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+  const refreshTiers = useCallback(() => setTierNowMs(Date.now()), []);
+  const tierItems = useMemo(
+    () => collapsePriceTiers(eventDetail?.categories ?? [], tierNowMs),
+    [eventDetail?.categories, tierNowMs],
+  );
+
   if (loadingDetail || awaitingDetail) {
     return <EventDetailSkeleton />;
   }
@@ -407,7 +428,11 @@ export default function EventDetail() {
   const athleteDisplayCents = (c: (typeof categories)[number]) =>
     c.total_cents ?? c.price_cents;
 
-  const priceCategories = categoriesForFromPrice(categories);
+  // "From" price + SEO offers: only what athletes can buy (current tier per group, no closed stages).
+  const priceCategories = categoriesForFromPrice(
+    athleteVisibleCategories(categories, tierNowMs),
+    tierNowMs,
+  );
   const minPrice = priceCategories.reduce((min, c) => {
     const displayCents = athleteDisplayCents(c);
     return displayCents != null && displayCents < min ? displayCents : min;
@@ -1051,7 +1076,11 @@ export default function EventDetail() {
                     </div>
                   ) : null}
                   <div className="grid md:grid-cols-2 gap-4">
-                    {categories.map((cat) => {
+                    {tierItems.map((tierItem) => {
+                      const cat = tierItem.category;
+                      const isTiered = Boolean(tierItem.tiers);
+                      // Gap between tiers: the card shows the NEXT tier, whose price stays hidden.
+                      const priceHidden = isTierPriceHidden(tierItem);
                       const spotsLeft =
                         cat.capacity != null
                           ? Math.max(0, cat.capacity - cat.sold_count)
@@ -1084,7 +1113,7 @@ export default function EventDetail() {
                         paymentsAvailable,
                       );
                       // Price stage (e.g. Preventa) outside its own dates: same rule as checkout.
-                      const stageStatus = getCategoryWindowStatus(cat);
+                      const stageStatus = priceTierItemStatus(tierItem, tierNowMs);
                       const stageOpen = stageStatus === "open";
                       return (
                         <div
@@ -1103,10 +1132,12 @@ export default function EventDetail() {
                                 <h3 className="font-bold text-foreground">
                                   {cat.name}
                                 </h3>
-                                {!stageOpen ? (
+                                {!stageOpen && !(isTiered && stageStatus === "not_open") ? (
                                   <span className="inline-flex items-center gap-1 text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground border border-border">
                                     <Clock className="w-3 h-3" />
-                                    {stageStatus === "not_open" && cat.registration_opens_at
+                                    {isTiered
+                                      ? t("eventDetail.tiers.allClosed")
+                                      : stageStatus === "not_open" && cat.registration_opens_at
                                       ? t("eventDetail.categoryOpensOn", {
                                           date: formatEventDate(cat.registration_opens_at, i18n.language, event.timezone),
                                         })
@@ -1137,6 +1168,18 @@ export default function EventDetail() {
                               {cat.description}
                             </p>
                           ) : null}
+                          {isTiered ? (
+                            <PriceTierLadder
+                              item={tierItem}
+                              timeZone={event.timezone}
+                              onElapsed={refreshTiers}
+                              className="mb-4"
+                              formatPrice={(tier) =>
+                                tier.total_formatted ||
+                                formatPriceMxn(athleteDisplayCents(tier), i18n.language)
+                              }
+                            />
+                          ) : null}
                           <div className="mt-auto">
                             <div className="flex justify-between items-center text-sm border-t border-border pt-3">
                               <span className="text-muted-foreground">
@@ -1146,13 +1189,15 @@ export default function EventDetail() {
                               </span>
                               <div className="text-right">
                                 <span className="font-bold text-primary text-base">
-                                  {cat.total_formatted ||
-                                    formatPriceMxn(
-                                      athleteDisplayCents(cat),
-                                      i18n.language,
-                                    )}
+                                  {priceHidden
+                                    ? t("eventDetail.tiers.soon")
+                                    : cat.total_formatted ||
+                                      formatPriceMxn(
+                                        athleteDisplayCents(cat),
+                                        i18n.language,
+                                      )}
                                 </span>
-                                {absorbAllPricing ? (
+                                {priceHidden ? null : absorbAllPricing ? (
                                   <p className="text-[10px] text-muted-foreground mt-0.5">
                                     {t("eventDetail.finalPriceIvaIncluded")}
                                   </p>
@@ -1229,7 +1274,9 @@ export default function EventDetail() {
                                 }
                                 className="w-full mt-4 btn-primary font-bold disabled:opacity-50"
                               >
-                                {t("eventDetail.registerCta")}
+                                {isTiered && stageStatus === "not_open"
+                                  ? t("eventDetail.tiers.soonCta")
+                                  : t("eventDetail.registerCta")}
                               </Button>
                             )}
                           </div>

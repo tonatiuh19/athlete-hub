@@ -22,27 +22,44 @@ test.describe("public event page · price stages", () => {
     await page.getByRole("tab", { name: "Precios" }).click();
   });
 
-  test("closed and upcoming stages show a pill and cannot be bought; the open stage can", async ({ page }) => {
-    await expect(card(page, "Kids · Preventa").getByText("Cerrada")).toBeVisible();
-    await expect(card(page, "Kids · Preventa").getByRole("button", { name: "Inscribirme" })).toBeDisabled();
+  test("festival tiers: one card per price group, showing only the current tier", async ({ page }) => {
+    // Hidden tiers have no card of their own.
+    for (const hidden of ["Kids · Preventa", "Kids · Extemporánea", "10K · Preventa", "10K · Extemporánea"]) {
+      await expect(page.getByRole("heading", { name: hidden, exact: true })).toHaveCount(0);
+    }
+    const kids = card(page, "Kids · Regular");
+    await expect(kids.getByRole("button", { name: "Inscribirme" })).toBeEnabled();
 
-    await expect(card(page, "Kids · Extemporánea").getByText(/^Abre el /)).toBeVisible();
-    await expect(card(page, "Kids · Extemporánea").getByRole("button", { name: "Inscribirme" })).toBeDisabled();
-
-    await expect(card(page, "Kids · Regular").getByText(/Cerrada|Abre el/)).toHaveCount(0);
-    await expect(card(page, "Kids · Regular").getByRole("button", { name: "Inscribirme" })).toBeEnabled();
+    // Ladder: past tier struck, current tier marked, future tier locked with its price hidden.
+    const ladder = kids.getByRole("list", { name: "Etapas de precio de Kids" });
+    await expect(ladder.getByRole("listitem")).toHaveCount(3);
+    await expect(ladder.locator('[aria-current="step"]')).toContainText("Regular");
+    await expect(ladder.getByRole("listitem").nth(0)).toContainText("Preventa");
+    await expect(ladder.getByRole("listitem").nth(2)).toContainText("Pronto");
+    await expect(kids.getByRole("timer")).toContainText(/Sube de precio en \d+d \d{2}h/);
   });
 
-  test("paid stages keep their stage pill even while online payment is unavailable", async ({ page }) => {
-    await expect(card(page, "10K · Preventa").getByText("Cerrada")).toBeVisible();
-    await expect(card(page, "10K · Extemporánea").getByText(/^Abre el /)).toBeVisible();
-    await expect(card(page, "10K · Regular").getByText(/Cerrada|Abre el/)).toHaveCount(0);
+  test("paid tier group keeps future prices hidden", async ({ page }) => {
+    const tenK = card(page, "10K · Regular");
+    const tiers = tenK.getByRole("list", { name: "Etapas de precio de 10K" }).getByRole("listitem");
+    // Past tier keeps its (fee-inclusive) price, struck through; the future tier shows no amount.
+    await expect(tiers.nth(0)).toContainText(/Preventa\$\d/);
+    await expect(tiers.nth(2)).toHaveText(/^Extemporánea\s*Pronto/);
+    await expect(tiers.nth(2)).not.toContainText("$");
   });
 
-  test("SEO offers do not advertise the closed $430 preventa", async ({ page }) => {
+  test("standalone (ungrouped) tickets render exactly as before — no ladder", async ({ page }) => {
+    const medal = card(page, "Medalla virtual");
+    await expect(medal).toBeVisible();
+    await expect(medal.getByRole("list")).toHaveCount(0);
+    await expect(medal.getByRole("timer")).toHaveCount(0);
+  });
+
+  test("SEO offers advertise neither the closed $430 preventa nor the hidden $650 tier", async ({ page }) => {
     const ld = await page.locator('script[type="application/ld+json"]').allTextContents();
     const offers = ld.join("\n");
     expect(offers).not.toMatch(/"price":\s*"?430(\.0+)?"?/);
+    expect(offers).not.toMatch(/"price":\s*"?650(\.0+)?"?/);
   });
 
   test("full browser registration in the open free stage with the required shirt size", async ({ page }) => {
@@ -108,7 +125,7 @@ test.describe("already registered", () => {
 });
 
 test.describe("group registration picker", () => {
-  test("closed / upcoming stages are disabled options with their reason", async ({ page }) => {
+  test("offers only the current tier of each price group (plus standalone tickets)", async ({ page }) => {
     await signInAs(page, "athlete", state.tokens.athlete);
     await page.goto(`/events/${state.eventSlug}`);
     // Mobile: the group entry point lives only in the Precios tab (desktop also has it in the sidebar).
@@ -124,8 +141,8 @@ test.describe("group registration picker", () => {
     }
     const picker = dialog.getByRole("combobox").first();
     await picker.click();
-    await expect(page.getByRole("option", { name: /Kids · Preventa/ })).toHaveAttribute("aria-disabled", "true");
-    await expect(page.getByRole("option", { name: /Kids · Extemporánea/ })).toHaveAttribute("aria-disabled", "true");
     await expect(page.getByRole("option", { name: /Kids · Regular/ })).not.toHaveAttribute("aria-disabled", "true");
+    // (Paid tickets are hidden here while online payments are unavailable — existing behavior.)
+    await expect(page.getByRole("option", { name: /Preventa|Extemporánea/ })).toHaveCount(0);
   });
 });

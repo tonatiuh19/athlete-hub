@@ -424,6 +424,10 @@ export default function EventCreateWizard() {
         price_cents: c.price_cents,
         distance_km: c.distance_km ?? undefined,
         description: c.description ?? undefined,
+        price_group: c.price_group ?? null,
+        registration_opens_at: c.registration_opens_at ?? null,
+        registration_closes_at: c.registration_closes_at ?? null,
+        sort_order: c.sort_order,
       })),
       ...previewEventExtrasData({
         extras: eventDetail?.extras,

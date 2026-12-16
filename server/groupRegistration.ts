@@ -28,6 +28,7 @@ import {
 import type { RegistrationCheckoutResponse } from "../shared/api.js";
 import { isSelectableAthleteGender, normalizeApiDateOnly } from "../shared/api.js";
 import { getRegistrationWindowError } from "../shared/eventLifecycle.js";
+import { tierAdjustedCategoryWindow } from "./priceTierWindow.js";
 import { CATEGORY_SOLD_COUNT_UNALIASED_SQL } from "./registrationCounts.js";
 import type { GroupCheckoutPaymentMetadata } from "./checkoutMetadata.js";
 import { fetchRegistrationFieldsForCategory } from "./registrationFields.js";
@@ -376,10 +377,10 @@ export async function validateAndPriceGroupCheckout(
           start_date: opts.eventStartDate,
           end_date: opts.eventEndDate ?? null,
         },
-        {
+        await tierAdjustedCategoryWindow(conn, line.categoryId, {
           registration_opens_at: (category.registration_opens_at as string | null) ?? null,
           registration_closes_at: (category.registration_closes_at as string | null) ?? null,
-        },
+        }),
       );
       if (windowErr) {
         return {

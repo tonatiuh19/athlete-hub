@@ -437,6 +437,17 @@
     }
   },
   "staffPortal": {
+    "tierPreview": {
+      "title": "Vista de organizador · etapas de precio",
+      "body": "Los atletas ven una tarjeta por grupo de precio: solo la etapa vigente, con cuenta regresiva al siguiente cambio. Los precios futuros quedan ocultos.",
+      "issueGap": "{{group}}: no hay etapa a la venta del {{from}} al {{to}} — nadie podrá inscribirse en ese hueco.",
+      "issueOverlap": "{{group}}: “{{a}}” y “{{b}}” se traslapan — habría dos precios a la venta al mismo tiempo.",
+      "issueMissing": "“{{tier}}” necesita fecha de apertura y de cierre para funcionar como etapa.",
+      "noIssues": "Las etapas van una tras otra: sin huecos ni traslapes.",
+      "viewAs": "Ver como lo verán los atletas el…",
+      "today": "Hoy",
+      "showAll": "Mostrar todas las etapas (solo staff)"
+    },
     "errors": {
       "generic": "Algo salió mal. Intenta de nuevo.",
       "restoreSession": "No pudimos restaurar tu sesión de staff. Revisa tu conexión e intenta de nuevo — no deberías necesitar un código nuevo.",
@@ -1551,6 +1562,12 @@
       "noCategories": "Sin tipos de boleto. Agrega al menos uno antes de publicar.",
       "addCategory": "Agregar tipo de boleto",
       "addCategorySubmit": "Agregar tipo de boleto",
+      "categoryPriceGroup": "Grupo de precio (etapas)",
+      "categoryPriceGroupHint": "Mismo grupo = etapas de un mismo boleto (ej. 6K Preventa → Regular → Extemporánea). Los atletas solo ven la etapa vigente.",
+      "categoryPriceGroupPlaceholder": "ej. 6K — déjalo vacío para un boleto independiente",
+      "categoryPriceGroupUse": "Agrupar como etapa de «{{group}}»",
+      "tierErrorOverlap": "«{{a}}» y «{{b}}» estarían a la venta al mismo tiempo. Ajusta las fechas para que una etapa termine antes de que empiece la siguiente.",
+      "tierErrorMissingWindow": "«{{tier}}» es una etapa intermedia de su grupo de precio: necesita fecha de apertura y de cierre.",
       "editCategoryAria": "Editar {{name}}",
       "deleteCategoryAria": "Eliminar {{name}}",
       "categoryName": "Nombre del tipo de boleto",
@@ -3938,6 +3955,20 @@
     "selectCategory": "Elige categoría para inscribirte",
     "categoryOpensOn": "Abre el {{date}}",
     "categoryStageClosed": "Cerrada",
+    "tiers": {
+      "ladderAria": "Etapas de precio de {{group}}",
+      "soon": "Pronto",
+      "opensIn": "Abre en {{time}}",
+      "priceUpIn": "Sube de precio en {{time}}",
+      "closesIn": "Cierra en {{time}}",
+      "srPast": "(terminada)",
+      "srCurrent": "(precio actual)",
+      "srFuture": "(próximamente, precio por anunciar)",
+      "soonCta": "Próximamente",
+      "allClosed": "Inscripciones cerradas",
+      "soldOut": "Agotada",
+      "srSoldOut": "agotada — ya está a la venta el siguiente precio"
+    },
     "categoryRecommended": "Recomendada para ti",
     "categoryNotEligibleAge": "Tu edad no coincide con esta categoría",
     "categoryNotEligibleGender": "Tu género no coincide con esta categoría",

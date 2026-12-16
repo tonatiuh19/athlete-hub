@@ -2519,6 +2519,11 @@ paths:
                   type: string
                   nullable: true
                   description: Stage window end (ISO instant, UTC). Must be after registration_opens_at; 400 otherwise.
+                price_group:
+                  type: string
+                  nullable: true
+                  maxLength: 60
+                  description: Festival price tier group (e.g. "6K"). Categories sharing it are consecutive price stages; athletes see only the current one. When an on-sale stage with a capacity sells out, the next stage opens immediately (checkout enforces the same rule). Null/empty = ungrouped.
       responses:
         "201":
           description: Category added
@@ -2557,6 +2562,11 @@ paths:
                   type: string
                   nullable: true
                   description: Stage window end (ISO instant, UTC). Must be after registration_opens_at; 400 otherwise.
+                price_group:
+                  type: string
+                  nullable: true
+                  maxLength: 60
+                  description: Festival price tier group (e.g. "6K"). Categories sharing it are consecutive price stages; athletes see only the current one. When an on-sale stage with a capacity sells out, the next stage opens immediately (checkout enforces the same rule). Null/empty = ungrouped.
       responses:
         "200":
           description: Categories updated
