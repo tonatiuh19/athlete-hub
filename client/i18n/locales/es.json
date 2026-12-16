@@ -569,7 +569,9 @@
       "updateDiscountBatch": "No se pudo actualizar el lote.",
       "deleteDiscountBatch": "No se pudo eliminar el lote.",
       "discountBatchInUse": "Este lote ya tiene códigos usados. Desactívalo en lugar de eliminarlo.",
-      "downloadDiscountBatch": "No se pudieron descargar los códigos."
+      "downloadDiscountBatch": "No se pudieron descargar los códigos.",
+      "publishedEditLocked": "Este evento está publicado. Para editarlo, pide a Triboo que habilite la edición de eventos publicados para tu organización.",
+      "publishRequiresApproval": "Los organizadores no pueden publicar directamente. Envía el evento a aprobación."
     },
     "nav": {
       "dashboard": "Dashboard",

@@ -1,0 +1,7 @@
+# Local test artifacts: never part of a deploy
+playwright-report/
+test-results/
+tests/e2e/.cache/
+coverage/
+.live-check.mjs
+*.log

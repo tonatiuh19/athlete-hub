@@ -1128,6 +1128,7 @@ CREATE TABLE `organizers` (
   `fee_presentation` enum('pass_through','absorb_all') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pass_through' COMMENT 'pass_through: athlete pays fee on top; absorb_all: list price is final sticker',
   `fee_plan_id` int unsigned DEFAULT NULL COMMENT 'Custom plan for this organizer''s new events; NULL = platform default',
   `payout_rail` enum('stripe','mercadopago','manual') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'stripe' COMMENT 'Preferred checkout/payout rail',
+  `can_edit_published_events` tinyint(1) NOT NULL DEFAULT '0' COMMENT 'Super-admin gated: organizer may save edits on published events (stay published)',
   `mp_user_id` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `mp_access_token_enc` text COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `mp_refresh_token_enc` text COLLATE utf8mb4_unicode_ci DEFAULT NULL,

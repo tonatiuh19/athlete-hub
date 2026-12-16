@@ -569,7 +569,9 @@
       "updateDiscountBatch": "Could not update the batch.",
       "deleteDiscountBatch": "Could not delete the batch.",
       "discountBatchInUse": "Some codes in this batch were already used. Deactivate it instead.",
-      "downloadDiscountBatch": "Could not download the codes."
+      "downloadDiscountBatch": "Could not download the codes.",
+      "publishedEditLocked": "This event is published. Ask Triboo to enable editing published events for your organization.",
+      "publishRequiresApproval": "Organizers can't publish directly. Submit the event for approval."
     },
     "nav": {
       "dashboard": "Dashboard",

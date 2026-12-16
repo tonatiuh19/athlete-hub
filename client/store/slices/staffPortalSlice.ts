@@ -1219,7 +1219,12 @@ export const updateStaffEvent = createAsyncThunk<
     const { data } = await api.patch(eventBasePath(role, eventId), body);
     return data as StaffEventDetailResponse;
   } catch (e: unknown) {
-    return rejectWithValue(rejectMessage(e, "staffPortal.errors.saveEvent"));
+    return rejectWithValue(
+      rejectMessage(e, "staffPortal.errors.saveEvent", {
+        organizer_published_edit_locked: "staffPortal.errors.publishedEditLocked",
+        organizer_publish_requires_approval: "staffPortal.errors.publishRequiresApproval",
+      }),
+    );
   }
 });
 

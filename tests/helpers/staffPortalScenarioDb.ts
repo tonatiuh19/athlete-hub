@@ -106,6 +106,7 @@ type CategoryRow = RowDataPacket & {
 
 type OrganizerRow = RowDataPacket & {
   id: number;
+  can_edit_published_events?: number;
   public_uuid: string;
   slug: string;
   name: string;
@@ -1266,7 +1267,8 @@ export class StaffPortalScenarioDb {
     }
 
     if (
-      q.includes("select status, featured") &&
+      (q.includes("select status, featured") ||
+        q.includes("select e.status, e.featured, e.subdomain, o.can_edit_published_events")) &&
       q.includes("from events") &&
       q.includes("organizer_id = ?")
     ) {
@@ -1282,6 +1284,9 @@ export class StaffPortalScenarioDb {
                 status: event.status,
                 featured: event.featured,
                 subdomain: event.subdomain,
+                can_edit_published_events: Number(
+                  this.organizers.find((o) => o.id === organizerId)?.can_edit_published_events ?? 0,
+                ),
               },
             ],
             [],

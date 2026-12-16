@@ -100,6 +100,38 @@ describe("HTTP smoke: organizer event approval workflow", () => {
     expect(res.body.code).toBe("organizer_publish_requires_approval");
   });
 
+  it("published event: save is refused when the organizer lacks the super-admin permission", async () => {
+    const { app, db, authHeader } = await mountStaffPortalScenario({
+      ...staffSeeds.draftWithCategory(),
+      events: [{ id: STAFF_SCENARIO.defaultEventId, status: "published" }],
+    });
+    for (const o of db.organizers) o.can_edit_published_events = 0;
+
+    const res = await request(app)
+      .patch(`/api/organizer/events/${STAFF_SCENARIO.defaultEventId}`)
+      .set("Authorization", authHeader)
+      .send({ ...eventBody, title: "Updated", status: "published" });
+
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe("organizer_published_edit_locked");
+  });
+
+  it("published event: permitted organizer saves and the event stays published", async () => {
+    const { app, db, authHeader } = await mountStaffPortalScenario({
+      ...staffSeeds.draftWithCategory(),
+      events: [{ id: STAFF_SCENARIO.defaultEventId, status: "published" }],
+    });
+    for (const o of db.organizers) o.can_edit_published_events = 1;
+
+    const res = await request(app)
+      .patch(`/api/organizer/events/${STAFF_SCENARIO.defaultEventId}`)
+      .set("Authorization", authHeader)
+      .send({ ...eventBody, title: "Updated", status: "published" });
+
+    expect(res.status).toBe(200);
+    expect(db.events.find((e) => e.id === STAFF_SCENARIO.defaultEventId)?.status).toBe("published");
+  });
+
   it("organizer can save edits while event is pending approval", async () => {
     const { app, db, authHeader } = await mountStaffPortalScenario(
       staffSeeds.pendingApproval(),

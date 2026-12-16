@@ -4658,7 +4658,9 @@ export function registerStaffPortalRoutes(
       }
 
       const [[currentEvent]] = await pool.query<RowDataPacket[]>(
-        "SELECT status, featured, subdomain FROM events WHERE id = ? AND organizer_id = ? AND deleted_at IS NULL LIMIT 1",
+        `SELECT e.status, e.featured, e.subdomain, o.can_edit_published_events
+         FROM events e JOIN organizers o ON o.id = e.organizer_id
+         WHERE e.id = ? AND e.organizer_id = ? AND e.deleted_at IS NULL LIMIT 1`,
         [eventId, organizerId],
       );
       if (!currentEvent) {
@@ -4689,14 +4691,24 @@ export function registerStaffPortalRoutes(
       }
       data.featured = Boolean(currentEvent.featured);
 
-      if (data.status === "published") {
+      const isPublished = String(currentEvent.status) === "published";
+      if (isPublished && Number(currentEvent.can_edit_published_events) !== 1) {
+        return res.status(403).json({
+          error:
+            "This event is published. Contact Triboo to enable editing published events for your organization.",
+          code: "organizer_published_edit_locked",
+        });
+      }
+      // The edit form echoes the current status: "published" on a published event is a
+      // plain save (kept published below), not a publish request.
+      if (data.status === "published" && !isPublished) {
         return res.status(403).json({
           error:
             "Organizers cannot publish directly. Submit the event for admin approval.",
           code: "organizer_publish_requires_approval",
         });
       }
-      if (data.status === "pending_approval") {
+      if (data.status === "pending_approval" && !isPublished) {
         return res.status(403).json({
           error: "Use Submit for approval instead of changing status directly.",
           code: "organizer_submit_requires_publish_endpoint",
