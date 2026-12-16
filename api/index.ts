@@ -3635,10 +3635,25 @@ async function ensureStripeCustomer(athleteId: number): Promise<string | null> {
     },
   });
 
-  await pool.query<ResultSetHeader>(
-    `UPDATE athletes SET stripe_customer_id = ? WHERE id = ?`,
+  // Concurrent checkouts for a first-time payer both get here: first writer wins, the loser
+  // drops its duplicate Customer so every PaymentIntent / saved card uses the same one.
+  const [claimed] = await pool.query<ResultSetHeader>(
+    `UPDATE athletes SET stripe_customer_id = ? WHERE id = ? AND stripe_customer_id IS NULL`,
     [customer.id, athleteId],
   );
+  if (claimed.affectedRows === 0) {
+    const [winner] = await pool.query<RowDataPacket[]>(
+      `SELECT stripe_customer_id FROM athletes WHERE id = ? LIMIT 1`,
+      [athleteId],
+    );
+    const winnerId = winner[0]?.stripe_customer_id as string | null;
+    if (winnerId && winnerId !== customer.id) {
+      await getStripeClient()!
+        .customers.del(customer.id)
+        .catch((err) => console.error("[stripe] duplicate customer cleanup failed:", err));
+      return winnerId;
+    }
+  }
 
   return customer.id;
 }
@@ -3821,26 +3836,83 @@ async function cancelStalePendingEventPayments(
     const piId = row.stripe_payment_intent_id as string | null;
     const isSim = Number(row.is_simulation) === 1;
     const stripe = stripeClientForSimulation(isSim);
+    // An issued OXXO voucher cannot be canceled at Stripe: it stays payable until it expires.
+    // The payment is still superseded (the newer checkout holds its own spot); if the old
+    // voucher is paid anyway, finalize registers the athlete when they have no registration
+    // yet, otherwise it refunds the charge as a duplicate.
+    let voucherStillOpen = false;
     if (piId && stripe && row.provider === "stripe") {
       try {
         const pi = await stripe.paymentIntents.retrieve(piId);
         if (pi.status !== "succeeded" && pi.status !== "canceled") {
-          await stripe.paymentIntents.cancel(piId);
+          try {
+            await stripe.paymentIntents.cancel(piId);
+          } catch (err) {
+            voucherStillOpen = pi.status === "requires_action";
+            console.warn(
+              `[checkout] could not cancel superseded PaymentIntent ${piId}:`,
+              err instanceof Error ? err.message : err,
+            );
+          }
         }
-      } catch {
-        /* ignore cancel failures */
+      } catch (err) {
+        console.warn(
+          `[checkout] could not retrieve superseded PaymentIntent ${piId}:`,
+          err instanceof Error ? err.message : err,
+        );
       }
     }
     await pool.query<ResultSetHeader>(
-      `UPDATE payments SET status = 'failed', failure_code = 'superseded',
-       failure_message = 'Replaced by a newer checkout attempt'
+      `UPDATE payments SET status = 'failed', failure_code = ?,
+       failure_message = ?
        WHERE id = ?`,
-      [row.id],
+      [
+        voucherStillOpen ? "superseded_voucher_open" : "superseded",
+        voucherStillOpen
+          ? "Replaced by a newer checkout attempt; the issued voucher stays payable until it expires"
+          : "Replaced by a newer checkout attempt",
+        row.id,
+      ],
     );
+    // Free the superseded attempt's spot: without this an issued OXXO voucher kept a spot
+    // reserved for days on top of the newer checkout's own hold.
+    await releaseCapacityHolds(pool, Number(row.id));
     await pool.query(
       `DELETE r FROM discount_code_reservations r JOIN payments p ON p.public_uuid = r.payment_public_uuid WHERE p.id = ?`,
       [row.id],
     );
+  }
+}
+
+/**
+ * A concurrent checkout with the same idempotency key inserted this payment row and is still
+ * creating its PaymentIntent (key `pi_<uuid>`). Resuming now would create the PI a second time
+ * with the same Stripe idempotency key but different params (Stripe 400 → checkout 500).
+ * Wait (bounded) until the PI id is stored or the attempt ends.
+ */
+async function waitForInFlightPaymentIntent(
+  paymentPublicUuid: string,
+  timeoutMs = 15_000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT provider, status, stripe_payment_intent_id,
+              created_at > NOW() - INTERVAL 2 MINUTE AS in_flight_window
+       FROM payments WHERE public_uuid = ? LIMIT 1`,
+      [paymentPublicUuid],
+    );
+    const row = rows[0];
+    if (
+      !row ||
+      row.provider !== "stripe" ||
+      row.stripe_payment_intent_id ||
+      row.status !== "pending" ||
+      !Number(row.in_flight_window)
+    ) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
   }
 }
 
@@ -4569,13 +4641,18 @@ async function finalizeRegistrationAfterPayment(
 
     if (pay.registration_id) {
       const existingRegistrationId = Number(pay.registration_id);
+      // Locking (current) read: TiDB plain SELECTs read the transaction's start snapshot, taken
+      // BEFORE the payment row lock above was granted. When the client confirm races the
+      // payment_intent.succeeded webhook, the registration the other side just committed is
+      // invisible to a snapshot read — we would fall through and finalize the payment twice.
       const [existing] = await conn.query<RowDataPacket[]>(
         `SELECT r.public_uuid, r.registration_number, r.qr_code_token, r.status, r.total_cents,
                 ec.name AS category_name, e.title AS event_title, e.slug AS event_slug
          FROM registrations r
          JOIN event_categories ec ON ec.id = r.event_category_id
          JOIN events e ON e.id = r.event_id
-         WHERE r.id = ? AND r.deleted_at IS NULL`,
+         WHERE r.id = ? AND r.deleted_at IS NULL
+         FOR UPDATE`,
         [existingRegistrationId],
       );
       await conn.commit();
@@ -10605,6 +10682,9 @@ function registerMarketplaceRoutes(app: express.Express) {
           ? String(dupRows[0].public_uuid)
           : "";
         if (dupUuid) {
+          // Same key submitted twice at once (double click / retry): let the first request finish
+          // creating the PaymentIntent, then resume it — never create it again here.
+          await waitForInFlightPaymentIntent(dupUuid);
           await pool.query<ResultSetHeader>(
             `UPDATE payments SET
                status = 'pending',

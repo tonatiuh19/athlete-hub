@@ -51,3 +51,4 @@ Thumbs.db
 /test-results/
 /playwright-report/
 /tests/e2e/.state.json
+/tests/e2e/.cache/

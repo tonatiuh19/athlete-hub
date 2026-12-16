@@ -24,7 +24,9 @@
     "reset:test-athlete": "node scripts/reset-test-athlete.mjs",
     "seed:inegi-municipios": "node scripts/fetch-inegi-municipios.mjs",
     "test:e2e": "playwright test",
-    "test:e2e:headed": "playwright test --headed --project=desktop"
+    "test:e2e:headed": "playwright test --headed --project=desktop",
+    "test:e2e:paid": "playwright test paid-checkout",
+    "test:e2e:stripe-onboarding": "tsx tests/e2e/support/stripe-onboarding.ts"
   },
   "dependencies": {
     "@clerk/backend": "^3.4.14",

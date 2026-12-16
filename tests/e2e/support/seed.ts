@@ -8,13 +8,29 @@
  *   - required "Talla de playera" select (all categories)
  *   - athlete e2e-ath-<run>@test.local (adult, complete profile)
  *   - sessions: athlete, organizer (test org), admin + Mirna (read-only checks of the real event)
+ *   - paid fixture (skipped with E2E_SKIP_PAID=1): a second organizer "E2E Pay Org" whose payouts are
+ *     ready (cached Stripe TEST Connect account → destination charges, else verified manual SPEI
+ *     payout account → platform charges), and a published "(Test Event)" mirroring the real event's
+ *     payments: fee plan v2 (fee_plan_id of the real event), enabled_payment_methods ["card","oxxo"].
+ *     Kept separate from the free-stage event so the existing (legacy 11% fee, no-payout) specs are
+ *     unaffected.
  * Output: JSON state on stdout (consumed by global-setup.ts).
  */
 import "dotenv/config";
 import crypto from "node:crypto";
 import mysql, { type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import { createSession } from "../../../api/index";
-import { E2E_USER_AGENT, REAL_EVENT, type E2EState } from "./constants";
+import { persistOrganizerConnectFromStripeAccount } from "../../../server/stripeConnect";
+import { encryptSecret } from "../../../server/mercadoPago";
+import {
+  E2E_USER_AGENT,
+  PAID_ATHLETE_KEYS,
+  REAL_EVENT,
+  type E2EPaidState,
+  type E2EState,
+  type PaidAthleteKey,
+} from "./constants";
+import { e2eConnectReadiness, e2eStripe } from "./stripe";
 
 const uuid = () => crypto.randomUUID();
 const utc = (ms: number) => new Date(ms).toISOString().slice(0, 19).replace("T", " ");
@@ -165,11 +181,155 @@ async function main() {
       },
       adminId: admin ? Number(admin.id) : null,
       mirnaMemberId: mirna ? Number(mirna.id) : null,
+      paid: process.env.E2E_SKIP_PAID === "1" ? null : await seedPaid(pool, runId, now),
     };
     process.stdout.write(`\n@@E2E_STATE@@${JSON.stringify(state)}\n`);
   } finally {
     await pool.end();
   }
+}
+
+/** Paid organizer + event + one athlete per paid scenario (see E2EPaidState). */
+async function seedPaid(pool: mysql.Pool, runId: string, now: number): Promise<E2EPaidState> {
+  const stripe = e2eStripe();
+  const { account, readiness } = await e2eConnectReadiness(stripe);
+  const requireConnect = process.env.E2E_REQUIRE_STRIPE_CONNECT === "1";
+  if (!readiness.ready) {
+    const msg =
+      `[e2e seed] Stripe TEST Connect account ${readiness.accountId} is not ready ` +
+      `(transfers=${readiness.transfers}, payouts_enabled=${readiness.payoutsEnabled}, ` +
+      `currently_due=${readiness.currentlyDue.join(",") || "-"}, disabled_reason=${readiness.disabledReason ?? "-"}). ` +
+      "Finish its one-time hosted onboarding: npm run test:e2e:stripe-onboarding";
+    if (requireConnect) throw new Error(msg);
+    console.warn(`${msg}\n[e2e seed] Falling back to the manual payout rail (platform charges, no transfer_data).`);
+  }
+
+  // Real event's fee plan (v2) so pricing / method fees match production checkout.
+  const [[realEvent]] = await pool.query<RowDataPacket[]>(
+    "SELECT fee_plan_id FROM events WHERE id = ? LIMIT 1",
+    [REAL_EVENT.id],
+  );
+  const feePlanId = realEvent?.fee_plan_id ?? null;
+  if (!feePlanId) throw new Error("[e2e seed] real event has no fee_plan_id; cannot mirror v2 pricing");
+
+  const orgEmail = `e2e-payorg-${runId}@test.local`;
+  const [org] = await pool.query<ResultSetHeader>(
+    `INSERT INTO organizers (public_uuid, slug, name, email, city, country, status,
+       legal_name, billing_email, payout_terms_accepted_at, payout_fee_acknowledged_at, payout_rail)
+     VALUES (?,?,?,?,?,?, 'active', ?, ?, NOW(), NOW(), ?)`,
+    [
+      uuid(), `e2e-payorg-${runId}`, `E2E Pay Org ${runId}`, orgEmail, "Tulum", "MX",
+      `E2E Pay Org ${runId} SA de CV`, orgEmail, readiness.ready ? "stripe" : "manual",
+    ],
+  );
+  const organizerId = org.insertId;
+  const [mem] = await pool.query<ResultSetHeader>(
+    `INSERT INTO organizer_members (public_uuid, organizer_id, email, first_name, last_name, role, status, invited_at)
+     VALUES (?,?,?,?,?,'owner','active',NOW())`,
+    [uuid(), organizerId, orgEmail, "E2E", "Pagos"],
+  );
+
+  let payoutAccountId: number | null = null;
+  if (readiness.ready) {
+    // Same persistence real onboarding / account.updated webhooks use.
+    await persistOrganizerConnectFromStripeAccount(pool, organizerId, account, "admin");
+    const [[row]] = await pool.query<RowDataPacket[]>(
+      "SELECT stripe_connect_status FROM organizers WHERE id = ?",
+      [organizerId],
+    );
+    if (row?.stripe_connect_status !== "ready") {
+      throw new Error(`[e2e seed] organizer Connect status is ${row?.stripe_connect_status}, expected ready`);
+    }
+  } else {
+    const clabe = "000000001234567897";
+    const [acct] = await pool.query<ResultSetHeader>(
+      `INSERT INTO organizer_payout_accounts (organizer_id, nickname, holder_name, clabe_enc, clabe_last4,
+         clabe_hash, bank_name, person_type, legal_name, is_default, status, submitted_at, verified_at)
+       VALUES (?, 'E2E', ?, ?, ?, ?, 'STP', 'persona_moral', ?, 1, 'verified', NOW(), NOW())`,
+      [
+        organizerId, `E2E Pay Org ${runId}`, encryptSecret(clabe), clabe.slice(-4),
+        crypto.createHash("sha256").update(clabe).digest("hex"), `E2E Pay Org ${runId} SA de CV`,
+      ],
+    );
+    payoutAccountId = acct.insertId;
+  }
+
+  const title = `Raíces del Sol Pago E2E ${runId} (Test Event)`;
+  const slug = `raices-del-sol-pago-e2e-${runId}`;
+  const [ev] = await pool.query<ResultSetHeader>(
+    `INSERT INTO events (public_uuid, organizer_id, sport_type_id, slug, title, short_description, description,
+       status, visibility, start_date, registration_opens_at, registration_closes_at, timezone,
+       location_name, location_city, location_state, location_lat, location_lng, requires_waiver,
+       fee_plan_id, enabled_payment_methods)
+     VALUES (?,?,1,?,?,?,?, 'published','public', ?,?,?, 'America/Cancun',
+       'Parque del Jaguar','Tulum','Quintana Roo',20.1875164,-87.4435747, 0, ?, ?)`,
+    [
+      uuid(), organizerId, slug, title, "E2E paid checkout (Stripe test mode).", "<p>E2E pagos</p>",
+      utc(now + 60 * DAY), utc(now - 10 * DAY), utc(now + 50 * DAY),
+      feePlanId, JSON.stringify(["card", "oxxo"]),
+    ],
+  );
+  const eventId = ev.insertId;
+
+  const windows = {
+    closed: [utc(now - 10 * DAY), utc(now - 2 * DAY)],
+    open: [utc(now - 2 * DAY + 1000), utc(now + 20 * DAY)],
+    upcoming: [utc(now + 20 * DAY + 1000), utc(now + 50 * DAY)],
+  } as const;
+  const cats: Array<{ name: string; price: number; win: keyof typeof windows; km: number; group: string | null }> = [
+    { name: "10K · Preventa", price: 43000, win: "closed", km: 10, group: "10K" },
+    { name: "10K · Regular", price: 55000, win: "open", km: 10, group: "10K" },
+    { name: "10K · Extemporánea", price: 65000, win: "upcoming", km: 10, group: "10K" },
+    // Sold-out handover scenario (capacity set by the spec).
+    { name: "5K · Regular", price: 30000, win: "open", km: 5, group: "5K" },
+    { name: "5K · Extemporánea", price: 35000, win: "upcoming", km: 5, group: "5K" },
+    { name: "Medalla virtual", price: 90000, win: "open", km: 5, group: null },
+    // Above Stripe's OXXO max (MX$10,000) once fees are added.
+    { name: "Experiencia VIP", price: 1_200_000, win: "open", km: 21, group: null },
+  ];
+  const categoryIds: Record<string, number> = {};
+  for (const [i, c] of cats.entries()) {
+    const [r] = await pool.query<ResultSetHeader>(
+      `INSERT INTO event_categories (public_uuid, event_id, name, distance_km, price_cents, gender_restriction,
+         min_age, sort_order, is_active, registration_opens_at, registration_closes_at, price_group)
+       VALUES (?,?,?,?,?, 'any', 14, ?, 1, ?, ?, ?)`,
+      [uuid(), eventId, c.name, c.km, c.price, i, windows[c.win][0], windows[c.win][1], c.group],
+    );
+    categoryIds[c.name] = r.insertId;
+  }
+  await pool.query(
+    `INSERT INTO event_registration_fields (event_id, field_key, label, field_type, options_json, is_required, sort_order, is_active, scope_type)
+     VALUES (?, 'talla_playera', 'Talla de playera', 'select', ?, 1, 0, 1, 'all_categories')`,
+    [eventId, JSON.stringify(["XS", "S", "M", "L", "XL", "XXL"])],
+  );
+
+  const athletes = {} as E2EPaidState["athletes"];
+  for (const key of PAID_ATHLETE_KEYS as readonly PaidAthleteKey[]) {
+    const email = `e2e-pay-${key.toLowerCase()}-${runId}@test.local`;
+    const [r] = await pool.query<ResultSetHeader>(
+      `INSERT INTO athletes (public_uuid, email, email_verified_at, first_name, last_name, date_of_birth, gender, country, status)
+       VALUES (?,?,NOW(),'E2E',?,'1991-07-15','female','MX','active')`,
+      [uuid(), email, `Pago ${key}`],
+    );
+    athletes[key] = {
+      id: r.insertId,
+      email,
+      token: await createSession("athlete", r.insertId, email, "127.0.0.1", E2E_USER_AGENT),
+    };
+  }
+
+  return {
+    organizerId,
+    memberId: mem.insertId,
+    eventId,
+    eventSlug: slug,
+    eventTitle: title,
+    categoryIds,
+    rail: readiness.ready ? "destination" : "platform",
+    stripeAccountId: readiness.ready ? account.id : null,
+    payoutAccountId,
+    athletes,
+  };
 }
 
 main().then(

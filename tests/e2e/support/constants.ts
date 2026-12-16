@@ -32,4 +32,45 @@ export interface E2EState {
   };
   adminId: number | null;
   mirnaMemberId: number | null;
+  /** Paid-checkout fixture (Stripe TEST mode); null when E2E_SKIP_PAID=1. */
+  paid: E2EPaidState | null;
+  /** Set by global-setup (unix seconds, minus slack): lower bound for Stripe event cleanup. */
+  startedAt?: number;
+  webhookPingId?: string | null;
+}
+
+/** Paid athletes, one per scenario (fresh Stripe customer / no saved cards / no registrations). */
+export const PAID_ATHLETE_KEYS = [
+  "cardDesktop",
+  "cardMobile",
+  "decline",
+  "threeDS",
+  "oxxoPaid",
+  "oxxoExpired",
+  "oxxoLimit",
+  "oxxoHold",
+  "tier",
+  "tierRival",
+  "idem",
+  "group",
+  "apiCard",
+] as const;
+export type PaidAthleteKey = (typeof PAID_ATHLETE_KEYS)[number];
+
+export interface E2EPaidState {
+  organizerId: number;
+  memberId: number;
+  eventId: number;
+  eventSlug: string;
+  eventTitle: string;
+  categoryIds: Record<string, number>;
+  /**
+   * destination: organizer has a ready Stripe Connect account → PIs carry transfer_data +
+   * application_fee_amount. platform: Connect account not onboarded yet → the app's manual (SPEI
+   * payout) rail charges on the platform account; destination-only assertions are skipped.
+   */
+  rail: "destination" | "platform";
+  stripeAccountId: string | null;
+  payoutAccountId: number | null;
+  athletes: Record<PaidAthleteKey, { id: number; email: string; token: string }>;
 }

@@ -8,6 +8,9 @@ import "dotenv/config";
 import fs from "node:fs";
 import mysql from "mysql2/promise";
 import { E2E_USER_AGENT, type E2EState } from "./constants";
+import { e2eStripe } from "./stripe";
+
+const counts: Record<string, number> = {};
 
 async function main() {
   const file = process.argv[2];
@@ -25,12 +28,12 @@ async function main() {
     connectionLimit: 1,
     timezone: "+00:00",
   });
-  const counts: Record<string, number> = {};
   const run = async (label: string, sql: string, params: unknown[] = []) => {
     const [r] = await pool.query<mysql.ResultSetHeader>(sql, params);
     counts[label] = (counts[label] ?? 0) + r.affectedRows;
   };
   try {
+    if (state?.paid) await teardownPaid(state, run, pool);
     if (state) {
       await run("payments", "DELETE FROM payments WHERE event_id = ? OR athlete_id IN (?, ?, ?)", [state.eventId, state.athleteId, state.athleteUiId, state.athleteUiMobileId]);
       // registrations → event_categories is RESTRICT, so they go before the event cascade.
@@ -49,6 +52,7 @@ async function main() {
       await run("organizer_members", "DELETE FROM organizer_members WHERE organizer_id = ? AND email LIKE '%@test.local'", [state.organizerId]);
       await run("organizers", "DELETE FROM organizers WHERE id = ? AND email LIKE '%@test.local'", [state.organizerId]);
     }
+    await sweepOrphans(run, pool);
     await run("admin_sessions(e2e)", "DELETE FROM admin_sessions WHERE user_agent = ?", [E2E_USER_AGENT]);
     await run("organizer_sessions(e2e)", "DELETE FROM organizer_sessions WHERE user_agent = ?", [E2E_USER_AGENT]);
     await run("athlete_sessions(e2e)", "DELETE FROM athlete_sessions WHERE user_agent = ?", [E2E_USER_AGENT]);
@@ -56,6 +60,124 @@ async function main() {
   } finally {
     await pool.end();
   }
+}
+
+/**
+ * Leftovers of aborted runs (seed crashed before writing state, killed runner…): every organizer /
+ * athlete with an e2e-*@test.local email and their "(Test Event)" events. Never matches real data.
+ */
+async function sweepOrphans(
+  run: (label: string, sql: string, params?: unknown[]) => Promise<void>,
+  pool: mysql.Pool,
+) {
+  const [orgs] = await pool.query<mysql.RowDataPacket[]>(
+    "SELECT id FROM organizers WHERE email LIKE 'e2e-%@test.local'",
+  );
+  const orgIds = orgs.map((o) => Number(o.id));
+  const [evs] = orgIds.length
+    ? await pool.query<mysql.RowDataPacket[]>(
+        "SELECT id FROM events WHERE organizer_id IN (?) AND title LIKE '%(Test Event)'",
+        [orgIds],
+      )
+    : [[] as mysql.RowDataPacket[]];
+  const eventIds = evs.map((e) => Number(e.id));
+  const [aths] = await pool.query<mysql.RowDataPacket[]>(
+    "SELECT id FROM athletes WHERE email LIKE 'e2e-%@test.local'",
+  );
+  const athleteIds = aths.map((a) => Number(a.id));
+  if (!orgIds.length && !athleteIds.length) return;
+  const ev = eventIds.length ? eventIds : [0];
+  const at = athleteIds.length ? athleteIds : [0];
+  const og = orgIds.length ? orgIds : [0];
+  await run("sweep:payments", "DELETE FROM payments WHERE event_id IN (?) OR athlete_id IN (?) OR organizer_id IN (?)", [ev, at, og]);
+  await run("sweep:registrations", "DELETE FROM registrations WHERE event_id IN (?) OR athlete_id IN (?)", [ev, at]);
+  await run("sweep:registration_orders", "DELETE FROM registration_orders WHERE event_id IN (?)", [ev]);
+  await run("sweep:media_assets", "DELETE FROM media_assets WHERE entity_type = 'event' AND entity_id IN (?)", [ev]);
+  await run("sweep:events", "DELETE FROM events WHERE id IN (?)", [ev]);
+  await run("sweep:athlete_sessions", "DELETE FROM athlete_sessions WHERE athlete_id IN (?)", [at]);
+  await run("sweep:athletes", "DELETE FROM athletes WHERE id IN (?) AND email LIKE 'e2e-%@test.local'", [at]);
+  await run("sweep:organizer_payout_accounts", "DELETE FROM organizer_payout_accounts WHERE organizer_id IN (?)", [og]);
+  await run("sweep:organizer_sessions", "DELETE s FROM organizer_sessions s JOIN organizer_members m ON m.id = s.organizer_member_id WHERE m.organizer_id IN (?)", [og]);
+  await run("sweep:organizer_members", "DELETE FROM organizer_members WHERE organizer_id IN (?) AND email LIKE '%@test.local'", [og]);
+  await run("sweep:organizers", "DELETE FROM organizers WHERE id IN (?) AND email LIKE 'e2e-%@test.local'", [og]);
+}
+
+/**
+ * Paid fixture: Stripe side first (cancel open PaymentIntents, delete test customers, collect the
+ * webhook event ids we caused), then DB rows in FK order. The cached Connect account is KEPT (it
+ * is only referenced by the organizer row, which is deleted).
+ */
+async function teardownPaid(
+  state: E2EState,
+  run: (label: string, sql: string, params?: unknown[]) => Promise<void>,
+  pool: mysql.Pool,
+) {
+  const paid = state.paid!;
+  const athleteIds = Object.values(paid.athletes).map((a) => a.id);
+  const runLike = `%${state.runId}@test.local`;
+  const stripe = e2eStripe();
+
+  const [pays] = await pool.query<mysql.RowDataPacket[]>(
+    `SELECT stripe_payment_intent_id FROM payments WHERE event_id = ? AND stripe_payment_intent_id IS NOT NULL`,
+    [paid.eventId],
+  );
+  for (const p of pays) {
+    try {
+      const pi = await stripe.paymentIntents.retrieve(String(p.stripe_payment_intent_id));
+      if (["requires_payment_method", "requires_confirmation", "requires_action"].includes(pi.status)) {
+        await stripe.paymentIntents.cancel(pi.id);
+      }
+    } catch {
+      /* already final / missing */
+    }
+  }
+  const [custs] = await pool.query<mysql.RowDataPacket[]>(
+    `SELECT DISTINCT stripe_customer_id FROM athletes
+     WHERE stripe_customer_id IS NOT NULL AND (id IN (?) OR email LIKE ?)`,
+    [athleteIds, runLike],
+  );
+  let customers = 0;
+  for (const c of custs) {
+    try {
+      await stripe.customers.del(String(c.stripe_customer_id));
+      customers++;
+    } catch {
+      /* gone */
+    }
+  }
+  counts["stripe_customers"] = customers;
+
+  // Webhook bookkeeping rows for events about this run's PaymentIntents (+ the signature ping).
+  const eventIds: string[] = state.webhookPingId ? [state.webhookPingId] : [];
+  if (state.startedAt) {
+    for await (const ev of stripe.events.list({ created: { gte: state.startedAt }, limit: 100 })) {
+      const obj = ev.data.object as { object?: string; metadata?: Record<string, string> };
+      if (obj?.object === "payment_intent" && obj.metadata?.event_id === String(paid.eventId)) {
+        eventIds.push(ev.id);
+      }
+    }
+  }
+  if (eventIds.length) {
+    await run("stripe_webhook_events", "DELETE FROM stripe_webhook_events WHERE stripe_event_id IN (?)", [eventIds]);
+  }
+
+  // payment_capacity_holds cascade with payments; delete explicitly anyway for the count.
+  await run(
+    "payment_capacity_holds",
+    "DELETE h FROM payment_capacity_holds h JOIN payments p ON p.id = h.payment_id WHERE p.event_id = ? OR p.athlete_id IN (?)",
+    [paid.eventId, athleteIds],
+  );
+  await run("discount_code_reservations", "DELETE r FROM discount_code_reservations r JOIN payments p ON p.public_uuid = r.payment_public_uuid WHERE p.event_id = ?", [paid.eventId]);
+  await run("payments(paid)", "DELETE FROM payments WHERE event_id = ? OR athlete_id IN (?)", [paid.eventId, athleteIds]);
+  await run("registrations(paid)", "DELETE FROM registrations WHERE event_id = ?", [paid.eventId]);
+  await run("registration_orders(paid)", "DELETE FROM registration_orders WHERE event_id = ?", [paid.eventId]);
+  await run("events(paid)", "DELETE FROM events WHERE id = ? AND organizer_id = ? AND title LIKE '%(Test Event)'", [paid.eventId, paid.organizerId]);
+  await run("athlete_sessions(paid)", "DELETE FROM athlete_sessions WHERE athlete_id IN (?)", [athleteIds]);
+  await run("athletes(paid)", "DELETE FROM athletes WHERE id IN (?) AND email LIKE '%@test.local'", [athleteIds]);
+  await run("organizer_payout_accounts", "DELETE FROM organizer_payout_accounts WHERE organizer_id = ?", [paid.organizerId]);
+  await run("organizer_sessions(paid)", "DELETE FROM organizer_sessions WHERE organizer_member_id = ?", [paid.memberId]);
+  await run("organizer_members(paid)", "DELETE FROM organizer_members WHERE organizer_id = ? AND email LIKE '%@test.local'", [paid.organizerId]);
+  await run("organizers(paid)", "DELETE FROM organizers WHERE id = ? AND email LIKE '%@test.local'", [paid.organizerId]);
 }
 
 main().then(

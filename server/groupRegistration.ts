@@ -633,6 +633,10 @@ export async function finalizeGroupRegistrationOrder(
     [orderPublicUuid],
   );
   if (existingOrder.length > 0 && existingOrder[0].status === "confirmed") {
+    // Replay (client confirm racing the succeeded webhook): the order was committed by the other
+    // side after this transaction's snapshot was taken, so read its registrations with a locking
+    // (current) read — a plain SELECT returns [] on TiDB and the confirm answered 402 although
+    // the athlete was charged and registered.
     const [regs] = await conn.query<RowDataPacket[]>(
       `SELECT r.public_uuid, r.registration_number, r.qr_code_token, r.bib_number, r.status, r.total_cents,
               ec.name AS category_name, e.title AS event_title, e.slug AS event_slug,
@@ -642,7 +646,8 @@ export async function finalizeGroupRegistrationOrder(
        JOIN event_categories ec ON ec.id = r.event_category_id
        JOIN events e ON e.id = r.event_id
        JOIN athletes a ON a.id = r.athlete_id
-       WHERE r.order_id = ? AND r.deleted_at IS NULL`,
+       WHERE r.order_id = ? AND r.deleted_at IS NULL
+       FOR UPDATE`,
       [existingOrder[0].id],
     );
     const enriched = regs.map((r) => {
