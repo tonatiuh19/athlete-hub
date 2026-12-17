@@ -1,12 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AlertTriangle,
+  Ban,
+  CheckCircle2,
   Clock,
   Loader2,
   Mail,
   Megaphone,
+  Reply,
   Send,
+  ShieldCheck,
   Sparkles,
 } from "lucide-react";
 import DOMPurify from "dompurify";
@@ -27,10 +31,25 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Progress } from "@/components/ui/progress";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { daysUntilEvent } from "@/utils/eventOverview";
+import { detectMarketingSignals } from "@shared/eventBroadcastSend";
 import DateTimePickerField from "@/components/ui/datetime-picker-field";
 import { useEnsureStaffEventDetail } from "@/hooks/useEnsureStaffEventDetail";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
+  cancelEventBroadcast,
+  continueEventBroadcast,
   createEventBroadcast,
   fetchEventBroadcastAudience,
   fetchEventBroadcastHistory,
@@ -52,6 +71,7 @@ function statusBadgeVariant(
     case "sent":
       return "default";
     case "scheduled":
+    case "sending":
       return "secondary";
     case "failed":
       return "destructive";
@@ -91,6 +111,10 @@ export default function EventConsoleComunicacion() {
   const [sendMode, setSendMode] = useState<EventBroadcastSendMode>("now");
   const [scheduledAt, setScheduledAt] = useState("");
   const [acknowledgedWarning, setAcknowledgedWarning] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [notMarketing, setNotMarketing] = useState(false);
+  // One key per composed notice: a double click / retry can never send it twice.
+  const idempotencyKeyRef = useRef<string>(crypto.randomUUID());
 
   useEffect(() => {
     dispatch(fetchEventBroadcastHistory({ eventId, role: staffRole }));
@@ -149,6 +173,25 @@ export default function EventConsoleComunicacion() {
     acknowledgedWarning &&
     (sendMode === "now" || Boolean(scheduledAt));
 
+  const marketingSignals = useMemo(
+    () => detectMarketingSignals(subject, preheader, contentHtml),
+    [subject, preheader, contentHtml],
+  );
+  const daysToRace = daysUntilEvent(event?.start_date ?? null);
+  const raceDayTooEarly =
+    templateKey === "race_day_reminder" && daysToRace != null && daysToRace > 3;
+
+  // Large notices go out in chunks: keep asking the server until nothing is pending.
+  const activeSend = lastEventBroadcastSend?.broadcast;
+  const sendingUuid = activeSend?.status === "sending" ? activeSend.publicUuid : null;
+  useEffect(() => {
+    if (!sendingUuid) return;
+    const timer = window.setTimeout(() => {
+      void dispatch(continueEventBroadcast({ eventId, role: staffRole, publicUuid: sendingUuid }));
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [dispatch, eventId, staffRole, sendingUuid, activeSend?.sentCount, activeSend?.failedCount]);
+
   const previewSrcDoc = useMemo(() => {
     if (!eventBroadcastPreviewHtml) return "";
     return DOMPurify.sanitize(eventBroadcastPreviewHtml, {
@@ -158,7 +201,7 @@ export default function EventConsoleComunicacion() {
   }, [eventBroadcastPreviewHtml]);
 
   const handleSend = async () => {
-    if (!canSend) return;
+    if (!canSend || !notMarketing) return;
     const result = await dispatch(
       createEventBroadcast({
         eventId,
@@ -169,17 +212,18 @@ export default function EventConsoleComunicacion() {
         title: (title || subject).trim(),
         templateKey: (templateKey as EventBroadcastTemplateKey) || null,
         sendMode,
-        scheduledAt: sendMode === "scheduled" && scheduledAt
-          ? new Date(scheduledAt).toISOString()
-          : null,
+        scheduledAt:
+          sendMode === "scheduled" && scheduledAt ? new Date(scheduledAt).toISOString() : null,
+        idempotencyKey: idempotencyKeyRef.current,
+        notMarketingConfirmed: true,
       }),
     );
+    setConfirmOpen(false);
     if (createEventBroadcast.fulfilled.match(result)) {
-      if (result.payload.broadcast.status === "failed") {
-        return;
-      }
+      if (result.payload.broadcast.status === "failed") return;
+      idempotencyKeyRef.current = crypto.randomUUID();
       setAcknowledgedWarning(false);
-      dispatch(fetchEventBroadcastHistory({ eventId, role: staffRole }));
+      setNotMarketing(false);
       dispatch(fetchEventBroadcastAudience({ eventId, role: staffRole }));
     }
   };
@@ -230,6 +274,39 @@ export default function EventConsoleComunicacion() {
                 })}
           </Badge>
         </div>
+      </div>
+
+      <div className="rounded-2xl border border-border bg-card p-5" data-testid="broadcast-guidelines">
+        <div className="mb-3 flex items-center gap-2">
+          <ShieldCheck className="h-4 w-4 text-primary" />
+          <h3 className="font-semibold">{t("staffPortal.eventConsole.comunicacion.rules.title")}</h3>
+        </div>
+        <p className="mb-4 text-sm text-muted-foreground">{t("staffPortal.eventConsole.comunicacion.rules.body")}</p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="rounded-xl bg-success/10 p-3">
+            <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-success">
+              <CheckCircle2 className="h-4 w-4" />
+              {t("staffPortal.eventConsole.comunicacion.rules.okTitle")}
+            </p>
+            <ul className="list-disc space-y-1 pl-5 text-sm">
+              {(["schedule", "kits", "weather", "route", "safety"] as const).map((k) => (
+                <li key={k}>{t(`staffPortal.eventConsole.comunicacion.rules.ok.${k}`)}</li>
+              ))}
+            </ul>
+          </div>
+          <div className="rounded-xl bg-destructive/10 p-3">
+            <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-destructive">
+              <Ban className="h-4 w-4" />
+              {t("staffPortal.eventConsole.comunicacion.rules.noTitle")}
+            </p>
+            <ul className="list-disc space-y-1 pl-5 text-sm">
+              {(["discounts", "otherEvents", "sponsors", "products", "surveys"] as const).map((k) => (
+                <li key={k}>{t(`staffPortal.eventConsole.comunicacion.rules.no.${k}`)}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+        <p className="mt-3 text-xs text-muted-foreground">{t("staffPortal.eventConsole.comunicacion.rules.why")}</p>
       </div>
 
       <Alert variant="destructive" className="border-destructive/40 bg-destructive/5">
@@ -304,6 +381,49 @@ export default function EventConsoleComunicacion() {
             />
           </div>
 
+          {marketingSignals.length > 0 ? (
+            <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm" data-testid="broadcast-marketing-warning">
+              <p className="flex items-center gap-1.5 font-semibold text-destructive">
+                <AlertTriangle className="h-4 w-4" />
+                {t("staffPortal.eventConsole.comunicacion.marketing.title")}
+              </p>
+              <ul className="mt-1 list-disc pl-5 text-foreground">
+                {marketingSignals.map((k) => (
+                  <li key={k}>{t(`staffPortal.eventConsole.comunicacion.marketing.${k}`)}</li>
+                ))}
+              </ul>
+              <p className="mt-1 text-xs text-muted-foreground">{t("staffPortal.eventConsole.comunicacion.marketing.hint")}</p>
+            </div>
+          ) : null}
+          {raceDayTooEarly ? (
+            <div className="rounded-xl border border-primary/30 bg-primary/10 p-3 text-sm" data-testid="broadcast-raceday-warning">
+              <p className="flex items-center gap-1.5 font-semibold">
+                <Clock className="h-4 w-4 text-primary" />
+                {t("staffPortal.eventConsole.comunicacion.raceDayEarly", { count: daysToRace ?? 0 })}
+              </p>
+            </div>
+          ) : null}
+
+          <div className="space-y-1 rounded-xl bg-muted/50 p-3 text-xs" data-testid="broadcast-sender">
+            <p className="flex items-center gap-1.5">
+              <Mail className="h-3.5 w-3.5 text-muted-foreground" />
+              {t("staffPortal.eventConsole.comunicacion.fromLine", {
+                from: eventBroadcastAudience?.fromDisplay ?? eventBroadcastPreviewFrom ?? "—",
+              })}
+            </p>
+            <p className="flex items-center gap-1.5">
+              <Reply className="h-3.5 w-3.5 text-muted-foreground" />
+              {eventBroadcastAudience?.replyTo
+                ? t("staffPortal.eventConsole.comunicacion.replyToLine", { email: eventBroadcastAudience.replyTo })
+                : t("staffPortal.eventConsole.comunicacion.replyToNone")}
+            </p>
+            {eventBroadcastAudience && eventBroadcastAudience.unsubscribedCount > 0 ? (
+              <p className="text-muted-foreground">
+                {t("staffPortal.eventConsole.comunicacion.unsubscribedNote", { count: eventBroadcastAudience.unsubscribedCount })}
+              </p>
+            ) : null}
+          </div>
+
           <div className="space-y-3 pt-2 border-t border-border">
             <Label>{t("staffPortal.eventConsole.comunicacion.sendMode")}</Label>
             <Tabs
@@ -330,25 +450,47 @@ export default function EventConsoleComunicacion() {
                 placeholder={t("staffPortal.eventConsole.comunicacion.scheduleAt")}
               />
             ) : null}
+            {sendMode === "scheduled" ? (
+              <p className="text-xs text-muted-foreground">{t("staffPortal.eventConsole.comunicacion.scheduleNote")}</p>
+            ) : null}
           </div>
 
           {eventBroadcastSendError ? (
             <p className="text-sm text-destructive">{eventBroadcastSendError}</p>
           ) : null}
-          {lastEventBroadcastSend &&
-          lastEventBroadcastSend.broadcast.status !== "failed" ? (
-            <p className="text-sm text-accent">
-              {t("staffPortal.eventConsole.comunicacion.sendSuccess", {
-                count: lastEventBroadcastSend.recipientCount,
-              })}
+          {activeSend?.status === "sending" ? (
+            <div className="space-y-1.5" data-testid="broadcast-progress">
+              <p className="flex items-center gap-1.5 text-sm font-medium">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                {t("staffPortal.eventConsole.comunicacion.sendingProgress", {
+                  sent: activeSend.sentCount,
+                  total: activeSend.recipientCount,
+                })}
+              </p>
+              <Progress value={activeSend.recipientCount ? (activeSend.sentCount / activeSend.recipientCount) * 100 : 0} />
+              <p className="text-xs text-muted-foreground">{t("staffPortal.eventConsole.comunicacion.sendingKeepOpen")}</p>
+            </div>
+          ) : activeSend?.status === "sent" ? (
+            <p className="text-sm text-success" data-testid="broadcast-sent">
+              {t("staffPortal.eventConsole.comunicacion.sendSuccess", { count: activeSend.sentCount })}
+              {activeSend.failedCount > 0
+                ? ` ${t("staffPortal.eventConsole.comunicacion.sendPartial", { count: activeSend.failedCount })}`
+                : ""}
             </p>
+          ) : activeSend?.status === "scheduled" ? (
+            <p className="text-sm text-success">
+              {t("staffPortal.eventConsole.comunicacion.scheduledSuccess", { date: localeDate(activeSend.scheduledAt) })}
+            </p>
+          ) : activeSend?.status === "failed" ? (
+            <p className="text-sm text-destructive">{activeSend.errorMessage ?? t("staffPortal.errors.sendBroadcast")}</p>
           ) : null}
 
           <Button
             type="button"
             className="w-full gap-2"
-            disabled={!canSend || sendingEventBroadcast}
-            onClick={() => void handleSend()}
+            disabled={!canSend || sendingEventBroadcast || Boolean(sendingUuid)}
+            onClick={() => setConfirmOpen(true)}
+            data-testid="broadcast-open-confirm"
           >
             {sendingEventBroadcast ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -359,6 +501,51 @@ export default function EventConsoleComunicacion() {
               ? t("staffPortal.eventConsole.comunicacion.scheduleCta")
               : t("staffPortal.eventConsole.comunicacion.sendCta")}
           </Button>
+
+          <AlertDialog open={confirmOpen} onOpenChange={(o) => { setConfirmOpen(o); if (!o) setNotMarketing(false); }}>
+            <AlertDialogContent data-testid="broadcast-confirm">
+              <AlertDialogHeader>
+                <AlertDialogTitle>{t("staffPortal.eventConsole.comunicacion.confirm.title")}</AlertDialogTitle>
+                <AlertDialogDescription asChild>
+                  <dl className="space-y-1.5 text-sm">
+                    <div className="flex justify-between gap-3"><dt className="text-muted-foreground">{t("staffPortal.eventConsole.comunicacion.confirm.to")}</dt><dd className="text-right font-semibold text-foreground">{t("staffPortal.eventConsole.comunicacion.recipientCount", { count: recipientCount })}</dd></div>
+                    <div className="flex justify-between gap-3"><dt className="text-muted-foreground">{t("staffPortal.eventConsole.comunicacion.confirm.subject")}</dt><dd className="truncate text-right text-foreground">{subject}</dd></div>
+                    <div className="flex justify-between gap-3"><dt className="text-muted-foreground">{t("staffPortal.eventConsole.comunicacion.confirm.from")}</dt><dd className="truncate text-right text-foreground">{eventBroadcastAudience?.fromDisplay ?? "—"}</dd></div>
+                    <div className="flex justify-between gap-3"><dt className="text-muted-foreground">{t("staffPortal.eventConsole.comunicacion.confirm.replyTo")}</dt><dd className="truncate text-right text-foreground">{eventBroadcastAudience?.replyTo ?? "—"}</dd></div>
+                    <div className="flex justify-between gap-3"><dt className="text-muted-foreground">{t("staffPortal.eventConsole.comunicacion.confirm.when")}</dt><dd className="text-right text-foreground">{sendMode === "scheduled" && scheduledAt ? localeDate(new Date(scheduledAt).toISOString()) : t("staffPortal.eventConsole.comunicacion.confirm.now")}</dd></div>
+                  </dl>
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              {marketingSignals.length > 0 ? (
+                <p className="rounded-lg bg-destructive/10 p-2 text-xs text-destructive">{t("staffPortal.eventConsole.comunicacion.confirm.marketingDetected")}</p>
+              ) : null}
+              <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-border p-3 text-sm">
+                <Checkbox
+                  checked={notMarketing}
+                  onCheckedChange={(v) => setNotMarketing(v === true)}
+                  className="mt-0.5"
+                  data-testid="broadcast-not-marketing"
+                />
+                <span>{t("staffPortal.eventConsole.comunicacion.confirm.notMarketing")}</span>
+              </label>
+              <p className="text-xs text-muted-foreground">{t("staffPortal.eventConsole.comunicacion.confirm.irreversible")}</p>
+              <AlertDialogFooter>
+                <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+                <Button
+                  type="button"
+                  disabled={!notMarketing || sendingEventBroadcast}
+                  onClick={() => void handleSend()}
+                  className="gap-2"
+                  data-testid="broadcast-confirm-send"
+                >
+                  {sendingEventBroadcast ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                  {sendMode === "scheduled"
+                    ? t("staffPortal.eventConsole.comunicacion.scheduleCta")
+                    : t("staffPortal.eventConsole.comunicacion.confirm.sendNow", { count: recipientCount })}
+                </Button>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </div>
 
         <div className="card-sport p-4 md:p-5 space-y-3 min-w-0">
@@ -419,14 +606,37 @@ export default function EventConsoleComunicacion() {
                   <p className="text-xs text-muted-foreground">
                     {localeDate(row.sentAt ?? row.scheduledAt ?? row.createdAt)}
                     {" · "}
-                    {t("staffPortal.eventConsole.comunicacion.recipientCount", {
-                      count: row.recipientCount,
-                    })}
+                    {row.status === "sent" || row.status === "sending"
+                      ? t("staffPortal.eventConsole.comunicacion.historySent", { sent: row.sentCount, total: row.recipientCount })
+                      : t("staffPortal.eventConsole.comunicacion.recipientCount", { count: row.recipientCount })}
+                    {row.failedCount > 0
+                      ? ` · ${t("staffPortal.eventConsole.comunicacion.historyFailed", { count: row.failedCount })}`
+                      : ""}
+                    {row.skippedUnsubscribed > 0
+                      ? ` · ${t("staffPortal.eventConsole.comunicacion.historyUnsub", { count: row.skippedUnsubscribed })}`
+                      : ""}
                   </p>
                 </div>
-                <Badge variant={statusBadgeVariant(row.status)}>
-                  {t(`staffPortal.eventConsole.comunicacion.status.${row.status}`)}
-                </Badge>
+                <div className="flex items-center gap-2">
+                  {row.status === "scheduled" ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      data-testid={`broadcast-cancel-${row.publicUuid}`}
+                      onClick={() => {
+                        if (window.confirm(t("staffPortal.eventConsole.comunicacion.cancelConfirm"))) {
+                          void dispatch(cancelEventBroadcast({ eventId, role: staffRole, publicUuid: row.publicUuid }));
+                        }
+                      }}
+                    >
+                      {t("staffPortal.eventConsole.comunicacion.cancelScheduled")}
+                    </Button>
+                  ) : null}
+                  <Badge variant={statusBadgeVariant(row.status)}>
+                    {t(`staffPortal.eventConsole.comunicacion.status.${row.status}`)}
+                  </Badge>
+                </div>
               </li>
             ))}
           </ul>

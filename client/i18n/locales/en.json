@@ -59,7 +59,8 @@
       "description": "This page hit an unexpected problem. Reloading usually fixes it — your registrations and payments are safe.",
       "retry": "Reload page",
       "home": "Go home"
-    }
+    },
+    "save": "Save"
   },
   "auth": {
     "athlete": {
@@ -596,7 +597,8 @@
       "discountBatchInUse": "Some codes in this batch were already used. Deactivate it instead.",
       "downloadDiscountBatch": "Could not download the codes.",
       "publishedEditLocked": "This event is published. Ask Triboo to enable editing published events for your organization.",
-      "publishRequiresApproval": "Organizers can't publish directly. Submit the event for approval."
+      "publishRequiresApproval": "Organizers can't publish directly. Submit the event for approval.",
+      "cancelBroadcast": "Could not cancel the notice."
     },
     "nav": {
       "dashboard": "Dashboard",
@@ -926,7 +928,7 @@
         "heroBadge": "Your voice to athletes",
         "heroTitle": "{{organizer}} reaches every confirmed registrant",
         "you": "Your organization",
-        "heroBody": "Send branded updates from your organization to everyone with a confirmed registration. Triboo delivers the email — you own the message.",
+        "heroBody": "Send notices about this event to confirmed registrants: schedule, kit pickup, weather, route or safety. Triboo delivers the email under your name — you write the message.",
         "recipientCount": "{{count}} recipients",
         "warningTitle": "Not for critical race-day instructions",
         "warningBody": "Recipients can unsubscribe from Triboo event updates. For mandatory information (safety, schedule changes, bib pickup), also use your official channels: website, social media, on-site signage, and direct contact.",
@@ -947,20 +949,85 @@
         "sendNow": "Send now",
         "sendScheduled": "Schedule",
         "scheduleAt": "Send at",
-        "sendCta": "Send broadcast",
-        "scheduleCta": "Schedule broadcast",
-        "sendSuccess": "Broadcast queued for {{count}} confirmed registrants.",
+        "sendCta": "Review and send notice",
+        "scheduleCta": "Schedule notice",
         "preview": "Live preview",
         "previewEmpty": "Start writing to see the Triboo email preview.",
         "fromLine": "From: {{from}}",
-        "history": "Sent broadcasts",
-        "historyEmpty": "No broadcasts yet for this event.",
+        "history": "Sent notices",
+        "historyEmpty": "No notices for this event yet.",
         "status": {
           "draft": "Draft",
           "scheduled": "Scheduled",
           "sent": "Sent",
           "failed": "Failed",
-          "cancelled": "Cancelled"
+          "cancelled": "Cancelled",
+          "sending": "Sending"
+        },
+        "sendSuccess_one": "Notice sent to {{count}} runner.",
+        "sendSuccess_other": "Notice sent to {{count}} runners.",
+        "sendPartial_one": "{{count}} email could not be sent.",
+        "sendPartial_other": "{{count}} emails could not be sent.",
+        "scheduledSuccess": "Notice scheduled for {{date}}.",
+        "sendingProgress": "Sending… {{sent}} of {{total}}",
+        "sendingKeepOpen": "You can leave this page: sending continues on its own.",
+        "historySent": "{{sent}} of {{total}} sent",
+        "historyFailed_one": "{{count}} failed",
+        "historyFailed_other": "{{count}} failed",
+        "historyUnsub_one": "{{count}} unsubscribed",
+        "historyUnsub_other": "{{count}} unsubscribed",
+        "cancelScheduled": "Cancel",
+        "cancelConfirm": "Cancel this scheduled notice? It will not be sent.",
+        "replyToLine": "Replies go to: {{email}}",
+        "replyToNone": "No reply address: add your organization email in Profile.",
+        "unsubscribedNote_one": "{{count}} person unsubscribed from your notices and won't receive it.",
+        "unsubscribedNote_other": "{{count}} people unsubscribed from your notices and won't receive it.",
+        "scheduleNote": "Sent within 5 minutes of the chosen time, to whoever is confirmed at that moment. You can cancel it before then.",
+        "raceDayEarly_one": "This template talks about race day and the race is {{count}} day away. Adjust the text if you send it earlier.",
+        "raceDayEarly_other": "This template talks about race day and the race is {{count}} days away. Adjust the text if you send it earlier.",
+        "rules": {
+          "title": "Event notices only — this is not a marketing tool",
+          "body": "Use Communication to tell your confirmed runners what they need to know about THIS event.",
+          "okTitle": "Allowed",
+          "noTitle": "Not allowed",
+          "ok": {
+            "schedule": "Schedules, start times and program changes",
+            "kits": "Kit and bib pickup",
+            "weather": "Weather and recommendations",
+            "route": "Route, access and parking",
+            "safety": "Safety, rules and last-minute notices"
+          },
+          "no": {
+            "discounts": "Discounts, coupons or offers",
+            "otherEvents": "Promoting other events or races",
+            "sponsors": "Sponsor advertising",
+            "products": "Selling products or merchandise",
+            "surveys": "Surveys or messages unrelated to the event"
+          },
+          "why": "Runners agreed to receive notices about their registration, not advertising. Using this for marketing leads to unsubscribes and spam reports, and can hurt email delivery for every event."
+        },
+        "marketing": {
+          "title": "This looks like advertising",
+          "discount": "Mentions discounts, coupons or promotions",
+          "sale": "Invites people to buy products or offers",
+          "otherEvents": "Promotes other events or races",
+          "sponsor": "Talks about sponsors or partners",
+          "urgency": "Uses sales-urgency phrases",
+          "hint": "Remove that part or use your social media for promotions."
+        },
+        "confirm": {
+          "title": "Confirm sending",
+          "to": "To",
+          "subject": "Subject",
+          "from": "From",
+          "replyTo": "Replies to",
+          "when": "When",
+          "now": "Right now",
+          "marketingDetected": "We found text that looks like advertising. Review it before sending.",
+          "notMarketing": "I confirm this notice is information about this event for registered runners and is not advertising.",
+          "irreversible": "A sent email cannot be recalled.",
+          "sendNow_one": "Send to {{count}} runner",
+          "sendNow_other": "Send to {{count}} runners"
         }
       },
       "advanced": {
@@ -1974,7 +2041,8 @@
         "title": "Published event — read only",
         "body": "To protect registered athletes, editing published events is enabled per organizer. Contact Triboo and we'll turn it on for your organization."
       },
-      "publishedLiveHint": "Published event: changes go live instantly."
+      "publishedLiveHint": "Published event: changes go live instantly.",
+      "submittingApproval": "Submitting for review…"
     },
     "folioSegments": {
       "title": "Custom folio rules",
@@ -2563,7 +2631,10 @@
       "answersInvalid": "Some answers are invalid. Review the highlighted fields.",
       "answersFieldInvalid": "Invalid value for this field",
       "answersForbidden": "You don't have permission to edit this registration.",
-      "athleteEmailShort": "Email"
+      "athleteEmailShort": "Email",
+      "category": "Category",
+      "selectEvent": "Select an event",
+      "waiverWaived": "Waive waiver signature"
     },
     "finance": {
       "title": "Payments",
@@ -4972,6 +5043,11 @@
       "card": "card",
       "oxxo": "OXXO",
       "spei": "SPEI"
+    }
+  },
+  "events": {
+    "map": {
+      "viewEvent": "View event"
     }
   }
 }

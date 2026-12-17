@@ -2689,6 +2689,7 @@ export interface BulkMessageResponse {
 export type EventBroadcastStatus =
   | "draft"
   | "scheduled"
+  | "sending"
   | "sent"
   | "failed"
   | "cancelled";
@@ -2712,11 +2713,17 @@ export interface EventBroadcastRow {
   subject: string;
   contentHtml: string;
   fromDisplay: string;
+  /** Where runner replies go (organization email). */
+  replyTo: string | null;
   status: EventBroadcastStatus;
   sendMode: EventBroadcastSendMode;
   scheduledAt: string | null;
   sentAt: string | null;
   recipientCount: number;
+  sentCount: number;
+  failedCount: number;
+  /** Confirmed runners left out because they unsubscribed from this organizer's notices. */
+  skippedUnsubscribed: number;
   errorMessage: string | null;
   createdAt: string;
   createdByMemberId: number | null;
@@ -2729,7 +2736,11 @@ export interface EventBroadcastListResponse {
 
 export interface EventBroadcastAudienceResponse {
   audienceType: "confirmed";
+  /** Unique emails that will receive the notice (unsubscribed removed). */
   recipientCount: number;
+  unsubscribedCount: number;
+  fromDisplay: string;
+  replyTo: string | null;
 }
 
 export interface EventBroadcastTemplateItem {
@@ -2754,6 +2765,7 @@ export interface EventBroadcastPreviewRequest {
 export interface EventBroadcastPreviewResponse {
   html: string;
   fromDisplay: string;
+  replyTo: string | null;
   subject: string;
 }
 
@@ -2765,11 +2777,17 @@ export interface CreateEventBroadcastRequest {
   templateKey?: EventBroadcastTemplateKey | null;
   sendMode?: EventBroadcastSendMode;
   scheduledAt?: string | null;
+  /** Same key = same notice (double click / retry never sends twice). */
+  idempotencyKey?: string;
+  /** Required true: sender confirms the notice is about the event, not advertising. */
+  notMarketingConfirmed?: boolean;
 }
 
 export interface EventBroadcastSendResponse {
   broadcast: EventBroadcastRow;
   recipientCount: number;
+  /** Recipients still to send (call .../continue while > 0 and status is "sending"). */
+  pending: number;
 }
 
 export interface TransferRequest {

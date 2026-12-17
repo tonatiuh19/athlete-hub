@@ -135,7 +135,7 @@ function FlyToSelected({
 }
 
 function MapPopupContent({ event }: { event: EventListItem }) {
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
 
   return (
     <div className="event-map-popup">
@@ -146,7 +146,7 @@ function MapPopupContent({ event }: { event: EventListItem }) {
         to={`/events/${event.slug}`}
         className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:text-primary-light transition-colors"
       >
-        View event
+        {t("events.map.viewEvent")}
         <ArrowRight className="w-3 h-3" />
       </Link>
     </div>

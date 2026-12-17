@@ -3,6 +3,7 @@ export type EventBroadcastAudienceType = "confirmed";
 export type EventBroadcastStatus =
   | "draft"
   | "scheduled"
+  | "sending"
   | "sent"
   | "failed"
   | "cancelled";
@@ -61,7 +62,7 @@ const TEMPLATES_ES: Record<
   race_day_reminder: {
     subject: "Recordatorio — {{event_title}}",
     preheader: "Todo lo que necesitas saber para el día del evento.",
-    title: "¡Mañana es el gran día!",
+    title: "¡Ya casi es el gran día!",
     body: `<p>Hola {{{contact.first_name|atleta}}},</p>
 <p><strong>{{organizer_name}}</strong> te recuerda que <strong>{{event_title}}</strong> está a la vuelta de la esquina.</p>
 <ul>

@@ -59,7 +59,8 @@
       "description": "Esta página tuvo un problema inesperado. Recargar normalmente lo soluciona; tus inscripciones y pagos están a salvo.",
       "retry": "Recargar página",
       "home": "Ir al inicio"
-    }
+    },
+    "save": "Guardar"
   },
   "auth": {
     "athlete": {
@@ -596,7 +597,8 @@
       "discountBatchInUse": "Este lote ya tiene códigos usados. Desactívalo en lugar de eliminarlo.",
       "downloadDiscountBatch": "No se pudieron descargar los códigos.",
       "publishedEditLocked": "Este evento está publicado. Para editarlo, pide a Triboo que habilite la edición de eventos publicados para tu organización.",
-      "publishRequiresApproval": "Los organizadores no pueden publicar directamente. Envía el evento a aprobación."
+      "publishRequiresApproval": "Los organizadores no pueden publicar directamente. Envía el evento a aprobación.",
+      "cancelBroadcast": "No se pudo cancelar el aviso."
     },
     "nav": {
       "dashboard": "Dashboard",
@@ -926,7 +928,7 @@
         "heroBadge": "Tu voz hacia los atletas",
         "heroTitle": "{{organizer}} llega a cada inscrito confirmado",
         "you": "Tu organización",
-        "heroBody": "Envía actualizaciones con la marca de tu organización a quienes tienen inscripción confirmada. Triboo entrega el correo — tú defines el mensaje.",
+        "heroBody": "Envía avisos sobre este evento a quienes tienen inscripción confirmada: horarios, entrega de kits, clima, ruta o seguridad. Triboo entrega el correo con tu nombre — tú defines el mensaje.",
         "recipientCount": "{{count}} destinatarios",
         "warningTitle": "No uses esto para instrucciones críticas de carrera",
         "warningBody": "Los destinatarios pueden darse de baja de las actualizaciones de eventos en Triboo. Para información obligatoria (seguridad, cambios de horario, entrega de dorsales), usa también tus canales oficiales: sitio web, redes, señalización en sitio y contacto directo.",
@@ -947,20 +949,85 @@
         "sendNow": "Enviar ahora",
         "sendScheduled": "Programar",
         "scheduleAt": "Enviar el",
-        "sendCta": "Enviar difusión",
-        "scheduleCta": "Programar difusión",
-        "sendSuccess": "Difusión en cola para {{count}} inscritos confirmados.",
+        "sendCta": "Revisar y enviar aviso",
+        "scheduleCta": "Programar aviso",
         "preview": "Vista previa en vivo",
         "previewEmpty": "Empieza a escribir para ver la vista previa del correo Triboo.",
         "fromLine": "De: {{from}}",
-        "history": "Difusiones enviadas",
-        "historyEmpty": "Aún no hay difusiones para este evento.",
+        "history": "Avisos enviados",
+        "historyEmpty": "Aún no hay avisos para este evento.",
         "status": {
           "draft": "Borrador",
           "scheduled": "Programado",
           "sent": "Enviado",
           "failed": "Fallido",
-          "cancelled": "Cancelado"
+          "cancelled": "Cancelado",
+          "sending": "Enviando"
+        },
+        "sendSuccess_one": "Aviso enviado a {{count}} corredor.",
+        "sendSuccess_other": "Aviso enviado a {{count}} corredores.",
+        "sendPartial_one": "{{count}} correo no se pudo enviar.",
+        "sendPartial_other": "{{count}} correos no se pudieron enviar.",
+        "scheduledSuccess": "Aviso programado para {{date}}.",
+        "sendingProgress": "Enviando… {{sent}} de {{total}}",
+        "sendingKeepOpen": "Puedes salir de esta página: el envío continúa solo.",
+        "historySent": "{{sent}} de {{total}} enviados",
+        "historyFailed_one": "{{count}} falló",
+        "historyFailed_other": "{{count}} fallaron",
+        "historyUnsub_one": "{{count}} dado de baja",
+        "historyUnsub_other": "{{count}} dados de baja",
+        "cancelScheduled": "Cancelar",
+        "cancelConfirm": "¿Cancelar este aviso programado? No se enviará.",
+        "replyToLine": "Las respuestas llegan a: {{email}}",
+        "replyToNone": "Sin correo para respuestas: agrega el correo de tu organización en Perfil.",
+        "unsubscribedNote_one": "{{count}} persona se dio de baja de tus avisos y no lo recibirá.",
+        "unsubscribedNote_other": "{{count}} personas se dieron de baja de tus avisos y no lo recibirán.",
+        "scheduleNote": "Se envía dentro de los 5 minutos siguientes a la hora elegida, a quienes estén confirmados en ese momento. Puedes cancelarlo antes.",
+        "raceDayEarly_one": "Esta plantilla habla del día de la carrera y faltan {{count}} día. Ajusta el texto si lo envías antes.",
+        "raceDayEarly_other": "Esta plantilla habla del día de la carrera y faltan {{count}} días. Ajusta el texto si lo envías antes.",
+        "rules": {
+          "title": "Solo avisos sobre este evento — no es una herramienta de marketing",
+          "body": "Usa Comunicación para informar a tus corredores confirmados sobre lo que necesitan saber de ESTE evento.",
+          "okTitle": "Sí se vale",
+          "noTitle": "No se vale",
+          "ok": {
+            "schedule": "Horarios, salidas y cambios de programa",
+            "kits": "Entrega de kits y números",
+            "weather": "Clima y recomendaciones",
+            "route": "Ruta, accesos y estacionamiento",
+            "safety": "Seguridad, reglas y avisos de último momento"
+          },
+          "no": {
+            "discounts": "Descuentos, cupones u ofertas",
+            "otherEvents": "Promocionar otros eventos o carreras",
+            "sponsors": "Anuncios de patrocinadores",
+            "products": "Venta de productos o mercancía",
+            "surveys": "Encuestas o mensajes no relacionados con el evento"
+          },
+          "why": "Los corredores aceptaron recibir avisos de su inscripción, no publicidad. Usarlo para marketing provoca bajas, reportes de spam y puede afectar la entrega de correos de todos los eventos."
+        },
+        "marketing": {
+          "title": "Esto parece publicidad",
+          "discount": "Menciona descuentos, cupones o promociones",
+          "sale": "Invita a comprar productos u ofertas",
+          "otherEvents": "Promociona otros eventos o carreras",
+          "sponsor": "Habla de patrocinadores o aliados",
+          "urgency": "Usa frases de urgencia comercial",
+          "hint": "Quita esa parte o usa tus redes sociales para promociones."
+        },
+        "confirm": {
+          "title": "Confirma el envío",
+          "to": "Para",
+          "subject": "Asunto",
+          "from": "De",
+          "replyTo": "Respuestas a",
+          "when": "Cuándo",
+          "now": "Ahora mismo",
+          "marketingDetected": "Detectamos texto que parece publicidad. Revísalo antes de enviar.",
+          "notMarketing": "Confirmo que este aviso es información sobre este evento para corredores inscritos y no es publicidad.",
+          "irreversible": "Un correo enviado no se puede retirar.",
+          "sendNow_one": "Enviar a {{count}} corredor",
+          "sendNow_other": "Enviar a {{count}} corredores"
         }
       },
       "advanced": {
@@ -1974,7 +2041,8 @@
         "title": "Evento publicado — solo lectura",
         "body": "Para proteger a los atletas inscritos, la edición de eventos publicados se habilita por organizador. Escríbenos y la activamos para tu organización."
       },
-      "publishedLiveHint": "Evento publicado: los cambios se publican al instante."
+      "publishedLiveHint": "Evento publicado: los cambios se publican al instante.",
+      "submittingApproval": "Enviando a revisión…"
     },
     "folioSegments": {
       "title": "Reglas de folio personalizado",
@@ -2563,7 +2631,10 @@
       "answersInvalid": "Algunas respuestas no son válidas. Revisa los campos marcados.",
       "answersFieldInvalid": "Valor no válido para este campo",
       "answersForbidden": "No tienes permiso para editar esta inscripción.",
-      "athleteEmailShort": "Correo"
+      "athleteEmailShort": "Correo",
+      "category": "Categoría",
+      "selectEvent": "Selecciona un evento",
+      "waiverWaived": "Exentar firma de responsiva"
     },
     "finance": {
       "title": "Pagos",
@@ -4972,6 +5043,11 @@
       "card": "tarjeta",
       "oxxo": "OXXO",
       "spei": "SPEI"
+    }
+  },
+  "events": {
+    "map": {
+      "viewEvent": "Ver evento"
     }
   }
 }

@@ -293,3 +293,10 @@ Source URLs documented in `client/constants/tribooBrand.ts`.
 - **Status badge**: inside the console it shows only below `lg`; on desktop the sidebar card shows the status.
 - **Persistent chrome**: `EventConsoleLayout` wraps its `<Outlet />` in its own `Suspense` (content skeleton only). The sidebar and header never unmount when switching sections, and `prefetchEventConsoleSections()` (`client/routes/eventConsoleSections.ts`) downloads every section's code while the browser is idle.
 - **Skeletons**: `EventOverviewSkeleton` has the same shape as the Resumen dashboard (dark hero, quick links, KPIs, numbers row, chart, community, distances / money), so nothing jumps when data arrives. The money panel only shows for roles with payments access. `EventConsoleIdentityCardSkeleton` covers the sidebar card. The console's section fallback uses the Resumen skeleton on `/overview` and `StaffPageSkeleton` elsewhere.
+
+## Event notices (Comunicación)
+
+- **Not a marketing tool**: the page shows an "allowed / not allowed" guide. `detectMarketingSignals` (`shared/eventBroadcastSend.ts`) raises a live `destructive` warning for discounts, sales, other events, sponsors and urgency wording. Sending goes through a confirm dialog (recipients, subject, from, reply-to, when) with a required "not advertising" checkbox, and the server also requires `notMarketingConfirmed`.
+- **Sender**: `<Organizer> via Triboo <eventos@triboosport.com>`, with reply-to set to the organization's email. Both are shown before sending.
+- **Progress**: large sends show a progress bar ("Enviando… X de Y") and keep going even if the organizer leaves. Scheduled notices can be cancelled from the history list.
+- **Race-day template**: warns when the race is more than 3 days away.

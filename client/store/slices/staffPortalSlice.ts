@@ -2628,6 +2628,8 @@ export const createEventBroadcast = createAsyncThunk<
     templateKey?: EventBroadcastTemplateKey | null;
     sendMode?: CreateEventBroadcastRequest["sendMode"];
     scheduledAt?: string | null;
+    idempotencyKey: string;
+    notMarketingConfirmed: boolean;
   },
   { rejectValue: string }
 >(
@@ -2643,6 +2645,8 @@ export const createEventBroadcast = createAsyncThunk<
       templateKey,
       sendMode,
       scheduledAt,
+      idempotencyKey,
+      notMarketingConfirmed,
     },
     { rejectWithValue },
   ) => {
@@ -2657,6 +2661,8 @@ export const createEventBroadcast = createAsyncThunk<
           templateKey,
           sendMode,
           scheduledAt,
+          idempotencyKey,
+          notMarketingConfirmed,
         },
       );
       return data;
@@ -2664,6 +2670,43 @@ export const createEventBroadcast = createAsyncThunk<
       return rejectWithValue(
         rejectMessage(e, "staffPortal.errors.sendBroadcast"),
       );
+    }
+  },
+);
+
+/** Keeps sending a large notice; the UI calls it while status is "sending". */
+export const continueEventBroadcast = createAsyncThunk<
+  EventBroadcastSendResponse,
+  { eventId: number; role?: StaffRole; publicUuid: string },
+  { rejectValue: string }
+>(
+  "staffPortal/continueEventBroadcast",
+  async ({ eventId, role = "organizer", publicUuid }, { rejectWithValue }) => {
+    try {
+      const { data } = await api.post<EventBroadcastSendResponse>(
+        `${eventBroadcastBasePath(role, eventId)}/${publicUuid}/continue`,
+      );
+      return data;
+    } catch (e: unknown) {
+      return rejectWithValue(rejectMessage(e, "staffPortal.errors.sendBroadcast"));
+    }
+  },
+);
+
+export const cancelEventBroadcast = createAsyncThunk<
+  EventBroadcastSendResponse,
+  { eventId: number; role?: StaffRole; publicUuid: string },
+  { rejectValue: string }
+>(
+  "staffPortal/cancelEventBroadcast",
+  async ({ eventId, role = "organizer", publicUuid }, { rejectWithValue }) => {
+    try {
+      const { data } = await api.post<EventBroadcastSendResponse>(
+        `${eventBroadcastBasePath(role, eventId)}/${publicUuid}/cancel`,
+      );
+      return data;
+    } catch (e: unknown) {
+      return rejectWithValue(rejectMessage(e, "staffPortal.errors.cancelBroadcast"));
     }
   },
 );
@@ -3875,7 +3918,26 @@ const slice = createSlice({
     b.addCase(createEventBroadcast.fulfilled, (s, a) => {
       s.sendingEventBroadcast = false;
       s.lastEventBroadcastSend = a.payload;
-      s.eventBroadcasts = [a.payload.broadcast, ...s.eventBroadcasts];
+      const id = a.payload.broadcast.id;
+      s.eventBroadcasts = [a.payload.broadcast, ...s.eventBroadcasts.filter((b) => b.id !== id)];
+    });
+    const upsertBroadcast = (s: StaffPortalState, row: EventBroadcastRow) => {
+      const i = s.eventBroadcasts.findIndex((b) => b.id === row.id);
+      if (i >= 0) s.eventBroadcasts[i] = row;
+      else s.eventBroadcasts.unshift(row);
+    };
+    b.addCase(continueEventBroadcast.fulfilled, (s, a) => {
+      upsertBroadcast(s, a.payload.broadcast);
+      if (s.lastEventBroadcastSend?.broadcast.id === a.payload.broadcast.id) s.lastEventBroadcastSend = a.payload;
+    });
+    b.addCase(continueEventBroadcast.rejected, (s, a) => {
+      s.eventBroadcastSendError = a.payload || "Error sending broadcast";
+    });
+    b.addCase(cancelEventBroadcast.fulfilled, (s, a) => {
+      upsertBroadcast(s, a.payload.broadcast);
+    });
+    b.addCase(cancelEventBroadcast.rejected, (s, a) => {
+      s.eventBroadcastsError = a.payload || "Error cancelling broadcast";
     });
     b.addCase(createEventBroadcast.rejected, (s, a) => {
       s.sendingEventBroadcast = false;

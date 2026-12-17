@@ -3373,7 +3373,16 @@ paths:
           description: Broadcast history
     post:
       tags: [Organizer]
-      summary: Create and send (or schedule) a Resend broadcast to confirmed registrants
+      summary: Create and send (or schedule) an event notice to confirmed registrants
+      description: |
+        Event notices are operational messages about THIS event (not marketing). Sent with Resend
+        batch sends (up to 100 per call) from `<Organizer> via Triboo <eventos@triboosport.com>`
+        (env BROADCAST_FROM_EMAIL), reply-to = the organization's email. Recipients are deduped by
+        email and exclude people who unsubscribed from this organizer's notices. Large notices
+        return `status: sending` with `pending > 0`: call `.../{uuid}/continue` until done (the
+        5-minute cron also resumes them). Scheduled notices are sent by the cron within 5 minutes
+        of `scheduledAt`, to whoever is confirmed at send time. The same `idempotencyKey` returns the
+        existing notice (200) instead of sending again.
       security:
         - bearerAuth: []
       parameters:
@@ -3406,16 +3415,79 @@ paths:
                 scheduledAt:
                   type: string
                   format: date-time
+                idempotencyKey:
+                  type: string
+                  maxLength: 64
+                  description: Same key → same notice (never sent twice).
+                notMarketingConfirmed:
+                  type: boolean
+                  description: Must be true — sender confirms the notice is about the event, not advertising.
       responses:
+        "200":
+          description: Notice with this idempotencyKey already exists (returned, not re-sent)
         "201":
-          description: Broadcast created
+          description: Notice created (`broadcast`, `recipientCount`, `pending`)
+        "400":
+          description: "Validation error; `broadcast_not_marketing_required` when notMarketingConfirmed is not true; `broadcast_no_recipients`"
         "404":
           description: Event not found
+
+  /organizer/events/{eventId}/broadcasts/{uuid}/continue:
+    post:
+      tags: [Organizer]
+      summary: Keep sending a notice that is still `sending` (returns progress)
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: eventId, in: path, required: true, schema: { type: integer } }
+        - { name: uuid, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Notice with sentCount / failedCount / pending
+        "404":
+          description: Notice not found
+
+  /organizer/events/{eventId}/broadcasts/{uuid}/cancel:
+    post:
+      tags: [Organizer]
+      summary: Cancel a scheduled notice before it starts sending
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: eventId, in: path, required: true, schema: { type: integer } }
+        - { name: uuid, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Notice cancelled
+        "409":
+          description: "`broadcast_not_cancellable` (not scheduled, or already sending)"
+
+  /public/event-notices/unsubscribe:
+    get:
+      tags: [Public]
+      summary: Unsubscribe confirmation page (a GET never unsubscribes — mail scanners open links)
+      parameters:
+        - { name: t, in: query, required: true, schema: { type: string }, description: Signed token (organizer + email) }
+      responses:
+        "200":
+          description: HTML page with a confirm button
+        "400":
+          description: Invalid link
+    post:
+      tags: [Public]
+      summary: Unsubscribe from one organizer's event notices (page button or RFC 8058 one-click)
+      parameters:
+        - { name: t, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Unsubscribed (HTML page, or JSON for one-click)
+        "400":
+          description: Invalid link
 
   /organizer/events/{eventId}/broadcasts/audience:
     get:
       tags: [Organizer]
-      summary: Confirmed registrant audience count for broadcasts
+      summary: "Notice audience: unique confirmed emails (unsubscribed removed), unsubscribedCount, fromDisplay, replyTo"
       security:
         - bearerAuth: []
       parameters:

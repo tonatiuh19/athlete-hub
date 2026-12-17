@@ -154,7 +154,12 @@ import {
   type EventChangedEmailParams,
 } from "../server/eventChangeImpact.js";
 import { registerPhase2Routes } from "../server/phase2.js";
-import { registerEventBroadcastRoutes } from "../server/eventBroadcasts.js";
+import {
+  processDueBroadcasts,
+  registerEventBroadcastRoutes,
+  type EventBroadcastDeps,
+} from "../server/eventBroadcasts.js";
+import { DEFAULT_BROADCAST_FROM_EMAIL } from "../shared/eventBroadcastSend.js";
 import { registerPublicTeamRoutes } from "../server/publicTeams.js";
 import {
   fetchSitePublicProfile,
@@ -3351,7 +3356,16 @@ async function sendEmail(opts: {
  * Per-email results in input order; test mode captures each like sendEmail.
  */
 async function sendEmailBatch(
-  emails: Array<{ to: string; subject: string; html: string; text?: string }>,
+  emails: Array<{
+    to: string;
+    subject: string;
+    html: string;
+    text?: string;
+    /** Defaults to FROM_EMAIL. */
+    from?: string;
+    replyTo?: string;
+    headers?: Record<string, string>;
+  }>,
   opts: { idempotencyKey?: string } = {},
 ): Promise<Array<{ ok: boolean; error?: string }>> {
   if (emails.length === 0) return [];
@@ -3374,7 +3388,15 @@ async function sendEmailBatch(
       : undefined;
     try {
       const { error } = await resendClient.batch.send(
-        chunk.map((e) => ({ from: FROM_EMAIL, to: e.to, subject: e.subject, html: e.html, text: e.text })),
+        chunk.map((e) => ({
+          from: e.from ?? FROM_EMAIL,
+          to: e.to,
+          subject: e.subject,
+          html: e.html,
+          text: e.text,
+          ...(e.replyTo ? { replyTo: e.replyTo } : {}),
+          ...(e.headers ? { headers: e.headers } : {}),
+        })),
         idempotencyKey ? { idempotencyKey } : undefined,
       );
       out.push(...chunk.map(() => (error ? { ok: false, error: error.message } : { ok: true })));
@@ -6319,6 +6341,23 @@ function buildApp() {
       process.env.SIMULATION_CRON_SECRET?.trim() ||
       "",
   });
+  // Event notices (Comunicación): batch sends with the send-only Resend key.
+  const eventBroadcastDeps: EventBroadcastDeps = {
+    pool,
+    requireOrganizer,
+    requireAdmin,
+    sendBatch: async (emails, { idempotencyKey }) => {
+      const results = await sendEmailBatch(emails, { idempotencyKey });
+      const failed = results.find((r) => !r.ok);
+      return failed ? { ok: false, error: failed.error } : { ok: true };
+    },
+    fromEmail: process.env.BROADCAST_FROM_EMAIL?.trim() || DEFAULT_BROADCAST_FROM_EMAIL,
+    appUrl: APP_URL,
+    unsubscribeSecret: JWT_SECRET,
+    newPublicUuid,
+    normalizeLocale: (value) => normalizeLocale(value) as "es" | "en",
+  };
+
   // Queued notices (published-event change fan-out) the in-request drain did not finish.
   const notificationQueueCron = asyncHandler(async (req: Request, res: Response) => {
     const cronSecret = process.env.CRON_SECRET?.trim();
@@ -6330,9 +6369,11 @@ function buildApp() {
     }
     const result = await drainQueuedEmails(pool, sendEmailBatch, {
       types: [EVENT_CHANGE_NOTIFICATION_TYPE],
-      budgetMs: 20_000,
+      budgetMs: 12_000,
     });
-    res.json({ ok: true, ...result });
+    // Scheduled / unfinished event notices (Comunicación).
+    const broadcasts = await processDueBroadcasts(eventBroadcastDeps, 12_000);
+    res.json({ ok: true, ...result, broadcasts });
   });
   app.get("/api/cron/notification-queue", notificationQueueCron);
   app.post("/api/cron/notification-queue", notificationQueueCron);
@@ -6613,16 +6654,7 @@ function buildApp() {
     sendEmail,
     appUrl: APP_URL,
   });
-  registerEventBroadcastRoutes(app, {
-    pool,
-    requireOrganizer,
-    requireAdmin,
-    resend: resendClient,
-    fromEmail: FROM_EMAIL,
-    appUrl: APP_URL,
-    newPublicUuid,
-    normalizeLocale: (value) => normalizeLocale(value) as "es" | "en",
-  });
+  registerEventBroadcastRoutes(app, eventBroadcastDeps);
   registerPublicTeamRoutes(app, pool, TEAM_MEMBER_COUNT_SQL);
   registerBlogRoutes(app, {
     pool,

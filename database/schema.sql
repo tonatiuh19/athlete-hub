@@ -918,6 +918,7 @@ CREATE TABLE `event_broadcast_audience` (
 CREATE TABLE `event_broadcasts` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
   `public_uuid` char(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `idempotency_key` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `event_id` int unsigned NOT NULL,
   `organizer_id` int unsigned NOT NULL,
   `created_by_member_id` int unsigned DEFAULT NULL,
@@ -925,27 +926,71 @@ CREATE TABLE `event_broadcasts` (
   `audience_type` enum('confirmed') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'confirmed',
   `template_key` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `subject` varchar(500) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `preheader` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `title` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `content_html` mediumtext COLLATE utf8mb4_unicode_ci NOT NULL,
   `rendered_html` mediumtext COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `from_display` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `reply_to` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `resend_broadcast_id` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `resend_segment_id` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `status` enum('draft','scheduled','sent','failed','cancelled') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'draft',
+  `status` enum('draft','scheduled','sending','sent','failed','cancelled') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'draft',
   `send_mode` enum('now','scheduled') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'now',
   `scheduled_at` datetime DEFAULT NULL,
   `sent_at` datetime DEFAULT NULL,
   `recipient_count` int unsigned NOT NULL DEFAULT '0',
+  `sent_count` int unsigned NOT NULL DEFAULT '0',
+  `failed_count` int unsigned NOT NULL DEFAULT '0',
+  `skipped_unsubscribed` int unsigned NOT NULL DEFAULT '0',
+  `send_attempts` int unsigned NOT NULL DEFAULT '0',
+  `lock_until` datetime DEFAULT NULL,
+  `not_marketing_confirmed_at` datetime DEFAULT NULL,
   `error_message` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_event_broadcasts_public_uuid` (`public_uuid`),
+  UNIQUE KEY `uk_event_broadcasts_idempotency` (`event_id`,`idempotency_key`),
   KEY `idx_event_broadcasts_event` (`event_id`,`created_at`),
   KEY `idx_event_broadcasts_status` (`status`,`scheduled_at`),
   CONSTRAINT `fk_event_broadcasts_event` FOREIGN KEY (`event_id`) REFERENCES `events` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_event_broadcasts_organizer` FOREIGN KEY (`organizer_id`) REFERENCES `organizers` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `event_broadcast_recipients`
+--
+
+CREATE TABLE `event_broadcast_recipients` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `broadcast_id` int unsigned NOT NULL,
+  `email` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `first_name` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `status` enum('pending','sent','failed','skipped') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pending',
+  `error_message` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `sent_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_broadcast_recipient_email` (`broadcast_id`,`email`),
+  KEY `idx_broadcast_recipient_status` (`broadcast_id`,`status`,`id`),
+  CONSTRAINT `fk_broadcast_recipients_broadcast` FOREIGN KEY (`broadcast_id`) REFERENCES `event_broadcasts` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Table structure for table `event_broadcast_unsubscribes`
+--
+
+CREATE TABLE `event_broadcast_unsubscribes` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `organizer_id` int unsigned NOT NULL,
+  `email` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `event_id` int unsigned DEFAULT NULL COMMENT 'Event whose notice carried the unsubscribe link',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_broadcast_unsub_org_email` (`organizer_id`,`email`),
+  KEY `idx_broadcast_unsub_email` (`email`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
 -- Table structure for table `notification_queue`
