@@ -61,23 +61,53 @@ export function summarizeDistances(categories: OverviewCategoryInput[]): Distanc
     .sort((a, b) => b.sold - a.sold || a.label.localeCompare(b.label));
 }
 
-export type AttentionKind = "unpaid" | "pending" | "waitlist" | "cancelled";
+export type AttentionKind = "unpaidReused" | "unpaid" | "oxxoPending" | "pending" | "waitlist" | "cancelled";
 
 export interface AttentionItem {
   kind: AttentionKind;
   count: number;
   tone: "danger" | "warning" | "neutral";
+  /** Runner names to show under the line (unpaid items). */
+  names?: string[];
+  amountCents?: number;
+  /** ISO time the first OXXO voucher expires. */
+  expiresAt?: string | null;
 }
 
 /** What the organizer should look at, most urgent first. Money items only when `finance` is visible. */
 export function buildAttentionItems(input: {
+  /** Confirmed registrations without a payment, each with why (finance only). */
+  unpaidRegistrations?: Array<{ id: number; name: string; reason: "payment_reused" | "payment_missing" }> | null;
+  /** Used when only a count is known (older payloads). */
   unpaidConfirmed?: number | null;
+  oxxoPending?: { count: number; amount_cents: number; next_expires_at: string | null } | null;
   pendingCount: number;
   waitlistCount: number;
   cancelledCount: number;
 }): AttentionItem[] {
   const items: AttentionItem[] = [];
-  if ((input.unpaidConfirmed ?? 0) > 0) items.push({ kind: "unpaid", count: input.unpaidConfirmed!, tone: "danger" });
+  const rows = input.unpaidRegistrations ?? [];
+  const reused = rows.filter((r) => r.reason === "payment_reused");
+  const missingCount = Math.max(0, (input.unpaidConfirmed ?? rows.length) - reused.length);
+  const names = (list: typeof rows) => list.map((r) => r.name || `#${r.id}`);
+  if (reused.length > 0) items.push({ kind: "unpaidReused", count: reused.length, tone: "danger", names: names(reused) });
+  if (missingCount > 0) {
+    items.push({
+      kind: "unpaid",
+      count: missingCount,
+      tone: "danger",
+      names: names(rows.filter((r) => r.reason === "payment_missing")),
+    });
+  }
+  if ((input.oxxoPending?.count ?? 0) > 0) {
+    items.push({
+      kind: "oxxoPending",
+      count: input.oxxoPending!.count,
+      tone: "neutral",
+      amountCents: input.oxxoPending!.amount_cents,
+      expiresAt: input.oxxoPending!.next_expires_at,
+    });
+  }
   if (input.pendingCount > 0) items.push({ kind: "pending", count: input.pendingCount, tone: "warning" });
   if (input.waitlistCount > 0) items.push({ kind: "waitlist", count: input.waitlistCount, tone: "warning" });
   if (input.cancelledCount > 0) items.push({ kind: "cancelled", count: input.cancelledCount, tone: "neutral" });

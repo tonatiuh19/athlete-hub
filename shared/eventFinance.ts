@@ -36,6 +36,41 @@ export interface EventFinanceSummary {
   /** Confirmed, priced registrations with no successful payment behind them. */
   unpaid_confirmed_count: number;
   unpaid_registration_ids: number[];
+  /** Same registrations with who they are and why they have no payment (first 50). */
+  unpaid_registrations: EventUnpaidRegistration[];
+  /** OXXO vouchers issued and not paid yet (still inside their validity window). */
+  oxxo_pending: EventOxxoPending;
+}
+
+/**
+ * Why a confirmed registration has no payment of its own:
+ * - payment_reused: its group order was confirmed with a charge that already paid an earlier order
+ * - payment_missing: no successful charge at all (failed, abandoned or never created)
+ */
+export type EventUnpaidReason = "payment_reused" | "payment_missing";
+
+export interface EventUnpaidRegistration {
+  id: number;
+  name: string;
+  reason: EventUnpaidReason;
+}
+
+export interface EventOxxoPending {
+  count: number;
+  amount_cents: number;
+  /** ISO time the earliest open voucher expires, or null when there are none. */
+  next_expires_at: string | null;
+}
+
+/** OXXO vouchers are created with `expires_after_days: 3` (see the Stripe checkout in api/index.ts). */
+export const OXXO_VOUCHER_DAYS = 3;
+
+const EMPTY_OXXO: EventOxxoPending = { count: 0, amount_cents: 0, next_expires_at: null };
+
+export function unpaidReasonCounts(rows: EventUnpaidRegistration[]): Record<EventUnpaidReason, number> {
+  const out: Record<EventUnpaidReason, number> = { payment_reused: 0, payment_missing: 0 };
+  for (const r of rows) out[r.reason] += 1;
+  return out;
 }
 
 const n = (v: unknown) => {
@@ -46,8 +81,12 @@ const n = (v: unknown) => {
 export function buildEventFinanceSummary(
   totals: Partial<EventFinanceTotalsRow> | undefined,
   methods: Array<{ method?: unknown; count?: unknown; amount_cents?: unknown }>,
-  unpaidRegistrationIds: number[],
+  unpaid: Array<number | EventUnpaidRegistration>,
+  oxxoPending?: Partial<EventOxxoPending> | null,
 ): EventFinanceSummary {
+  const unpaidRows: EventUnpaidRegistration[] = unpaid.map((u) =>
+    typeof u === "number" ? { id: u, name: "", reason: "payment_missing" } : u,
+  );
   const collected = n(totals?.collected_cents);
   const refunded = n(totals?.refunded_cents);
   const triboo = n(totals?.triboo_fee_cents);
@@ -69,7 +108,15 @@ export function buildEventFinanceSummary(
       }))
       .filter((m) => m.count > 0)
       .sort((a, b) => b.amount_cents - a.amount_cents),
-    unpaid_confirmed_count: unpaidRegistrationIds.length,
-    unpaid_registration_ids: unpaidRegistrationIds.slice(0, 50),
+    unpaid_confirmed_count: unpaidRows.length,
+    unpaid_registration_ids: unpaidRows.slice(0, 50).map((u) => u.id),
+    unpaid_registrations: unpaidRows.slice(0, 50),
+    oxxo_pending: oxxoPending
+      ? {
+          count: n(oxxoPending.count),
+          amount_cents: n(oxxoPending.amount_cents),
+          next_expires_at: oxxoPending.next_expires_at ?? null,
+        }
+      : EMPTY_OXXO,
   };
 }

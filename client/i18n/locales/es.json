@@ -3344,14 +3344,16 @@
       },
       "kpi": {
         "confirmed": "Confirmadas",
-        "pendingHint_one": "{{count}} con pago pendiente",
-        "pendingHint_other": "{{count}} con pago pendiente",
+        "pendingHint_one": "{{count}} esperando pago",
+        "pendingHint_other": "{{count}} esperando pago",
         "collected": "Cobrado",
         "paymentsHint_one": "{{count}} pago",
         "paymentsHint_other": "{{count}} pagos",
         "checkin": "Check-in",
         "checkinHint": "Se activa el día de la carrera",
-        "afterFees": "después de {{amount}} en comisiones"
+        "afterFees": "después de {{amount}} en comisiones",
+        "oxxoPendingHint_one": "{{count}} ficha OXXO por pagar · {{amount}}",
+        "oxxoPendingHint_other": "{{count}} fichas OXXO por pagar · {{amount}}"
       },
       "byDistance": "Inscritos por distancia",
       "manageTickets": "Boletos",
@@ -3368,7 +3370,11 @@
         "waitlist_one": "{{count}} persona en lista de espera",
         "waitlist_other": "{{count}} personas en lista de espera",
         "cancelled_one": "{{count}} cancelada / reembolsada",
-        "cancelled_other": "{{count}} canceladas / reembolsadas"
+        "cancelled_other": "{{count}} canceladas / reembolsadas",
+        "unpaidReused_one": "{{count}} inscripción sin cobro: pago de grupo reutilizado",
+        "unpaidReused_other": "{{count}} inscripciones sin cobro: pago de grupo reutilizado",
+        "oxxoPending_one": "{{count}} ficha OXXO por pagar · {{amount}}",
+        "oxxoPending_other": "{{count}} fichas OXXO por pagar · {{amount}}"
       },
       "mini": {
         "today": "Inscritos hoy",
@@ -3392,7 +3398,9 @@
       "money": {
         "title": "Dinero del evento",
         "processing": "Procesamiento de pago",
-        "byMethod": "Por método de pago"
+        "byMethod": "Pagos recibidos por método",
+        "paidCount_one": "{{formatted}} pagado",
+        "paidCount_other": "{{formatted}} pagados"
       },
       "share": {
         "button": "Copiar mensaje para redes",
@@ -3441,6 +3449,13 @@
         "runnersInGroups_one": "corredor en grupo",
         "runnersInGroups_other": "corredores en grupo",
         "noTeams": "Agrega la pregunta Club o Equipo al formulario para ver los equipos."
+      },
+      "attentionDetail": {
+        "unpaidReused": "El comprador usó el cobro de un pedido anterior; este pedido nunca se cobró. Contacta al comprador para cobrarlo o cancelarlo.",
+        "unpaid": "Están confirmadas, pero el pago falló o nunca se completó.",
+        "oxxoExpires": "Aún no es dinero cobrado. La primera ficha vence el {{when}}; la inscripción se crea cuando se paga en tienda.",
+        "more_one": "y {{count}} más",
+        "more_other": "y {{count}} más"
       }
     }
   },

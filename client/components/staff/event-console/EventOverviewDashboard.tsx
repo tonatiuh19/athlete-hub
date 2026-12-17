@@ -20,6 +20,7 @@ import { momentumShareParts, nextMilestones, registrationPace } from "@/utils/ev
 import { cn } from "@/lib/utils";
 import type { EventOverviewProps } from "./eventOverviewTypes";
 import { useEventOverviewModel } from "./useEventOverviewModel";
+import AttentionDetail from "./AttentionDetail";
 import RegistrationsTrendChart from "./RegistrationsTrendChart";
 import EventCommunityCard from "./EventCommunityCard";
 
@@ -178,7 +179,14 @@ export default function EventOverviewDashboard(props: EventOverviewProps) {
         <Kpi
           label={t("staffPortal.eventOverview.kpi.confirmed")}
           value={n(summary.confirmed_count)}
-          hint={t("staffPortal.eventOverview.kpi.pendingHint", { count: summary.pending_count })}
+          hint={
+            finance && finance.oxxo_pending.count > 0
+              ? t("staffPortal.eventOverview.kpi.oxxoPendingHint", {
+                  count: finance.oxxo_pending.count,
+                  amount: money(finance.oxxo_pending.amount_cents),
+                })
+              : t("staffPortal.eventOverview.kpi.pendingHint", { count: summary.pending_count })
+          }
           testId="kpi-confirmed"
         />
         {finance ? (
@@ -240,7 +248,15 @@ export default function EventOverviewDashboard(props: EventOverviewProps) {
                 const body = (
                   <>
                     {item.tone !== "neutral" ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> : null}
-                    <span className="flex-1 font-semibold">{t(`staffPortal.eventOverview.attention.${item.kind}`, { count: item.count })}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-semibold">
+                        {t(`staffPortal.eventOverview.attention.${item.kind}`, {
+                          count: item.count,
+                          amount: money(item.amountCents ?? 0),
+                        })}
+                      </span>
+                      <AttentionDetail item={item} timeZone={event.timezone} />
+                    </span>
                     {to ? <ArrowRight className="mt-0.5 h-4 w-4 shrink-0" /> : null}
                   </>
                 );
@@ -344,7 +360,8 @@ export default function EventOverviewDashboard(props: EventOverviewProps) {
                     <div key={m.method} data-testid={`money-method-${m.method}`}>
                       <div className="flex justify-between gap-2 text-xs">
                         <span className="font-semibold">
-                          {t(`staffPortal.eventFinance.methods.${m.method}`, { defaultValue: m.method })} · {n(m.count)}
+                          {t(`staffPortal.eventFinance.methods.${m.method}`, { defaultValue: m.method })} ·{" "}
+                          {t("staffPortal.eventOverview.money.paidCount", { count: m.count, formatted: n(m.count) })}
                         </span>
                         <span className="tabular-nums text-muted-foreground">{pct}%</span>
                       </div>

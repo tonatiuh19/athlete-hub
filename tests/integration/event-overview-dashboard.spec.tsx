@@ -66,6 +66,38 @@ const renderIt = (withFinance: boolean, organizerRole: string) =>
 describe("EventOverviewDashboard", () => {
   afterEach(cleanup);
 
+  it("payment clarity: reused group payment named, OXXO vouchers neutral, methods say paid", () => {
+    const clear = buildEventFinanceSummary(
+      { collected_cents: 100_000, collected_count: 4, refunded_cents: 0, refunded_count: 0, triboo_fee_cents: 0, processor_fee_cents: 0 },
+      [{ method: "oxxo", count: 2, amount_cents: 20_000 }],
+      [
+        { id: 21, name: "Noemi Flores", reason: "payment_reused" },
+        { id: 22, name: "Omar Araujo", reason: "payment_reused" },
+      ],
+      { count: 12, amount_cents: 703_188, next_expires_at: "2026-12-20T00:05:21.000Z" },
+    );
+    render(
+      <MemoryRouter>
+        <EventOverviewDashboard
+          eventId={7}
+          event={event}
+          summary={{ ...summary(true), pending_count: 0, finance: clear }}
+          accessCtx={{ isAdmin: false, organizerRole: "owner" }}
+        />
+      </MemoryRouter>,
+    );
+    const att = screen.getByTestId("overview-attention");
+    expect(within(att).queryByTestId("attention-unpaid")).toBeNull();
+    const reused = within(att).getByTestId("attention-unpaidReused");
+    expect(reused.textContent).toContain("Noemi Flores, Omar Araujo");
+    const oxxo = within(att).getByTestId("attention-oxxoPending");
+    expect(oxxo.textContent).toMatch(/12/);
+    expect(oxxo.textContent).toContain("7,031.88");
+    expect(screen.getByTestId("kpi-confirmed").textContent).toMatch(/12 .*OXXO/);
+    expect(screen.getByTestId("money-method-oxxo").textContent).toMatch(/2 (pagados|paid)/);
+    expect(screen.getByTestId("event-overview-dashboard").textContent).not.toMatch(/staffPortal\./);
+  });
+
   it("owner: money, all quick links, countdown and attention items", () => {
     renderIt(true, "owner");
     const root = screen.getByTestId("event-overview-dashboard");

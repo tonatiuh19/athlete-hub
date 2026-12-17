@@ -4658,7 +4658,12 @@ paths:
         organizer's Stripe dashboard): gross_cents (collected + refunded), collected_cents,
         refunded_cents, triboo_fee_cents, processor_fee_cents (incl. fees Stripe keeps on
         refunds), net_cents, by_method[], unpaid_confirmed_count and unpaid_registration_ids
-        (confirmed priced registrations with no successful payment). The organizer variant
+        (confirmed priced registrations with no successful payment), unpaid_registrations[]
+        (`{ id, name, reason }`, first 50; reason `payment_reused` = the group order was confirmed
+        with a charge that already paid an earlier order, `payment_missing` = no successful charge)
+        and oxxo_pending (`{ count, amount_cents, next_expires_at }`: OXXO vouchers issued and not
+        paid yet, within their 3-day validity, excluding buyers who later paid another way; these
+        have no registration until paid). The organizer variant
         (`/organizer/events/{eventId}/summary`) omits `finance` unless the member role is
         owner, organizer or finance. `revenue_cents` (sum of confirmed registration prices) is kept
         for compatibility. `summary.daily_registrations` lists confirmed registrations per day

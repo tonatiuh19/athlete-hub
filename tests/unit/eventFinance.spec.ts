@@ -52,3 +52,27 @@ describe("buildEventFinanceSummary", () => {
     ]);
   });
 });
+
+describe("buildEventFinanceSummary: unpaid reasons and OXXO vouchers", () => {
+  it("keeps ids and adds reasons, plus open OXXO vouchers", () => {
+    const f = buildEventFinanceSummary(
+      undefined,
+      [],
+      [
+        { id: 10, name: "Noemi Flores", reason: "payment_reused" },
+        { id: 11, name: "Omar Araujo", reason: "payment_reused" },
+      ],
+      { count: 12, amount_cents: 703188, next_expires_at: "2026-12-20T00:05:21.000Z" },
+    );
+    expect(f.unpaid_confirmed_count).toBe(2);
+    expect(f.unpaid_registration_ids).toEqual([10, 11]);
+    expect(f.unpaid_registrations.map((u) => u.reason)).toEqual(["payment_reused", "payment_reused"]);
+    expect(f.oxxo_pending).toEqual({ count: 12, amount_cents: 703188, next_expires_at: "2026-12-20T00:05:21.000Z" });
+  });
+
+  it("defaults to no OXXO vouchers and treats bare ids as missing payments", () => {
+    const f = buildEventFinanceSummary(undefined, [], [5]);
+    expect(f.oxxo_pending).toEqual({ count: 0, amount_cents: 0, next_expires_at: null });
+    expect(f.unpaid_registrations).toEqual([{ id: 5, name: "", reason: "payment_missing" }]);
+  });
+});

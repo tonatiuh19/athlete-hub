@@ -3351,7 +3351,9 @@
         "paymentsHint_other": "{{count}} payments",
         "checkin": "Check-in",
         "checkinHint": "Opens on race day",
-        "afterFees": "after {{amount}} in fees"
+        "afterFees": "after {{amount}} in fees",
+        "oxxoPendingHint_one": "{{count}} OXXO voucher not paid yet · {{amount}}",
+        "oxxoPendingHint_other": "{{count}} OXXO vouchers not paid yet · {{amount}}"
       },
       "byDistance": "Registrations by distance",
       "manageTickets": "Tickets",
@@ -3368,7 +3370,11 @@
         "waitlist_one": "{{count}} person on the waitlist",
         "waitlist_other": "{{count}} people on the waitlist",
         "cancelled_one": "{{count}} cancelled / refunded",
-        "cancelled_other": "{{count}} cancelled / refunded"
+        "cancelled_other": "{{count}} cancelled / refunded",
+        "unpaidReused_one": "{{count}} registration not charged: group payment reused",
+        "unpaidReused_other": "{{count}} registrations not charged: group payment reused",
+        "oxxoPending_one": "{{count}} OXXO voucher not paid yet · {{amount}}",
+        "oxxoPending_other": "{{count}} OXXO vouchers not paid yet · {{amount}}"
       },
       "mini": {
         "today": "Registered today",
@@ -3392,7 +3398,9 @@
       "money": {
         "title": "Event money",
         "processing": "Payment processing",
-        "byMethod": "By payment method"
+        "byMethod": "Payments received by method",
+        "paidCount_one": "{{formatted}} paid",
+        "paidCount_other": "{{formatted}} paid"
       },
       "share": {
         "button": "Copy social post",
@@ -3441,6 +3449,13 @@
         "runnersInGroups_one": "runner in a group",
         "runnersInGroups_other": "runners in groups",
         "noTeams": "Add a Club or Team question to the form to see teams."
+      },
+      "attentionDetail": {
+        "unpaidReused": "The buyer reused the charge from an earlier order, so this order was never charged. Contact the buyer to collect it or cancel it.",
+        "unpaid": "They're confirmed, but the payment failed or was never completed.",
+        "oxxoExpires": "Not collected yet. The first voucher expires {{when}}; the registration is created once it's paid at the store.",
+        "more_one": "and {{count}} more",
+        "more_other": "and {{count}} more"
       }
     }
   },

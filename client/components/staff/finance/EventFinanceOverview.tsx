@@ -1,9 +1,11 @@
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { AlertTriangle, ArrowRight, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowRight, Clock, Wallet } from "lucide-react";
 import type { EventFinanceSummary } from "@shared/eventFinance";
 import { formatMoneyCents } from "@/utils/eventFormat";
 import { getNumberLocale } from "@/utils/dateLocale";
+import { buildAttentionItems } from "@/utils/eventOverview";
+import AttentionDetail from "@/components/staff/event-console/AttentionDetail";
 
 interface Props {
   finance: EventFinanceSummary;
@@ -19,24 +21,40 @@ export default function EventFinanceOverview({ finance, variant, detailHref }: P
   const locale = getNumberLocale(i18n.language);
   const money = (cents: number) => `$${formatMoneyCents(cents, locale)}`;
 
+  const unpaidItems = buildAttentionItems({
+    unpaidRegistrations: finance.unpaid_registrations,
+    unpaidConfirmed: finance.unpaid_confirmed_count,
+    oxxoPending: finance.oxxo_pending,
+    pendingCount: 0,
+    waitlistCount: 0,
+    cancelledCount: 0,
+  });
   const unpaid =
-    finance.unpaid_confirmed_count > 0 ? (
-      <div
-        role="alert"
-        data-testid="finance-unpaid-alert"
-        className="flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-      >
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-        <span>
-          {t("staffPortal.eventFinance.unpaid", { count: finance.unpaid_confirmed_count })}
-          {variant === "full" && finance.unpaid_registration_ids.length > 0 ? (
-            <span className="block text-xs opacity-80">
-              {t("staffPortal.eventFinance.unpaidIds", {
-                ids: finance.unpaid_registration_ids.join(", "),
-              })}
+    unpaidItems.length > 0 ? (
+      <div className="space-y-2">
+        {unpaidItems.map((item) => (
+          <div
+            key={item.kind}
+            role={item.tone === "danger" ? "alert" : undefined}
+            data-testid={item.tone === "danger" ? "finance-unpaid-alert" : "finance-oxxo-pending"}
+            className={
+              item.tone === "danger"
+                ? "flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                : "flex items-start gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
+            }
+          >
+            {item.tone === "danger" ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> : <Clock className="mt-0.5 h-4 w-4 shrink-0" />}
+            <span className="min-w-0">
+              <span className="block font-semibold">
+                {t(`staffPortal.eventOverview.attention.${item.kind}`, {
+                  count: item.count,
+                  amount: money(item.amountCents ?? 0),
+                })}
+              </span>
+              {variant === "full" ? <AttentionDetail item={item} /> : null}
             </span>
-          ) : null}
-        </span>
+          </div>
+        ))}
       </div>
     ) : null;
 
@@ -116,7 +134,8 @@ export default function EventFinanceOverview({ finance, variant, detailHref }: P
               key={m.method}
               className="rounded-full border border-border bg-muted/40 px-2.5 py-1 text-xs"
             >
-              {t(`staffPortal.eventFinance.methods.${m.method}`, { defaultValue: m.method })} · {m.count} ·{" "}
+              {t(`staffPortal.eventFinance.methods.${m.method}`, { defaultValue: m.method })} ·{" "}
+              {t("staffPortal.eventOverview.money.paidCount", { count: m.count, formatted: m.count.toLocaleString(locale) })} ·{" "}
               {money(m.amount_cents)}
             </span>
           ))}

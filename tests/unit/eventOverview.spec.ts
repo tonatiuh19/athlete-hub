@@ -65,3 +65,47 @@ describe("buildAttentionItems", () => {
     expect(buildAttentionItems({ unpaidConfirmed: undefined, pendingCount: 0, waitlistCount: 0, cancelledCount: 0 })).toEqual([]);
   });
 });
+
+describe("buildAttentionItems: payment clarity", () => {
+  const base = { pendingCount: 0, waitlistCount: 0, cancelledCount: 0 };
+
+  it("splits unpaid registrations by reason and names the runners", () => {
+    const items = buildAttentionItems({
+      ...base,
+      unpaidConfirmed: 3,
+      unpaidRegistrations: [
+        { id: 1, name: "Noemi Flores", reason: "payment_reused" },
+        { id: 2, name: "Omar Araujo", reason: "payment_reused" },
+        { id: 3, name: "", reason: "payment_missing" },
+      ],
+    });
+    expect(items.map((i) => [i.kind, i.count, i.tone])).toEqual([
+      ["unpaidReused", 2, "danger"],
+      ["unpaid", 1, "danger"],
+    ]);
+    expect(items[0].names).toEqual(["Noemi Flores", "Omar Araujo"]);
+    expect(items[1].names).toEqual(["#3"]);
+  });
+
+  it("lists open OXXO vouchers as a neutral item, never as unpaid", () => {
+    const items = buildAttentionItems({
+      ...base,
+      unpaidConfirmed: 0,
+      unpaidRegistrations: [],
+      oxxoPending: { count: 12, amount_cents: 703188, next_expires_at: "2026-12-20T00:05:21.000Z" },
+    });
+    expect(items).toEqual([
+      {
+        kind: "oxxoPending",
+        count: 12,
+        tone: "neutral",
+        amountCents: 703188,
+        expiresAt: "2026-12-20T00:05:21.000Z",
+      },
+    ]);
+  });
+
+  it("falls back to the plain count when reasons are not known", () => {
+    expect(buildAttentionItems({ ...base, unpaidConfirmed: 2 }).map((i) => [i.kind, i.count])).toEqual([["unpaid", 2]]);
+  });
+});

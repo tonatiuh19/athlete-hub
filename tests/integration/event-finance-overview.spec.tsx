@@ -54,6 +54,6 @@ describe("EventFinanceOverview", () => {
     expect(screen.getByTestId("finance-row-net").textContent).toContain("79,349.08");
     expect(screen.getByTestId("finance-overview-full").textContent).not.toMatch(/eventFinance/);
     const alert = screen.getByTestId("finance-unpaid-alert");
-    expect(alert.textContent).toContain("2303421, 2303422");
+    expect(alert.textContent).toContain("#2303421, #2303422");
   });
 });

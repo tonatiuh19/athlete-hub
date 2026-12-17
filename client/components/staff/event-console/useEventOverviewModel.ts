@@ -38,7 +38,9 @@ export function useEventOverviewModel({ eventId, event, summary, priceGroups, ac
     summary.categories.map((c) => ({ ...c, price_group: priceGroups?.[c.id] ?? null })),
   );
   const attention = buildAttentionItems({
+    unpaidRegistrations: finance?.unpaid_registrations,
     unpaidConfirmed: finance?.unpaid_confirmed_count,
+    oxxoPending: finance?.oxxo_pending,
     pendingCount: summary.pending_count,
     waitlistCount: summary.waitlist_count,
     cancelledCount: summary.cancelled_count,
@@ -63,7 +65,7 @@ export function useEventOverviewModel({ eventId, event, summary, priceGroups, ac
   ].filter(Boolean) as Array<{ key: string; to: string; icon: LucideIcon; label: string }>;
 
   const attentionLink = (item: AttentionItem) =>
-    item.kind === "unpaid"
+    item.kind === "unpaid" || item.kind === "unpaidReused" || item.kind === "oxxoPending"
       ? can("cobros") ? eventConsoleHref(eventId, "cobros") : null
       : item.kind === "waitlist"
         ? can("ops") ? eventConsoleHref(eventId, "ops?tab=waitlist") : null

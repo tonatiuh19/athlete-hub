@@ -8,6 +8,7 @@ import {
   buildEventFinanceSummary,
   type EventFinanceSummary,
   type EventFinanceTotalsRow,
+  OXXO_VOUCHER_DAYS,
 } from "../shared/eventFinance.js";
 import {
   ORGANIZER_BLOCKED_STATUSES,
@@ -803,9 +804,15 @@ export async function fetchEventFinanceSummary(
   // payment did not succeed, or a group order whose payment failed or already paid an EARLIER
   // order (one charge can only pay one order).
   const [unpaid] = await pool.query<RowDataPacket[]>(
-    `SELECT r.id
+    `SELECT r.id,
+            TRIM(CONCAT(COALESCE(a.first_name, ''), ' ', COALESCE(a.last_name, ''))) AS name,
+            CASE WHEN r.order_id IS NOT NULL AND EXISTS (
+                   SELECT 1 FROM registration_orders o3
+                   WHERE o3.payment_id = o.payment_id AND o3.status = 'confirmed' AND o3.id < o.id)
+                 THEN 'payment_reused' ELSE 'payment_missing' END AS reason
      FROM registrations r
      LEFT JOIN registration_orders o ON o.id = r.order_id
+     LEFT JOIN athletes a ON a.id = r.athlete_id
      WHERE r.event_id = ? AND r.status = 'confirmed' AND r.deleted_at IS NULL
        AND r.total_cents > 0 AND COALESCE(r.is_simulation, 0) = 0
        AND (
@@ -822,10 +829,35 @@ export async function fetchEventFinanceSummary(
      ORDER BY r.id`,
     [eventId],
   );
+  // OXXO vouchers still payable: registrations are only created once the voucher is paid, so these
+  // never show up as pending registrations. A voucher is ignored once it has expired or when the
+  // same buyer later paid this event another way (they switched to card).
+  const [[oxxo]] = await pool.query<RowDataPacket[]>(
+    `SELECT COUNT(*) AS count, COALESCE(SUM(p.amount_cents), 0) AS amount_cents,
+            MIN(DATE_ADD(p.created_at, INTERVAL ${OXXO_VOUCHER_DAYS} DAY)) AS next_expires_at
+     FROM payments p
+     WHERE p.event_id = ? AND p.payment_method_type = 'oxxo'
+       AND p.status IN ('pending', 'processing') AND COALESCE(p.is_simulation, 0) = 0
+       AND p.created_at > UTC_TIMESTAMP() - INTERVAL ${OXXO_VOUCHER_DAYS} DAY
+       AND NOT EXISTS (
+         SELECT 1 FROM payments p2
+         WHERE p2.event_id = p.event_id AND p2.athlete_id = p.athlete_id AND p2.id > p.id
+           AND p2.status IN ('succeeded', 'partially_refunded'))`,
+    [eventId],
+  );
   return buildEventFinanceSummary(
     totals as Partial<EventFinanceTotalsRow> | undefined,
     methods.map((m) => ({ method: m.method, count: m.count, amount_cents: m.amount_cents })),
-    unpaid.map((row) => Number(row.id)),
+    unpaid.map((row) => ({
+      id: Number(row.id),
+      name: String(row.name ?? "").trim(),
+      reason: row.reason === "payment_reused" ? "payment_reused" : "payment_missing",
+    })),
+    {
+      count: Number(oxxo?.count ?? 0),
+      amount_cents: Number(oxxo?.amount_cents ?? 0),
+      next_expires_at: toIsoOrNull(oxxo?.next_expires_at),
+    },
   );
 }
 
