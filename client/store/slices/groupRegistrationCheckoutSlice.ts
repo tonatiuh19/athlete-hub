@@ -101,6 +101,9 @@ export const validateGroupDiscountCode = createAsyncThunk<
   }
 });
 
+/** Server code: the idempotency key was already spent on a paid order. */
+export const CHECKOUT_ALREADY_PAID = "checkout_already_paid";
+
 export const createGroupRegistrationCheckout = createAsyncThunk<
   RegistrationCheckoutResponse,
   {
@@ -112,19 +115,30 @@ export const createGroupRegistrationCheckout = createAsyncThunk<
   },
   { rejectValue: string | { code?: string; message: string } }
 >("groupRegistration/createCheckout", async (payload, { rejectWithValue }) => {
-  try {
-    const { data } = await api.post<RegistrationCheckoutResponse>(
+  const post = (idempotencyKey: string) =>
+    api.post<RegistrationCheckoutResponse>(
       `/events/${payload.slug}/register/checkout`,
       {
         lineItems: payload.lineItems,
         fieldValues: {},
-        idempotencyKey: payload.idempotencyKey,
+        idempotencyKey,
         discountCode: payload.discountCode,
         simulationToken: payload.simulationToken || undefined,
       },
       athleteRequest,
     );
-    return data;
+  try {
+    try {
+      const { data } = await post(payload.idempotencyKey);
+      return data;
+    } catch (first: unknown) {
+      // The checkout ID belongs to a purchase that was already paid (buyer starting another
+      // group without reloading): start a fresh checkout once instead of failing.
+      const code = (first as { response?: { data?: { code?: string } } })?.response?.data?.code;
+      if (code !== CHECKOUT_ALREADY_PAID) throw first;
+      const { data } = await post(crypto.randomUUID());
+      return data;
+    }
   } catch (e: unknown) {
     const err = e as {
       response?: { status?: number; data?: { error?: string; code?: string; category?: string } };

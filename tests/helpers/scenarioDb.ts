@@ -1326,6 +1326,24 @@ export class RegistrationScenarioDb {
       return [header(0, row ? 1 : 0), []];
     }
 
+    if (
+      q.startsWith("update payments set stripe_payment_intent_id = ?, status = 'processing', provider = 'stripe', amount_cents = ?") &&
+      q.endsWith("where public_uuid = ?")
+    ) {
+      // Group checkout: PI created → row is processing and carries the latest order metadata.
+      const pay = this.findPaymentByUuid(String(params[params.length - 1]));
+      if (pay) {
+        pay.stripe_payment_intent_id = String(params[0]);
+        pay.status = "processing";
+        pay.provider = "stripe";
+        pay.amount_cents = Number(params[1]);
+        pay.registration_amount_cents = Number(params[2]);
+        pay.service_fee_cents = Number(params[3]);
+        pay.metadata_json = String(params[4]);
+      }
+      return [header(0, pay ? 1 : 0), []];
+    }
+
     if (q.startsWith("update payments set stripe_payment_intent_id")) {
       const piId = String(params[0]);
       const payId = Number(params[1]);
@@ -1687,9 +1705,13 @@ export class RegistrationScenarioDb {
       return [
         [
           {
+            id: hit.id,
             public_uuid: hit.public_uuid,
             status: hit.status,
             stripe_payment_intent_id: hit.stripe_payment_intent_id,
+            mercadopago_preference_id: hit.mercadopago_preference_id ?? null,
+            metadata_json: hit.metadata_json,
+            provider: hit.provider,
             amount_cents: hit.amount_cents,
             service_fee_cents: hit.service_fee_cents,
           },
@@ -1727,7 +1749,18 @@ export class RegistrationScenarioDb {
       const serviceFeeCents = Number(params[3]);
       const provider = String(params[4]);
       const uuid = String(params[5]);
-      const pay = this.findPaymentByUuid(uuid);
+      let pay = this.findPaymentByUuid(uuid);
+      // Mirror the SQL guards: never revive a refunded row or one that already paid an order.
+      if (pay && q.includes("status not in ('refunded'") && ["refunded", "partially_refunded"].includes(String(pay.status))) {
+        pay = undefined;
+      }
+      if (
+        pay &&
+        q.includes("not exists") &&
+        this.registrationOrders.some((o) => o.payment_id === pay!.id && (o.status ?? "confirmed") === "confirmed")
+      ) {
+        pay = undefined;
+      }
       if (pay) {
         pay.status = "pending";
         pay.stripe_payment_intent_id = null;

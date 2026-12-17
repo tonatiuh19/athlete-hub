@@ -211,6 +211,91 @@ describe("HTTP smoke: group registration checkout & claim", () => {
     expect(db.registrations.filter((r) => r.status === "confirmed")).toHaveLength(2);
   });
 
+  it("a paid checkout ID is spent: reusing it for ANOTHER group answers 409 and creates no second order", async () => {
+    // Prod incident: the buyer started a 2nd group (same amount) without reloading; the server
+    // revived the paid payment row with the new people and confirmed them with no new charge.
+    const { app, authHeader, db } = await mountRegistrationScenario(seeds.groupFreeOpen());
+    const key = "grp-spent-001";
+    const first = await request(app)
+      .post(`/api/events/${SCENARIO.slug}/register/checkout`)
+      .set("Authorization", authHeader)
+      .send({ idempotencyKey: key, lineItems: [guestLine] });
+    expect(first.status).toBe(200);
+    const confirm = await request(app)
+      .post(`/api/events/${SCENARIO.slug}/register/confirm`)
+      .set("Authorization", authHeader)
+      .send({ paymentPublicUuid: first.body.paymentPublicUuid });
+    expect(confirm.body.success).toBe(true);
+    const paid = db.payments.find((p) => p.public_uuid === first.body.paymentPublicUuid)!;
+    const paidMeta = JSON.stringify(paid.metadata_json);
+    const confirmedBefore = db.registrations.filter((r) => r.status === "confirmed").length;
+
+    const second = await request(app)
+      .post(`/api/events/${SCENARIO.slug}/register/checkout`)
+      .set("Authorization", authHeader)
+      .send({
+        idempotencyKey: key,
+        lineItems: [
+          { ...guestLine, lineId: "guest-2", guest: { ...guestLine.guest, firstName: "Otra", email: "otra@test.local" } },
+        ],
+      });
+    expect(second.status).toBe(409);
+    expect(second.body.code).toBe("checkout_already_paid");
+    // The paid row is untouched and nobody new is confirmed.
+    expect(paid.status).toBe("succeeded");
+    expect(JSON.stringify(paid.metadata_json)).toBe(paidMeta);
+    expect(db.registrations.filter((r) => r.status === "confirmed")).toHaveLength(confirmedBefore);
+
+    // A fresh ID (what the wizard retries with) works normally.
+    const fresh = await request(app)
+      .post(`/api/events/${SCENARIO.slug}/register/checkout`)
+      .set("Authorization", authHeader)
+      .send({
+        idempotencyKey: "grp-spent-002",
+        lineItems: [
+          { ...guestLine, lineId: "guest-2", guest: { ...guestLine.guest, firstName: "Otra", email: "otra@test.local" } },
+        ],
+      });
+    expect(fresh.status).toBe(200);
+    expect(fresh.body.paymentPublicUuid).not.toBe(first.body.paymentPublicUuid);
+  });
+
+  it("finalize never creates a second order on a payment that already paid one (and never refunds it)", async () => {
+    const { app, authHeader, db } = await mountRegistrationScenario(seeds.groupFreeOpen());
+    const first = await request(app)
+      .post(`/api/events/${SCENARIO.slug}/register/checkout`)
+      .set("Authorization", authHeader)
+      .send({ idempotencyKey: "grp-reuse-fin", lineItems: [guestLine] });
+    const ok = await request(app)
+      .post(`/api/events/${SCENARIO.slug}/register/confirm`)
+      .set("Authorization", authHeader)
+      .send({ paymentPublicUuid: first.body.paymentPublicUuid });
+    expect(ok.body.success).toBe(true);
+    const ordersBefore = db.registrationOrders.length;
+    const confirmedBefore = db.registrations.filter((r) => r.status === "confirmed").length;
+
+    // Simulate the old bug's end state: the paid row re-pointed at a NEW group and reopened.
+    const paid = db.payments.find((p) => p.public_uuid === first.body.paymentPublicUuid)!;
+    const meta = typeof paid.metadata_json === "string" ? JSON.parse(paid.metadata_json) : { ...paid.metadata_json };
+    meta.orderPublicUuid = "00000000-0000-4000-8000-00000000beef";
+    meta.lineItems = meta.lineItems.map((li: Record<string, unknown>) => ({
+      ...li,
+      lineId: "guest-x",
+      guest: { ...(li.guest as object), email: "second-group@test.local" },
+    }));
+    paid.metadata_json = JSON.stringify(meta);
+    paid.status = "pending";
+
+    const again = await request(app)
+      .post(`/api/events/${SCENARIO.slug}/register/confirm`)
+      .set("Authorization", authHeader)
+      .send({ paymentPublicUuid: first.body.paymentPublicUuid });
+    expect(again.body.success).not.toBe(true);
+    expect(db.registrationOrders).toHaveLength(ordersBefore);
+    expect(db.registrations.filter((r) => r.status === "confirmed")).toHaveLength(confirmedBefore);
+    expect(paid.status).not.toBe("refunded");
+  });
+
   it("claim-guest returns 403 on email mismatch", async () => {
     const { app, authHeader } = await mountRegistrationScenario(seeds.groupFreeOpen());
 

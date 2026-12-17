@@ -59,6 +59,7 @@ import { isStaffSimulationsEnabled } from "@/utils/staffFeatureFlags";
 import type { StaffRole } from "@shared/api";
 import { cn } from "@/lib/utils";
 import { formatMoneyCents } from "@/utils/eventFormat";
+import EventFinanceOverview from "@/components/staff/finance/EventFinanceOverview";
 
 const simulationsEnabled = isStaffSimulationsEnabled();
 const OPS_TABS = new Set(["registrations", "waitlist", "checkin"]);
@@ -198,12 +199,19 @@ export default function StaffEventHub() {
     icon: typeof Users;
   }[];
 
+  // Payment breakdown (net income) only for roles that can open the payments section.
+  const showFinance = Boolean(
+    summary?.finance && canAccessEventConsoleSection("cobros", accessCtx),
+  );
+
   const overviewBody =
     loadingEventHubSummary && !summary ? (
       <StaffStatsCardsSkeleton />
     ) : summary ? (
       <>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div
+          className={`grid gap-3 ${showFinance ? "grid-cols-3" : "grid-cols-2 lg:grid-cols-4"}`}
+        >
           {[
             {
               label: t("staffPortal.eventHub.statConfirmed"),
@@ -220,11 +228,16 @@ export default function StaffEventHub() {
               value: summary.checked_in_count,
               accent: "text-success",
             },
-            {
-              label: t("staffPortal.eventHub.statRevenue"),
-              value: `$${formatMoneyCents(summary.revenue_cents, numLocale)}`,
-              accent: "text-primary",
-            },
+            // Legacy tile only while the API has no payment-based breakdown.
+            ...(showFinance
+              ? []
+              : [
+                  {
+                    label: t("staffPortal.eventHub.statRevenue"),
+                    value: `$${formatMoneyCents(summary.revenue_cents, numLocale)}`,
+                    accent: "text-primary",
+                  },
+                ]),
           ].map(({ label, value, accent }) => (
             <div key={label} className="card-sport p-4">
               <div className={`text-2xl font-bold ${accent}`}>{value}</div>
@@ -232,6 +245,14 @@ export default function StaffEventHub() {
             </div>
           ))}
         </div>
+
+        {showFinance && summary.finance ? (
+          <EventFinanceOverview
+            variant="compact"
+            finance={summary.finance}
+            detailHref={eventConsoleHref(eventId, "cobros")}
+          />
+        ) : null}
 
         <div className="grid sm:grid-cols-2 gap-3">
           <div className="card-sport p-4">

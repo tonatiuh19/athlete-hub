@@ -5479,6 +5479,33 @@ async function finalizeRegistrationInTransaction(
         }
 
         if (isGroupCheckoutMetadata(meta)) {
+          // One payment pays for exactly one order. If this payment already confirmed a different
+          // order, the metadata was re-pointed at a new group after the charge: never create a
+          // second (unpaid) order, and never refund — the charge belongs to the first order.
+          const [paidOrders] = await conn.query<RowDataPacket[]>(
+            `SELECT id, public_uuid FROM registration_orders
+             WHERE payment_id = ? AND status = 'confirmed'
+             FOR UPDATE`,
+            [pay.id],
+          );
+          if (
+            paidOrders.some((o) => String(o.public_uuid) !== String(meta.orderPublicUuid))
+          ) {
+            await conn.rollback();
+            console.error(
+              `[finalize] payment ${pay.id} already confirmed order ${paidOrders
+                .map((o) => o.id)
+                .join(",")}; refusing a second order (${meta.orderPublicUuid})`,
+            );
+            return {
+              result: {
+                success: false,
+                error: "This payment was already used for another order",
+                code: "checkout_already_paid",
+              },
+              followUp: NO_FOLLOW_UP,
+            };
+          }
           const [[groupEventWindow]] = await conn.query<RowDataPacket[]>(
             `SELECT start_date, end_date, registration_opens_at, registration_closes_at
              FROM events WHERE id = ? LIMIT 1`,
@@ -10083,7 +10110,7 @@ function registerMarketplaceRoutes(app: express.Express) {
         let reusingGroupPayment = false;
 
         const [existingGroupPay] = await pool.query<RowDataPacket[]>(
-          `SELECT public_uuid, status, stripe_payment_intent_id, mercadopago_preference_id,
+          `SELECT id, public_uuid, status, stripe_payment_intent_id, mercadopago_preference_id,
                   metadata_json, amount_cents, provider
            FROM payments
            WHERE idempotency_key = ? AND athlete_id = ? AND registration_id IS NULL
@@ -10105,9 +10132,46 @@ function registerMarketplaceRoutes(app: express.Express) {
             existingMeta = {};
           }
 
+          // A checkout ID whose payment already produced an order (or was refunded) is spent:
+          // never resume or revive it. Reviving re-pointed a paid row at a NEW group, and the old
+          // PaymentIntent then confirmed that second order with no new charge. "succeeded" alone
+          // is not enough: free orders store their payment as succeeded before the order exists.
+          // The wizard retries once with a fresh ID on this code.
+          const [spentOrder] = await pool.query<RowDataPacket[]>(
+            `SELECT id FROM registration_orders WHERE payment_id = ? AND status = 'confirmed' LIMIT 1`,
+            [existing.id],
+          );
+          if (
+            spentOrder.length > 0 ||
+            ["refunded", "partially_refunded"].includes(existingStatus)
+          ) {
+            return res.status(409).json({
+              ...apiErrorJson(req, "checkout_already_paid"),
+              code: "checkout_already_paid",
+              orderPublicUuid:
+                typeof existingMeta.orderPublicUuid === "string"
+                  ? existingMeta.orderPublicUuid
+                  : undefined,
+            });
+          }
+
+          // Same people as the stored attempt? Resuming returns the stored payment as-is, so an
+          // edited group (same price) would otherwise be confirmed with the OLD participants.
+          const sameParticipants =
+            JSON.stringify(existingMeta.lineItems ?? null) ===
+            JSON.stringify(checkoutMetadata.lineItems ?? null);
+          if (existingStatus === "processing" && !sameParticipants) {
+            // A voucher / transfer is already in flight for the old group: it can't be re-pointed.
+            return res.status(409).json({
+              ...apiErrorJson(req, "checkout_already_paid"),
+              code: "checkout_already_paid",
+            });
+          }
+
           if (
             ["pending", "processing", "succeeded"].includes(existingStatus) &&
-            Number(existing.amount_cents) === totalCents
+            Number(existing.amount_cents) === totalCents &&
+            sameParticipants
           ) {
             if (totalCents === 0 || existing.provider === "mock") {
               return res.json({
@@ -10229,10 +10293,39 @@ function registerMarketplaceRoutes(app: express.Express) {
             }
           }
 
+          // Never re-point a PaymentIntent that already took (or is taking) the money: in the
+          // seconds between the charge and its webhook the row still says pending, and reviving
+          // it would let that charge confirm the NEW people. The webhook finalizes the old order.
+          if (
+            existing.stripe_payment_intent_id &&
+            stripeClientForSimulation(isSimulation)
+          ) {
+            let liveStatus = "";
+            try {
+              liveStatus = (
+                await stripeClientForSimulation(isSimulation)!.paymentIntents.retrieve(
+                  String(existing.stripe_payment_intent_id),
+                )
+              ).status;
+            } catch (err) {
+              console.error("[checkout] group revive PI retrieve failed:", err);
+              return res.status(503).json({
+                ...apiErrorJson(req, "payment_init_failed"),
+                code: "payment_setup_failed",
+              });
+            }
+            if (["succeeded", "processing", "requires_capture"].includes(liveStatus)) {
+              return res.status(409).json({
+                ...apiErrorJson(req, "checkout_already_paid"),
+                code: "checkout_already_paid",
+              });
+            }
+          }
+
           // Failed/canceled or unusable pending — revive this row instead of INSERT.
           payUuid = existingUuid;
           reusingGroupPayment = true;
-          await pool.query<ResultSetHeader>(
+          const [revived] = await pool.query<ResultSetHeader>(
             `UPDATE payments SET
                status = 'pending',
                failure_code = NULL,
@@ -10245,7 +10338,12 @@ function registerMarketplaceRoutes(app: express.Express) {
                registration_amount_cents = ?,
                service_fee_cents = ?,
                provider = ?
-             WHERE public_uuid = ? AND registration_id IS NULL`,
+             WHERE public_uuid = ? AND registration_id IS NULL
+               AND status NOT IN ('refunded', 'partially_refunded')
+               AND NOT EXISTS (
+                 SELECT 1 FROM registration_orders ro
+                 WHERE ro.payment_id = payments.id AND ro.status = 'confirmed'
+               )`,
             [
               JSON.stringify({
                 ...checkoutMetadata,
@@ -10262,6 +10360,13 @@ function registerMarketplaceRoutes(app: express.Express) {
               payUuid,
             ],
           );
+          if (revived.affectedRows === 0) {
+            // Its order was confirmed between the SELECT and this UPDATE (webhook race).
+            return res.status(409).json({
+              ...apiErrorJson(req, "checkout_already_paid"),
+              code: "checkout_already_paid",
+            });
+          }
         }
 
         // Limited coupon: hold one use for this order before any payment is taken.
@@ -11156,6 +11261,15 @@ function registerMarketplaceRoutes(app: express.Express) {
           existingPay[0].stripe_payment_intent_id = null;
         }
         const existingStatus = String(existingPay[0].status ?? "");
+        // Refunded already — this checkout ID is spent; never rewrite its amount/metadata.
+        // ("succeeded" is fine here: a paid single links registration_id in the same transaction,
+        // so it is never matched above; an unlinked succeeded row is a free (mock) checkout.)
+        if (["refunded", "partially_refunded"].includes(existingStatus)) {
+          return res.status(409).json({
+            ...apiErrorJson(req, "checkout_already_paid"),
+            code: "checkout_already_paid",
+          });
+        }
         checkoutTrace("existing-payment", {
           paymentPublicUuid: existingUuid,
           totalCents,
@@ -11545,7 +11659,8 @@ function registerMarketplaceRoutes(app: express.Express) {
                registration_amount_cents = ?,
                service_fee_cents = ?,
                provider = ?
-             WHERE public_uuid = ? AND registration_id IS NULL`,
+             WHERE public_uuid = ? AND registration_id IS NULL
+               AND status NOT IN ('refunded', 'partially_refunded')`,
             [
               JSON.stringify(checkoutMetadataWithConnect),
               totalCents,

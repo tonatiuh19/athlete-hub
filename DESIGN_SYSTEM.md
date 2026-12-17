@@ -261,3 +261,11 @@ Source URLs documented in `client/constants/tribooBrand.ts`.
 - Checkout shows `DistanceConfirmCard`: a big distance badge, a "Cambiar" link that reopens the picker through the `changeRegistrationDistance` action, and a required "Confirmo que mi distancia es …" checkbox before payment.
 - Touch lists: limit hover styles to `[@media(hover:hover)]`, so a sticky tap-hover never looks like a preselection.
 - Group/family orders: each line in `GroupOrderReview` shows the distance as a `bg-primary/10` badge (`categoryDistanceLabel`) with the price stage next to it. On multi-distance events, `GroupDistanceConfirm` ("Confirmo que la distancia de cada persona es correcta") is required before payment and resets whenever any participant's category changes.
+
+## Event money overview (`EventFinanceOverview`)
+
+- One component, two variants, fed by `summary.finance` (built from real payments, reconciles with Stripe):
+  - `compact` (event Resumen): two figures only, **Cobrado** (`text-primary`) and **Neto para ti** (`text-accent`), plus a "Ver detalle →" link to Cobros y pagos. No fee lines here.
+  - `full` (Cobros y pagos): ledger rows Total cobrado → − Reembolsado → Cobrado → − Comisión Triboo → − Procesamiento → = Neto, then method chips (Tarjeta / OXXO / SPEI) and a one-line Stripe note.
+- Unpaid confirmed registrations show a `destructive` alert in both variants (ids only in `full`).
+- Only roles that can view all payments (owner, organizer, finance, admin) receive or see it; others keep the legacy registrations tile.

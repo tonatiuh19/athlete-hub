@@ -274,6 +274,12 @@ export default function GroupRegistrationWizard() {
     dispatch(fetchAthleteRegistrations());
   }, [open, confirmResult?.success, dispatch]);
 
+  // A paid checkout ID is spent: the next group this buyer starts (without reloading) gets a new
+  // one. Unpaid attempts keep theirs so reopening resumes the same pending payment.
+  useEffect(() => {
+    if (confirmResult?.success) setIdempotencyKey(crypto.randomUUID());
+  }, [confirmResult?.success]);
+
   /** If a step disappears (e.g. category loses scoped fields), snap back to a valid step. */
   useEffect(() => {
     if (step !== "participant") return;

@@ -30,6 +30,7 @@ import {
 import { getNumberLocale } from "@/utils/dateLocale";
 import type { StaffRole } from "@shared/api";
 import { formatMoneyCents } from "@/utils/eventFormat";
+import EventFinanceOverview from "@/components/staff/finance/EventFinanceOverview";
 
 export default function EventConsoleCobros() {
   const { t, i18n } = useTranslation();
@@ -123,15 +124,24 @@ export default function EventConsoleCobros() {
         }}
       />
 
+      {eventHubSummary?.finance ? (
+        <EventFinanceOverview variant="full" finance={eventHubSummary.finance} />
+      ) : null}
+
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-2xl border border-border bg-card/50 p-4">
           <p className="text-xs text-muted-foreground">
-            {t("staffPortal.eventHub.statRevenue")}
+            {eventHubSummary?.finance
+              ? t("staffPortal.eventFinance.net")
+              : t("staffPortal.eventHub.statRevenue")}
           </p>
           <p className="mt-1 text-2xl font-bold text-primary">
             {loadingEventHubSummary && !eventHubSummary
               ? "—"
-              : `$${formatMoneyCents(eventHubSummary?.revenue_cents ?? 0, numLocale)}`}
+              : `$${formatMoneyCents(
+                  eventHubSummary?.finance?.net_cents ?? eventHubSummary?.revenue_cents ?? 0,
+                  numLocale,
+                )}`}
           </p>
         </div>
         <div className="rounded-2xl border border-border bg-card/50 p-4">

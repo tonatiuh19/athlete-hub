@@ -2464,7 +2464,7 @@
           "gender": "Gender",
           "shirt_size": "Shirt size",
           "category": "Ticket type",
-          "status": "Status",
+          "status": "Registration status",
           "total_mxn": "Total (MXN)",
           "price_mxn": "Registration (MXN)",
           "fee_mxn": "Service fee (MXN)",
@@ -3222,6 +3222,31 @@
         "event_start_before_registration_close": "The event can't start before registration closes ({{at}}).",
         "event_start_before_category_close": "The event can't start before the “{{category}}” stage closes ({{at}}).",
         "event_start_excludes_registrants": "With the new date, {{count}} registrants in “{{category}}” would fall outside the age range."
+      }
+    },
+    "eventFinance": {
+      "title": "Money",
+      "collected_one": "Collected ({{count}} payment)",
+      "collected_other": "Collected ({{count}} payments)",
+      "net": "Net to you",
+      "gross": "Total charged (incl. refunds)",
+      "refunded_one": "Refunded ({{count}} payment)",
+      "refunded_other": "Refunded ({{count}} payments)",
+      "tribooFee": "Triboo fee (incl. VAT)",
+      "processorFee": "Payment processing (card/OXXO, incl. VAT)",
+      "viewDetail": "View details",
+      "stripeNote": "Calculated from this event's actual payments. Stripe shows the same when you filter this event's payments (the account balance combines all your events and drops with each payout). Stripe does not return processing fees on refunds; manual sales don't go through Stripe.",
+      "unpaid_one": "{{count}} confirmed registration has no payment behind it. Check it with the buyer.",
+      "unpaid_other": "{{count}} confirmed registrations have no payment behind them. Check them with the buyer.",
+      "unpaidIds": "Registration IDs: {{ids}}",
+      "methods": {
+        "card": "Card",
+        "oxxo": "OXXO",
+        "spei": "SPEI",
+        "customer_balance": "SPEI",
+        "mercadopago": "Mercado Pago",
+        "other": "Other",
+        "manual": "Manual sale"
       }
     }
   },
@@ -4651,6 +4676,7 @@
       "organizerSuspended": "This organization is suspended. Contact Triboo Sport support to restore access.",
       "organizerArchived": "This organization was archived and no longer has access. Contact Triboo Sport support.",
       "discountCodeInUse": "This discount code is being used in another checkout right now. Try again in a few minutes.",
+      "checkoutAlreadyPaid": "This purchase was already paid. Start a new checkout to register someone else.",
       "registrationAnswersInvalid": "Some registration answers are invalid. Review the highlighted fields.",
       "profileChangeBreaksEligibility": "This change would make you ineligible for a registration you already have. Contact the event organizer to change your category first."
     },

@@ -1750,6 +1750,10 @@ paths:
             Group orders whose demand exceeds a category's remaining capacity return
             `code` = `waitlist_available` (waitlist enabled) or `category_sold_out`, plus
             `categoryId` and `category` (name) so clients can say which category is full.
+            `code` = `checkout_already_paid`: the idempotencyKey belongs to a payment that already
+            succeeded (or was refunded). The key is spent and the payment is never reused for new
+            participants; start a new checkout with a fresh idempotencyKey (group orders also
+            return the paid `orderPublicUuid`).
 
   /events/{slug}/register/checkout/msi-plan:
     post:
@@ -4577,6 +4581,15 @@ paths:
     get:
       tags: [Admin]
       summary: Event command center stats (registrations, revenue, categories)
+      description: |
+        `summary.finance` is the money overview built from real payments (reconciles with the
+        organizer's Stripe dashboard): gross_cents (collected + refunded), collected_cents,
+        refunded_cents, triboo_fee_cents, processor_fee_cents (incl. fees Stripe keeps on
+        refunds), net_cents, by_method[], unpaid_confirmed_count and unpaid_registration_ids
+        (confirmed priced registrations with no successful payment). The organizer variant
+        (`/organizer/events/{eventId}/summary`) omits `finance` unless the member role is
+        owner, organizer or finance. `revenue_cents` (sum of confirmed registration prices) is kept
+        for compatibility.
       security:
         - bearerAuth: []
       parameters:

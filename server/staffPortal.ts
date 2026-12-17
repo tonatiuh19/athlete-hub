@@ -1,4 +1,9 @@
 import {
+  buildEventFinanceSummary,
+  type EventFinanceSummary,
+  type EventFinanceTotalsRow,
+} from "../shared/eventFinance.js";
+import {
   ORGANIZER_BLOCKED_STATUSES,
   archiveConfirmationMatches,
   evaluateArchiveImpact,
@@ -756,6 +761,68 @@ const REGISTRATION_SORT_COLUMNS: Record<string, string> = {
   category_name: "ec.name",
 };
 
+/** Processing fee of one payment: the real Stripe fee when known, else the fee-plan estimate. */
+const PROCESSOR_FEE_SQL = `COALESCE(p.processor_fee_actual_cents,
+  COALESCE(p.processor_fee_cents, 0) + COALESCE(p.processor_fee_iva_cents, 0))`;
+
+export async function fetchEventFinanceSummary(
+  pool: Pool,
+  eventId: number,
+): Promise<EventFinanceSummary> {
+  const [[totals]] = await pool.query<RowDataPacket[]>(
+    `SELECT
+       COALESCE(SUM(CASE WHEN p.status = 'succeeded' THEN p.amount_cents ELSE 0 END), 0) AS collected_cents,
+       COALESCE(SUM(p.status = 'succeeded'), 0) AS collected_count,
+       COALESCE(SUM(CASE WHEN p.status = 'refunded' THEN p.amount_cents ELSE 0 END), 0) AS refunded_cents,
+       COALESCE(SUM(p.status = 'refunded'), 0) AS refunded_count,
+       COALESCE(SUM(CASE WHEN p.status = 'succeeded'
+         THEN COALESCE(p.triboo_fee_cents, 0) + COALESCE(p.triboo_fee_iva_cents, 0) ELSE 0 END), 0) AS triboo_fee_cents,
+       COALESCE(SUM(CASE WHEN p.status IN ('succeeded', 'refunded')
+         THEN ${PROCESSOR_FEE_SQL} ELSE 0 END), 0) AS processor_fee_cents
+     FROM payments p
+     WHERE p.event_id = ? AND COALESCE(p.is_simulation, 0) = 0`,
+    [eventId],
+  );
+  const [methods] = await pool.query<RowDataPacket[]>(
+    `SELECT CASE WHEN p.provider IN ('mercadopago', 'manual') THEN p.provider
+                 ELSE COALESCE(p.payment_method_type, 'card') END AS method,
+            COUNT(*) AS count, COALESCE(SUM(p.amount_cents), 0) AS amount_cents
+     FROM payments p
+     WHERE p.event_id = ? AND p.status = 'succeeded' AND COALESCE(p.is_simulation, 0) = 0
+       AND p.amount_cents > 0
+     GROUP BY 1`,
+    [eventId],
+  );
+  // Confirmed, priced registrations without a successful payment of their own: a single whose
+  // payment did not succeed, or a group order whose payment failed or already paid an EARLIER
+  // order (one charge can only pay one order).
+  const [unpaid] = await pool.query<RowDataPacket[]>(
+    `SELECT r.id
+     FROM registrations r
+     LEFT JOIN registration_orders o ON o.id = r.order_id
+     WHERE r.event_id = ? AND r.status = 'confirmed' AND r.deleted_at IS NULL
+       AND r.total_cents > 0 AND COALESCE(r.is_simulation, 0) = 0
+       AND (
+         (r.order_id IS NULL AND NOT EXISTS (
+            SELECT 1 FROM payments p
+            WHERE (p.registration_id = r.id OR p.id = r.payment_id)
+              AND p.status IN ('succeeded', 'partially_refunded')))
+         OR (r.order_id IS NOT NULL AND (
+            NOT EXISTS (SELECT 1 FROM payments p WHERE p.id = o.payment_id
+                        AND p.status IN ('succeeded', 'partially_refunded'))
+            OR EXISTS (SELECT 1 FROM registration_orders o2
+                       WHERE o2.payment_id = o.payment_id AND o2.status = 'confirmed' AND o2.id < o.id)))
+       )
+     ORDER BY r.id`,
+    [eventId],
+  );
+  return buildEventFinanceSummary(
+    totals as Partial<EventFinanceTotalsRow> | undefined,
+    methods.map((m) => ({ method: m.method, count: m.count, amount_cents: m.amount_cents })),
+    unpaid.map((row) => Number(row.id)),
+  );
+}
+
 async function fetchEventHubSummary(
   pool: Pool,
   eventId: number,
@@ -777,6 +844,8 @@ async function fetchEventHubSummary(
         WHERE event_id = ? AND status IN ('waiting','offered')) AS waitlist_count`,
     [eventId, eventId, eventId, eventId, eventId, eventId],
   );
+
+  const finance = await fetchEventFinanceSummary(pool, eventId);
 
   const [categories] = await pool.query<RowDataPacket[]>(
     `SELECT ec.id, ec.name, ec.capacity,
@@ -811,6 +880,7 @@ async function fetchEventHubSummary(
     checked_in_count: Number(stats?.checked_in_count ?? 0),
     revenue_cents: Number(stats?.revenue_cents ?? 0),
     waitlist_count: Number(stats?.waitlist_count ?? 0),
+    finance: finance as EventFinanceSummary | undefined,
     categories: categories.map((row) => ({
       id: row.id,
       name: row.name,
@@ -1796,6 +1866,14 @@ function mountEventHubRoutes(
         eventId,
         hubHelpers.getStripeClient?.() ?? null,
       );
+      // Event-wide money (net income) only for admins and owner / organizer / finance members.
+      if (req.auth?.actor === "organizer") {
+        const role =
+          req.auth.organizerId != null
+            ? await getOrganizerMemberRole(pool, req.auth.id, req.auth.organizerId)
+            : null;
+        if (!role || !canOrganizerViewAllPayments(role)) delete summary.finance;
+      }
       res.json({ summary });
     },
   );

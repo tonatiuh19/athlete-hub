@@ -2462,9 +2462,9 @@
           "phone": "Teléfono",
           "date_of_birth": "Fecha de nacimiento",
           "gender": "Género",
-          "shirt_size": "Talla de playera",
+          "shirt_size": "Talla",
           "category": "Tipo de boleto",
-          "status": "Estado",
+          "status": "Estatus de inscripción",
           "total_mxn": "Total (MXN)",
           "price_mxn": "Inscripción (MXN)",
           "fee_mxn": "Cargo por servicio (MXN)",
@@ -3222,6 +3222,31 @@
         "event_start_before_registration_close": "El evento no puede empezar antes del cierre de inscripciones ({{at}}).",
         "event_start_before_category_close": "El evento no puede empezar antes de que cierre la etapa «{{category}}» ({{at}}).",
         "event_start_excludes_registrants": "Con la nueva fecha, {{count}} inscritos de «{{category}}» quedarían fuera del rango de edad."
+      }
+    },
+    "eventFinance": {
+      "title": "Dinero",
+      "collected_one": "Cobrado ({{count}} pago)",
+      "collected_other": "Cobrado ({{count}} pagos)",
+      "net": "Neto para ti",
+      "gross": "Total cobrado (incluye reembolsos)",
+      "refunded_one": "Reembolsado ({{count}} pago)",
+      "refunded_other": "Reembolsado ({{count}} pagos)",
+      "tribooFee": "Comisión Triboo (con IVA)",
+      "processorFee": "Procesamiento de pago (tarjeta/OXXO, con IVA)",
+      "viewDetail": "Ver detalle",
+      "stripeNote": "Calculado con los pagos reales de este evento. En Stripe verás lo mismo filtrando los pagos de este evento (el saldo de la cuenta junta todos tus eventos y baja con cada depósito). Stripe no devuelve la comisión de procesamiento de los reembolsos; las ventas manuales no pasan por Stripe.",
+      "unpaid_one": "{{count}} inscripción confirmada no tiene un pago asociado. Revísala con el comprador.",
+      "unpaid_other": "{{count}} inscripciones confirmadas no tienen un pago asociado. Revísalas con el comprador.",
+      "unpaidIds": "IDs de inscripción: {{ids}}",
+      "methods": {
+        "card": "Tarjeta",
+        "oxxo": "OXXO",
+        "spei": "SPEI",
+        "customer_balance": "SPEI",
+        "mercadopago": "Mercado Pago",
+        "other": "Otro",
+        "manual": "Venta manual"
       }
     }
   },
@@ -4651,6 +4676,7 @@
       "organizerSuspended": "Esta organización está suspendida. Contacta a soporte de Triboo Sport para recuperar el acceso.",
       "organizerArchived": "Esta organización fue archivada y ya no tiene acceso. Contacta a soporte de Triboo Sport.",
       "discountCodeInUse": "Este código se está usando en otra compra en este momento. Intenta de nuevo en unos minutos.",
+      "checkoutAlreadyPaid": "Esta compra ya fue pagada. Inicia una nueva compra para inscribir a alguien más.",
       "registrationAnswersInvalid": "Algunas respuestas de inscripción no son válidas. Revisa los campos marcados.",
       "profileChangeBreaksEligibility": "Este cambio te dejaría fuera de una inscripción que ya tienes. Contacta al organizador del evento para cambiar primero tu categoría."
     },

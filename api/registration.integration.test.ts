@@ -186,6 +186,21 @@ describe("HTTP smoke: registration checkout & confirm ($0 mock)", () => {
     expect(res.status).toBe(401);
   });
 
+  it("free single: calling checkout twice with the same ID (double click / back) still confirms", async () => {
+    const { app, authHeader } = await mountRegistrationScenario(seeds.freeOpen());
+    const body = { categoryId: SCENARIO.categoryId, fieldValues: {}, idempotencyKey: "idem-free-twice" };
+    const a = await request(app).post(`/api/events/${SCENARIO.slug}/register/checkout`).set("Authorization", authHeader).send(body);
+    const b = await request(app).post(`/api/events/${SCENARIO.slug}/register/checkout`).set("Authorization", authHeader).send(body);
+    expect(a.status).toBe(200);
+    expect(b.status).toBe(200);
+    expect(b.body.paymentPublicUuid).toBe(a.body.paymentPublicUuid);
+    const confirm = await request(app)
+      .post(`/api/events/${SCENARIO.slug}/register/confirm`)
+      .set("Authorization", authHeader)
+      .send({ paymentPublicUuid: b.body.paymentPublicUuid });
+    expect(confirm.body.success).toBe(true);
+  });
+
   it("confirm is idempotent when payment already linked to registration", async () => {
     const { app, authHeader } = await mountRegistrationScenario(seeds.freeOpen());
 

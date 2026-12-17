@@ -1,3 +1,4 @@
+import type { EventFinanceSummary } from "./eventFinance";
 /**
  * Shared types between client and server
  */
@@ -1739,9 +1740,12 @@ export interface StaffEventHubSummary {
   pending_count: number;
   cancelled_count: number;
   checked_in_count: number;
+  /** Sum of confirmed registrations' prices (legacy "Ingresos"); prefer `finance`. */
   revenue_cents: number;
   waitlist_count: number;
   categories: StaffEventCategorySummary[];
+  /** Money overview from real payments (reconciles with Stripe). */
+  finance?: EventFinanceSummary;
   has_paid_categories?: boolean;
   payments_available?: boolean;
 }
