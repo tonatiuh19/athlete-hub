@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
-import { Navigate, Outlet, useParams } from "react-router-dom";
+import { Navigate, Outlet, useLocation, useParams } from "react-router-dom";
 import { X } from "lucide-react";
 import { EventConsoleChromeProvider } from "@/components/staff/event-console/EventConsoleChromeContext";
 import { EventConsoleProvider } from "@/components/staff/event-console/EventConsoleContext";
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { useEnsureStaffEventDetail } from "@/hooks/useEnsureStaffEventDetail";
 import { useAppSelector } from "@/store/hooks";
 import { StaffPageSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
+import EventOverviewSkeleton from "@/components/staff/event-console/EventOverviewSkeleton";
 import { prefetchEventConsoleSections } from "@/routes/eventConsoleSections";
 
 export default function EventConsoleLayout() {
@@ -99,7 +100,7 @@ export default function EventConsoleLayout() {
 
             <div className="min-w-0 flex-1 px-4 py-4 md:px-6 md:py-5 max-w-[1600px] w-full mx-auto">
               {/* Own boundary: a section loading must never replace the sidebar / header. */}
-              <Suspense fallback={<StaffPageSkeleton variant="default" className="py-2" />}>
+              <Suspense fallback={<EventConsoleSectionFallback />}>
                 <Outlet />
               </Suspense>
             </div>
@@ -109,4 +110,11 @@ export default function EventConsoleLayout() {
       </EventConsoleNavigationGuardProvider>
     </EventConsoleProvider>
   );
+}
+
+/** Section placeholder while its code downloads: Resumen gets its own shape, others the generic page. */
+function EventConsoleSectionFallback() {
+  const { pathname } = useLocation();
+  if (/\/overview\/?$/.test(pathname)) return <EventOverviewSkeleton />;
+  return <StaffPageSkeleton variant="default" className="py-2" />;
 }

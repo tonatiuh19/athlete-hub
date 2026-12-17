@@ -24,10 +24,7 @@ import StaffPaidEventPayoutAlert, {
 } from "@/components/staff/StaffPaidEventPayoutAlert";
 import StaffStatusBadge from "@/components/staff/StaffStatusBadge";
 import EventCreateStepPublish from "@/components/staff/event-create/EventCreateStepPublish";
-import {
-  StaffStatsCardsSkeleton,
-  StaffTableSkeleton,
-} from "@/components/staff/skeletons/StaffSkeletons";
+import { StaffTableSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import {
@@ -53,6 +50,7 @@ import { isStaffSimulationsEnabled } from "@/utils/staffFeatureFlags";
 import type { StaffRole } from "@shared/api";
 import { cn } from "@/lib/utils";
 import EventOverviewDashboard from "@/components/staff/event-console/EventOverviewDashboard";
+import EventOverviewSkeleton from "@/components/staff/event-console/EventOverviewSkeleton";
 
 const simulationsEnabled = isStaffSimulationsEnabled();
 const OPS_TABS = new Set(["registrations", "waitlist", "checkin"]);
@@ -82,7 +80,6 @@ export default function StaffEventHub() {
   const {
     eventHubSummary,
     waitlistEntries,
-    loadingEventHubSummary,
     loadingWaitlist,
     eventHubSummaryError,
     waitlistError,
@@ -154,8 +151,8 @@ export default function StaffEventHub() {
   );
 
   const overviewBody =
-    loadingEventHubSummary && !summary ? (
-      <StaffStatsCardsSkeleton />
+    (!summary || !event) && !loadError ? (
+      <EventOverviewSkeleton withFinance={canAccessEventConsoleSection("cobros", accessCtx)} />
     ) : summary && event ? (
       <EventOverviewDashboard
         eventId={eventId}

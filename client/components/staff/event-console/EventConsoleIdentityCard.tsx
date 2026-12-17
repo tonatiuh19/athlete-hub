@@ -5,6 +5,7 @@ import EventConsoleVistaPreviaButton from "@/components/staff/event-console/Even
 import { daysUntilEvent } from "@/utils/eventOverview";
 import { getDateFnsLocale } from "@/utils/dateLocale";
 import { cn } from "@/lib/utils";
+import { EventConsoleIdentityCardSkeleton } from "./EventOverviewSkeleton";
 import { eventSubdomainUrl } from "@/utils/eventPublicLinks";
 
 export interface ConsoleIdentityEvent {
@@ -38,6 +39,8 @@ export default function EventConsoleIdentityCard({ event }: { event?: ConsoleIde
   ]
     .filter(Boolean)
     .join(" · ");
+
+  if (!event?.title) return <EventConsoleIdentityCardSkeleton />;
 
   return (
     <div
