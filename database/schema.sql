@@ -1389,7 +1389,7 @@ CREATE TABLE `registration_orders` (
   UNIQUE KEY `uk_registration_orders_public_uuid` (`public_uuid`),
   KEY `idx_registration_orders_event` (`event_id`),
   KEY `idx_registration_orders_purchaser` (`purchaser_athlete_id`),
-  KEY `idx_registration_orders_payment` (`payment_id`),
+  UNIQUE KEY `uk_registration_orders_payment` (`payment_id`),
   CONSTRAINT `fk_registration_orders_event` FOREIGN KEY (`event_id`) REFERENCES `events` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_registration_orders_purchaser` FOREIGN KEY (`purchaser_athlete_id`) REFERENCES `athletes` (`id`),
   CONSTRAINT `fk_registration_orders_payment` FOREIGN KEY (`payment_id`) REFERENCES `payments` (`id`) ON DELETE SET NULL,

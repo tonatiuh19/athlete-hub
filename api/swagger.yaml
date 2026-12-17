@@ -4662,8 +4662,9 @@ paths:
         (`{ id, name, reason }`, first 50; reason `payment_reused` = the group order was confirmed
         with a charge that already paid an earlier order, `payment_missing` = no successful charge)
         and oxxo_pending (`{ count, amount_cents, next_expires_at }`: OXXO vouchers issued and not
-        paid yet, within their 3-day validity, excluding buyers who later paid another way; these
-        have no registration until paid). The organizer variant
+        paid yet: only vouchers Stripe really issued, i.e. with an unexpired payment_capacity_holds
+        row, so expired vouchers and OXXO checkouts that never generated a voucher are excluded;
+        these have no registration until paid). The organizer variant
         (`/organizer/events/{eventId}/summary`) omits `finance` unless the member role is
         owner, organizer or finance. `revenue_cents` (sum of confirmed registration prices) is kept
         for compatibility. `summary.daily_registrations` lists confirmed registrations per day
@@ -5133,7 +5134,15 @@ paths:
       summary: Stripe webhook handler (Connect + payments)
       description: |
         Verifies Stripe signature, deduplicates by `stripe_event_id`, and handles
-        `payment_intent.succeeded` and `account.updated`. Other event types are marked ignored.
+        `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.canceled`,
+        `payment_intent.requires_action` (OXXO/SPEI voucher hold), `account.updated`,
+        `account.application.deauthorized`, and refunds/disputes made outside Triboo:
+        `charge.refunded` (full refund → payment and its registration(s) refunded, spots freed,
+        group order refunded; partial → payment `partially_refunded`, runner kept),
+        `charge.dispute.created` (payment flagged `failure_code = disputed`, runner kept) and
+        `charge.dispute.closed` (lost → same as a full refund; won → flag cleared). Reversals are
+        idempotent: an in-app refund and its own `charge.refunded` never free a spot twice.
+        Other event types are marked ignored.
       parameters:
         - name: stripe-signature
           in: header

@@ -1,4 +1,5 @@
 import { createAsyncThunk, createSlice, type PayloadAction } from "@reduxjs/toolkit";
+import { CHECKOUT_ALREADY_PAID } from "@/store/slices/groupRegistrationCheckoutSlice";
 import { extractApiErrorMessage } from "@/utils/apiError";
 import api, { athleteAuthHeaders } from "@/lib/api";
 import { shouldInvalidateCheckoutForDiscount } from "@/utils/registrationCheckoutDiscount";
@@ -183,13 +184,13 @@ export const createRegistrationCheckout = createAsyncThunk<
   },
   { rejectValue: string | { code?: string; message: string } }
 >("registrationCheckout/createCheckout", async (payload, { rejectWithValue }) => {
-  try {
-    const { data } = await api.post<RegistrationCheckoutResponse>(
+  const post = (idempotencyKey: string) =>
+    api.post<RegistrationCheckoutResponse>(
       `/events/${payload.slug}/register/checkout`,
       {
         categoryId: payload.categoryId,
         fieldValues: payload.fieldValues,
-        idempotencyKey: payload.idempotencyKey,
+        idempotencyKey,
         waiverSignatures: payload.waiverSignatures,
         waiverId: payload.waiverId,
         waiverSignature: payload.waiverSignature,
@@ -202,7 +203,18 @@ export const createRegistrationCheckout = createAsyncThunk<
       },
       athleteRequest,
     );
-    return data;
+  try {
+    try {
+      const { data } = await post(payload.idempotencyKey);
+      return data;
+    } catch (first: unknown) {
+      // The checkout ID belongs to a payment already in flight for a different cart (an issued
+      // OXXO voucher, or a charge whose webhook is pending): start a fresh checkout once.
+      const code = (first as { response?: { data?: { code?: string } } })?.response?.data?.code;
+      if (code !== CHECKOUT_ALREADY_PAID) throw first;
+      const { data } = await post(crypto.randomUUID());
+      return data;
+    }
   } catch (e: unknown) {
     const err = e as {
       response?: { status?: number; data?: { error?: string; code?: string } };

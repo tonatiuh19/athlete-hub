@@ -3514,7 +3514,7 @@
         "noTeams": "Add a Club or Team question to the form to see teams."
       },
       "attentionDetail": {
-        "unpaidReused": "The buyer reused the charge from an earlier order, so this order was never charged. Contact the buyer to collect it or cancel it.",
+        "unpaidReused": "A system error confirmed this order without charging it. Triboo has already fixed the error; the payment still needs to be completed, or the registration cancelled.",
         "unpaid": "They're confirmed, but the payment failed or was never completed.",
         "oxxoExpires": "Not collected yet. The first voucher expires {{when}}; the registration is created once it's paid at the store.",
         "more_one": "and {{count}} more",

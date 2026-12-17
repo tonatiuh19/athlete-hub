@@ -8,7 +8,6 @@ import {
   buildEventFinanceSummary,
   type EventFinanceSummary,
   type EventFinanceTotalsRow,
-  OXXO_VOUCHER_DAYS,
 } from "../shared/eventFinance.js";
 import {
   ORGANIZER_BLOCKED_STATUSES,
@@ -829,20 +828,23 @@ export async function fetchEventFinanceSummary(
      ORDER BY r.id`,
     [eventId],
   );
-  // OXXO vouchers still payable: registrations are only created once the voucher is paid, so these
-  // never show up as pending registrations. A voucher is ignored once it has expired or when the
-  // same buyer later paid this event another way (they switched to card).
+  // OXXO vouchers still payable. Registrations only exist once a voucher is paid, so these never
+  // show up as pending registrations. A voucher counts only once Stripe really issued it: that is
+  // when checkout writes payment_capacity_holds with the voucher's own expiry. (payments.status
+  // 'processing' alone just means a PaymentIntent was created — the runner may never have
+  // generated the voucher.) Expired vouchers drop out with their hold.
   const [[oxxo]] = await pool.query<RowDataPacket[]>(
-    `SELECT COUNT(*) AS count, COALESCE(SUM(p.amount_cents), 0) AS amount_cents,
-            MIN(DATE_ADD(p.created_at, INTERVAL ${OXXO_VOUCHER_DAYS} DAY)) AS next_expires_at
-     FROM payments p
-     WHERE p.event_id = ? AND p.payment_method_type = 'oxxo'
-       AND p.status IN ('pending', 'processing') AND COALESCE(p.is_simulation, 0) = 0
-       AND p.created_at > UTC_TIMESTAMP() - INTERVAL ${OXXO_VOUCHER_DAYS} DAY
-       AND NOT EXISTS (
-         SELECT 1 FROM payments p2
-         WHERE p2.event_id = p.event_id AND p2.athlete_id = p.athlete_id AND p2.id > p.id
-           AND p2.status IN ('succeeded', 'partially_refunded'))`,
+    `SELECT COUNT(*) AS count, COALESCE(SUM(v.amount_cents), 0) AS amount_cents,
+            MIN(v.expires_at) AS next_expires_at
+     FROM (
+       SELECT p.id, p.amount_cents, MIN(h.expires_at) AS expires_at
+       FROM payments p
+       JOIN payment_capacity_holds h ON h.payment_id = p.id
+       WHERE p.event_id = ? AND p.payment_method_type = 'oxxo'
+         AND p.status IN ('pending', 'processing') AND COALESCE(p.is_simulation, 0) = 0
+         AND h.expires_at > UTC_TIMESTAMP()
+       GROUP BY p.id, p.amount_cents
+     ) v`,
     [eventId],
   );
   return buildEventFinanceSummary(

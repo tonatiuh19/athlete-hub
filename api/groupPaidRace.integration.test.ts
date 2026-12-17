@@ -69,6 +69,14 @@ describe("paid group: editing participants with the same checkout ID", () => {
     expect(JSON.stringify(pay.metadata_json)).toContain("editada@test.local");
   });
 
+  it("issued voucher / 3DS still open (requires_action) with other people → 409, never re-pointed", async () => {
+    const { first, edited, db } = await startPaidGroup("requires_action");
+    expect(first.status).toBe(200);
+    expect(edited.status).toBe(409);
+    const pay = db.payments.find((p) => p.public_uuid === first.body.paymentPublicUuid)!;
+    expect(JSON.stringify(pay.metadata_json)).toContain("original@test.local");
+  });
+
   it("row already 'processing' (voucher / transfer in flight) with other people → 409, untouched", async () => {
     const { first, edited, db } = await startPaidGroup("requires_action", "processing");
     expect(first.status).toBe(200);

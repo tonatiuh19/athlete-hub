@@ -3806,6 +3806,17 @@ async function processPaymentRefund(opts: {
   try {
     await conn.beginTransaction();
 
+    // The provider's own webhook (charge.refunded) may have mirrored this refund already, in
+    // the seconds between the refund call above and this transaction: don't free spots twice.
+    const [[lockedPay]] = await conn.query<RowDataPacket[]>(
+      "SELECT status FROM payments WHERE id = ? FOR UPDATE",
+      [opts.paymentId],
+    );
+    if (String(lockedPay?.status ?? "") === "refunded") {
+      await conn.commit();
+      return;
+    }
+
     await conn.query<ResultSetHeader>(
       `INSERT INTO payment_refunds (
          payment_id, amount_cents, currency, reason, status, provider, stripe_refund_id,
@@ -3933,53 +3944,70 @@ async function processPaymentRefund(opts: {
 }
 
 /**
- * Mark an already-succeeded MP payment as refunded/charged-back without calling MP again
- * (webhook already observed the terminal status on Mercado Pago).
+ * Money that went back OUTSIDE Triboo (Stripe dashboard refund, lost dispute, Mercado Pago
+ * refund/charge-back seen by its webhook): mirror it without calling the provider again —
+ * payment refunded, its registrations refunded, spots freed, group order refunded.
+ * Idempotent and race-safe: the payment row is locked and an already-refunded payment is left
+ * alone, so an in-app refund and its own webhook never free the same spots twice.
  */
-async function applyExternalMpPaymentReversal(opts: {
+async function applyExternalPaymentReversal(opts: {
   paymentId: number;
-  reason: string;
-  mpStatus: string;
-}): Promise<void> {
-  const [[pay]] = await pool.query<RowDataPacket[]>(
-    `SELECT id, registration_id, status, amount_cents, currency, provider
-     FROM payments WHERE id = ? LIMIT 1`,
-    [opts.paymentId],
-  );
-  if (!pay) return;
-  if (pay.status === "refunded" || pay.status === "partially_refunded") return;
-  if (pay.provider !== "mercadopago") return;
-
+  provider: "stripe" | "mercadopago";
+  /** Stored on payment_refunds.reason. */
+  refundReason: string;
+  /** Stored on registration_status_history.reason. */
+  historyReason: string;
+  stripeRefundId?: string | null;
+}): Promise<boolean> {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    const paymentStatus =
-      opts.mpStatus === "charged_back" ? "refunded" : "refunded";
+    const [[pay]] = await conn.query<RowDataPacket[]>(
+      `SELECT id, registration_id, status, amount_cents, currency, provider
+       FROM payments WHERE id = ? LIMIT 1 FOR UPDATE`,
+      [opts.paymentId],
+    );
+    if (
+      !pay ||
+      pay.provider !== opts.provider ||
+      !["succeeded", "partially_refunded"].includes(String(pay.status))
+    ) {
+      await conn.rollback();
+      return false;
+    }
     await conn.query<ResultSetHeader>(
       `INSERT INTO payment_refunds (
-         payment_id, amount_cents, currency, reason, status, provider,
+         payment_id, amount_cents, currency, reason, status, provider, stripe_refund_id,
          mercadopago_refund_id, requested_by_type, requested_by_id, processed_at
-       ) VALUES (?,?,?,?,'succeeded','mercadopago',?,'system',NULL,NOW())`,
+       ) VALUES (?,?,?,?,'succeeded',?,?,NULL,'system',NULL,NOW())`,
       [
         opts.paymentId,
         Number(pay.amount_cents) || 0,
         pay.currency || "MXN",
-        `mp_webhook:${opts.mpStatus}:${opts.reason}`.slice(0, 500),
-        null,
+        opts.refundReason.slice(0, 500),
+        opts.provider,
+        opts.stripeRefundId ?? null,
       ],
     );
-    await conn.query<ResultSetHeader>(
-      "UPDATE payments SET status = ? WHERE id = ?",
-      [paymentStatus, opts.paymentId],
-    );
+    await conn.query<ResultSetHeader>("UPDATE payments SET status = 'refunded' WHERE id = ?", [
+      opts.paymentId,
+    ]);
 
-    if (pay.registration_id) {
-      const [[reg]] = await conn.query<RowDataPacket[]>(
-        `SELECT id, status, event_category_id, schedule_wave_id
-         FROM registrations WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
-        [pay.registration_id],
-      );
-      if (reg && reg.status === "confirmed") {
+    const [regs] = pay.registration_id
+      ? await conn.query<RowDataPacket[]>(
+          `SELECT id, status, event_category_id, schedule_wave_id
+           FROM registrations WHERE id = ? AND deleted_at IS NULL`,
+          [pay.registration_id],
+        )
+      : await conn.query<RowDataPacket[]>(
+          `SELECT r.id, r.status, r.event_category_id, r.schedule_wave_id
+           FROM registrations r
+           JOIN registration_orders o ON o.id = r.order_id
+           WHERE o.payment_id = ? AND r.deleted_at IS NULL`,
+          [opts.paymentId],
+        );
+    for (const reg of regs) {
+      if (reg.status === "confirmed") {
         await conn.query<ResultSetHeader>(
           "UPDATE event_categories SET sold_count = GREATEST(0, sold_count - 1) WHERE id = ?",
           [reg.event_category_id],
@@ -3992,67 +4020,47 @@ async function applyExternalMpPaymentReversal(opts: {
             [reg.schedule_wave_id],
           );
         }
-        await conn.query<ResultSetHeader>(
-          "UPDATE registrations SET status = 'refunded' WHERE id = ?",
-          [reg.id],
-        );
+      }
+      if (reg.status !== "refunded" && reg.status !== "cancelled") {
+        await conn.query<ResultSetHeader>("UPDATE registrations SET status = 'refunded' WHERE id = ?", [
+          reg.id,
+        ]);
         await conn.query<ResultSetHeader>(
           `INSERT INTO registration_status_history (
              registration_id, from_status, to_status, actor_type, actor_id, reason
            ) VALUES (?,?,?,'system',NULL,?)`,
-          [reg.id, reg.status, "refunded", `Mercado Pago ${opts.mpStatus}`],
-        );
-      }
-    } else {
-      const [groupRegs] = await conn.query<RowDataPacket[]>(
-        `SELECT r.id, r.status, r.event_category_id, r.schedule_wave_id
-         FROM registrations r
-         JOIN registration_orders o ON o.id = r.order_id
-         WHERE o.payment_id = ? AND r.deleted_at IS NULL`,
-        [opts.paymentId],
-      );
-      for (const reg of groupRegs) {
-        if (reg.status === "confirmed") {
-          await conn.query<ResultSetHeader>(
-            "UPDATE event_categories SET sold_count = GREATEST(0, sold_count - 1) WHERE id = ?",
-            [reg.event_category_id],
-          );
-          if (reg.schedule_wave_id) {
-            await conn.query<ResultSetHeader>(
-              `UPDATE event_schedule_waves
-               SET registered_count = GREATEST(0, registered_count - 1)
-               WHERE id = ?`,
-              [reg.schedule_wave_id],
-            );
-          }
-        }
-        if (reg.status !== "refunded" && reg.status !== "cancelled") {
-          await conn.query<ResultSetHeader>(
-            "UPDATE registrations SET status = 'refunded' WHERE id = ?",
-            [reg.id],
-          );
-          await conn.query<ResultSetHeader>(
-            `INSERT INTO registration_status_history (
-               registration_id, from_status, to_status, actor_type, actor_id, reason
-             ) VALUES (?,?,?,'system',NULL,?)`,
-            [reg.id, reg.status, "refunded", `Mercado Pago ${opts.mpStatus}`],
-          );
-        }
-      }
-      if (groupRegs.length > 0) {
-        await conn.query<ResultSetHeader>(
-          `UPDATE registration_orders SET status = 'refunded' WHERE payment_id = ?`,
-          [opts.paymentId],
+          [reg.id, reg.status, "refunded", opts.historyReason.slice(0, 255)],
         );
       }
     }
+    if (!pay.registration_id && regs.length > 0) {
+      await conn.query<ResultSetHeader>(
+        `UPDATE registration_orders SET status = 'refunded' WHERE payment_id = ?`,
+        [opts.paymentId],
+      );
+    }
     await conn.commit();
+    return true;
   } catch (err) {
     await conn.rollback();
     throw err;
   } finally {
     conn.release();
   }
+}
+
+/** Mercado Pago webhook saw a refund / charge-back on a succeeded payment. */
+async function applyExternalMpPaymentReversal(opts: {
+  paymentId: number;
+  reason: string;
+  mpStatus: string;
+}): Promise<void> {
+  await applyExternalPaymentReversal({
+    paymentId: opts.paymentId,
+    provider: "mercadopago",
+    refundReason: `mp_webhook:${opts.mpStatus}:${opts.reason}`,
+    historyReason: `Mercado Pago ${opts.mpStatus}`,
+  });
 }
 
 function parseFieldOptions(raw: unknown): string[] {
@@ -4721,26 +4729,52 @@ async function refundOrphanSucceededPayment(
     );
     return;
   }
-  const piId = (pay.stripe_payment_intent_id as string | null) || pi.id;
+  // Refund the charge that actually succeeded. The row may point at a newer PaymentIntent (the
+  // checkout was revived after this one was created); refunding the stored one would refund the
+  // payment of a different, confirmed purchase.
+  const storedPiId = (pay.stripe_payment_intent_id as string | null) ?? null;
+  const rowBelongsToThisCharge = !storedPiId || storedPiId === pi.id;
   try {
-    const isSim = Number(pay.is_simulation) === 1;
-    const stripe = stripeClientForSimulation(isSim);
-    if (piId && stripe) {
-      await stripe.refunds.create({ payment_intent: piId });
+    if (pay.provider === "mercadopago") {
+      if (!pay.mercadopago_payment_id) throw new Error("Mercado Pago payment id missing");
+      await refundMercadoPagoPayment({
+        pool,
+        organizerId: Number(pay.organizer_id),
+        mpPaymentId: String(pay.mercadopago_payment_id),
+      });
+    } else if (requiresManualRefund(pay.payment_method_type as string | null)) {
+      // OXXO / SPEI money can't go back through Stripe automatically.
+      throw new Error("manual_refund_required");
+    } else {
+      const stripe = stripeClientForSimulation(Number(pay.is_simulation) === 1);
+      if (!stripe) throw new Error("Stripe unavailable");
+      await stripe.refunds.create({ payment_intent: pi.id });
+    }
+    if (rowBelongsToThisCharge) {
       await pool.query<ResultSetHeader>(
         "UPDATE payments SET status = 'refunded' WHERE id = ? AND registration_id IS NULL",
         [paymentId],
       );
-      console.error("[registration] auto-refunded orphan payment", {
-        paymentId,
-        reason,
-      });
     }
-  } catch (err) {
-    console.error("[registration] orphan payment refund failed:", err, {
+    console.error("[registration] auto-refunded orphan payment", {
       paymentId,
+      paymentIntentId: pi.id,
       reason,
     });
+  } catch (err) {
+    // Money was taken and no registration exists: never leave that only in a log line.
+    console.error("[registration] orphan payment needs a manual refund:", err, {
+      paymentId,
+      paymentIntentId: pi.id,
+      reason,
+    });
+    await pool
+      .query<ResultSetHeader>(
+        `UPDATE payments SET failure_code = 'needs_manual_refund', failure_message = ?
+         WHERE id = ?`,
+        [`${reason} · ${pi.id}`.slice(0, 500), paymentId],
+      )
+      .catch(() => undefined);
   }
 }
 
@@ -5434,9 +5468,30 @@ async function finalizeRegistrationInTransaction(
         }
 
         const pay = payRows[0];
+        // Orders this payment already confirmed (groups never set pay.registration_id). Locking
+        // (current) read for the same TiDB snapshot reason as the single replay check below.
+        const [confirmedOrdersForPay] = await conn.query<RowDataPacket[]>(
+          `SELECT id, public_uuid FROM registration_orders
+           WHERE payment_id = ? AND status = 'confirmed'
+           FOR UPDATE`,
+          [pay.id],
+        );
 
         const failFinalize = async (error: string): Promise<FinalizeOutcome> => {
           await conn.rollback();
+          if (confirmedOrdersForPay.length > 0) {
+            // This charge already paid a confirmed order: it is never refunded from here, whatever
+            // failed on this replay (window closed since, metadata changed, amount edited…).
+            console.error(
+              `[finalize] payment ${pay.id} paid order ${confirmedOrdersForPay
+                .map((o) => o.id)
+                .join(",")}; not refunding after: ${error}`,
+            );
+            return {
+              result: { success: false, error, code: "checkout_already_paid" },
+              followUp: NO_FOLLOW_UP,
+            };
+          }
           return {
             result: { success: false, error },
             // Refund (Stripe call) only after the connection is released.
@@ -5504,12 +5559,7 @@ async function finalizeRegistrationInTransaction(
           // One payment pays for exactly one order. If this payment already confirmed a different
           // order, the metadata was re-pointed at a new group after the charge: never create a
           // second (unpaid) order, and never refund — the charge belongs to the first order.
-          const [paidOrders] = await conn.query<RowDataPacket[]>(
-            `SELECT id, public_uuid FROM registration_orders
-             WHERE payment_id = ? AND status = 'confirmed'
-             FOR UPDATE`,
-            [pay.id],
-          );
+          const paidOrders = confirmedOrdersForPay;
           if (
             paidOrders.some((o) => String(o.public_uuid) !== String(meta.orderPublicUuid))
           ) {
@@ -5528,54 +5578,58 @@ async function finalizeRegistrationInTransaction(
               followUp: NO_FOLLOW_UP,
             };
           }
-          const [[groupEventWindow]] = await conn.query<RowDataPacket[]>(
-            `SELECT start_date, end_date, registration_opens_at, registration_closes_at
-             FROM events WHERE id = ? LIMIT 1`,
-            [pay.event_id],
-          );
-          const categoryIds = [
-            ...new Set(
-              (meta.lineItems ?? [])
-                .map((li) => Number(li.categoryId))
-                .filter((id) => Number.isFinite(id) && id > 0),
-            ),
-          ];
-          if (categoryIds.length === 0) {
-            return failFinalize("Invalid group checkout categories");
-          }
-          const placeholders = categoryIds.map(() => "?").join(", ");
-          const [categoryWindows] = await conn.query<RowDataPacket[]>(
-            `SELECT id, registration_opens_at, registration_closes_at
-             FROM event_categories
-             WHERE event_id = ? AND id IN (${placeholders})`,
-            [pay.event_id, ...categoryIds],
-          );
-          const byId = new Map(
-            categoryWindows.map((c) => [Number(c.id), c] as const),
-          );
-          for (const categoryId of categoryIds) {
-            const cat = byId.get(categoryId);
-            if (!cat) {
-              return failFinalize("Category not found for group checkout");
-            }
-            const groupWindowErr = getRegistrationWindowError(
-              {
-                registration_opens_at: (groupEventWindow?.registration_opens_at ??
-                  null) as string | null,
-                registration_closes_at: (groupEventWindow?.registration_closes_at ??
-                  null) as string | null,
-                start_date: (groupEventWindow?.start_date as string | null) ?? null,
-                end_date: (groupEventWindow?.end_date as string | null) ?? null,
-              },
-              await tierAdjustedCategoryWindow(conn, categoryId, {
-                registration_opens_at:
-                  (cat.registration_opens_at as string | null) ?? null,
-                registration_closes_at:
-                  (cat.registration_closes_at as string | null) ?? null,
-              }),
+          // Replay of the order this payment already confirmed: return it as-is. Re-checking the
+          // registration window here would fail once registration closes and refund a paid order.
+          if (paidOrders.length === 0) {
+            const [[groupEventWindow]] = await conn.query<RowDataPacket[]>(
+              `SELECT start_date, end_date, registration_opens_at, registration_closes_at
+               FROM events WHERE id = ? LIMIT 1`,
+              [pay.event_id],
             );
-            if (groupWindowErr) {
-              return failFinalize(groupWindowErr.error);
+            const categoryIds = [
+              ...new Set(
+                (meta.lineItems ?? [])
+                  .map((li) => Number(li.categoryId))
+                  .filter((id) => Number.isFinite(id) && id > 0),
+              ),
+            ];
+            if (categoryIds.length === 0) {
+              return failFinalize("Invalid group checkout categories");
+            }
+            const placeholders = categoryIds.map(() => "?").join(", ");
+            const [categoryWindows] = await conn.query<RowDataPacket[]>(
+              `SELECT id, registration_opens_at, registration_closes_at
+               FROM event_categories
+               WHERE event_id = ? AND id IN (${placeholders})`,
+              [pay.event_id, ...categoryIds],
+            );
+            const byId = new Map(
+              categoryWindows.map((c) => [Number(c.id), c] as const),
+            );
+            for (const categoryId of categoryIds) {
+              const cat = byId.get(categoryId);
+              if (!cat) {
+                return failFinalize("Category not found for group checkout");
+              }
+              const groupWindowErr = getRegistrationWindowError(
+                {
+                  registration_opens_at: (groupEventWindow?.registration_opens_at ??
+                    null) as string | null,
+                  registration_closes_at: (groupEventWindow?.registration_closes_at ??
+                    null) as string | null,
+                  start_date: (groupEventWindow?.start_date as string | null) ?? null,
+                  end_date: (groupEventWindow?.end_date as string | null) ?? null,
+                },
+                await tierAdjustedCategoryWindow(conn, categoryId, {
+                  registration_opens_at:
+                    (cat.registration_opens_at as string | null) ?? null,
+                  registration_closes_at:
+                    (cat.registration_closes_at as string | null) ?? null,
+                }),
+              );
+              if (groupWindowErr) {
+                return failFinalize(groupWindowErr.error);
+              }
             }
           }
 
@@ -10332,13 +10386,11 @@ function registerMarketplaceRoutes(app: express.Express) {
             existing.stripe_payment_intent_id &&
             stripeClientForSimulation(isSimulation)
           ) {
-            let liveStatus = "";
+            const groupStripe = stripeClientForSimulation(isSimulation)!;
+            const oldPiId = String(existing.stripe_payment_intent_id);
+            let livePi: Stripe.PaymentIntent;
             try {
-              liveStatus = (
-                await stripeClientForSimulation(isSimulation)!.paymentIntents.retrieve(
-                  String(existing.stripe_payment_intent_id),
-                )
-              ).status;
+              livePi = await groupStripe.paymentIntents.retrieve(oldPiId);
             } catch (err) {
               console.error("[checkout] group revive PI retrieve failed:", err);
               return res.status(503).json({
@@ -10346,11 +10398,29 @@ function registerMarketplaceRoutes(app: express.Express) {
                 code: "payment_setup_failed",
               });
             }
-            if (["succeeded", "processing", "requires_capture"].includes(liveStatus)) {
+            // Money taken, or a voucher / bank transfer / 3DS challenge out there that can still
+            // be paid: that PaymentIntent belongs to the old cart and can't be re-pointed.
+            const inFlight =
+              ["succeeded", "processing", "requires_capture"].includes(livePi.status) ||
+              livePi.status === "requires_action";
+            if (inFlight) {
               return res.status(409).json({
                 ...apiErrorJson(req, "checkout_already_paid"),
                 code: "checkout_already_paid",
               });
+            }
+            // Cancel it BEFORE this row forgets it, so nobody can pay the old cart later. If the
+            // cancel fails (it just succeeded, or Stripe is down), stop: never orphan a payable PI.
+            if (livePi.status !== "canceled") {
+              try {
+                await groupStripe.paymentIntents.cancel(oldPiId);
+              } catch (err) {
+                console.error("[checkout] group revive PI cancel failed:", err);
+                return res.status(409).json({
+                  ...apiErrorJson(req, "checkout_already_paid"),
+                  code: "checkout_already_paid",
+                });
+              }
             }
           }
 
@@ -11302,6 +11372,46 @@ function registerMarketplaceRoutes(app: express.Express) {
             code: "checkout_already_paid",
           });
         }
+        // Never re-point money that is already in flight at a different cart. An issued OXXO
+        // voucher (up to 3 days) or a charge whose webhook hasn't landed yet keeps the
+        // OLD cart; rewriting it would confirm the new cart with the old money, or fail finalize
+        // on an amount mismatch after the runner paid. Same rule as the group checkout: refuse,
+        // and the wizard retries once with a fresh checkout ID.
+        const singleCartChanged =
+          Number(existingPay[0].amount_cents ?? 0) !== totalCents ||
+          Number(priorMeta?.categoryId ?? 0) !== Number(checkoutMetadata.categoryId ?? 0);
+        if (singleCartChanged) {
+          // Our "processing" only means a PaymentIntent exists; whether money is taken or a
+          // voucher is out is Stripe's call, so ask it (a discount added before paying is fine).
+          let moneyInFlight = existingStatus === "succeeded";
+          if (
+            !moneyInFlight &&
+            existingPay[0].stripe_payment_intent_id &&
+            stripeClientForSimulation(isSimulation)
+          ) {
+            try {
+              const livePi = await stripeClientForSimulation(isSimulation)!.paymentIntents.retrieve(
+                String(existingPay[0].stripe_payment_intent_id),
+              );
+              moneyInFlight =
+                ["succeeded", "processing", "requires_capture"].includes(livePi.status) ||
+                livePi.status === "requires_action";
+            } catch (err) {
+              console.error("[checkout] single reuse PI retrieve failed:", err);
+              return res.status(503).json({
+                ...apiErrorJson(req, "payment_init_failed"),
+                code: "payment_setup_failed",
+              });
+            }
+          }
+          if (moneyInFlight) {
+            checkoutTrace("single-reuse-refused", { paymentPublicUuid: existingUuid, status: existingStatus });
+            return res.status(409).json({
+              ...apiErrorJson(req, "checkout_already_paid"),
+              code: "checkout_already_paid",
+            });
+          }
+        }
         checkoutTrace("existing-payment", {
           paymentPublicUuid: existingUuid,
           totalCents,
@@ -11347,19 +11457,9 @@ function registerMarketplaceRoutes(app: express.Express) {
             ],
           );
         } else {
-          await pool.query<ResultSetHeader>(
-            `UPDATE payments SET metadata_json = ?, amount_cents = ?,
-             registration_amount_cents = ?, service_fee_cents = ?
-             WHERE public_uuid = ?`,
-            [
-              metadataJson,
-              totalCents,
-              registrationAmountCents,
-              serviceFeeCents,
-              existingUuid,
-            ],
-          );
-
+          // Stripe first, database second: if Stripe refuses the new amount, the row must keep the
+          // amount the PaymentIntent really has — otherwise the charge later fails finalize on
+          // "amount mismatch" and is refunded although the runner paid.
           if (
             existingPay[0].stripe_payment_intent_id &&
             stripeClientForSimulation(isSimulation) &&
@@ -11384,8 +11484,24 @@ function registerMarketplaceRoutes(app: express.Express) {
                 "[checkout] payment intent amount update failed:",
                 err,
               );
+              return res.status(503).json({
+                ...apiErrorJson(req, "payment_init_failed"),
+                code: "payment_setup_failed",
+              });
             }
           }
+          await pool.query<ResultSetHeader>(
+            `UPDATE payments SET metadata_json = ?, amount_cents = ?,
+             registration_amount_cents = ?, service_fee_cents = ?
+             WHERE public_uuid = ?`,
+            [
+              metadataJson,
+              totalCents,
+              registrationAmountCents,
+              serviceFeeCents,
+              existingUuid,
+            ],
+          );
         }
 
         if (totalCents === 0) {
@@ -11669,7 +11785,7 @@ function registerMarketplaceRoutes(app: express.Express) {
         if (!isMysqlDuplicateEntry(err)) throw err;
         checkoutTrace("payment-insert-duplicate", { idempotencyKey });
         const [dupRows] = await pool.query<RowDataPacket[]>(
-          `SELECT public_uuid FROM payments
+          `SELECT public_uuid, status, amount_cents, metadata_json FROM payments
            WHERE idempotency_key = ? AND athlete_id = ? AND registration_id IS NULL
            LIMIT 1`,
           [idempotencyKey, athleteId],
@@ -11678,30 +11794,25 @@ function registerMarketplaceRoutes(app: express.Express) {
           ? String(dupRows[0].public_uuid)
           : "";
         if (dupUuid) {
-          // Same key submitted twice at once (double click / retry): let the first request finish
-          // creating the PaymentIntent, then resume it — never create it again here.
-          await waitForInFlightPaymentIntent(dupUuid);
-          await pool.query<ResultSetHeader>(
-            `UPDATE payments SET
-               status = 'pending',
-               failure_code = NULL,
-               failure_message = NULL,
-               metadata_json = ?,
-               amount_cents = ?,
-               registration_amount_cents = ?,
-               service_fee_cents = ?,
-               provider = ?
-             WHERE public_uuid = ? AND registration_id IS NULL
-               AND status NOT IN ('refunded', 'partially_refunded')`,
-            [
-              JSON.stringify(checkoutMetadataWithConnect),
-              totalCents,
-              registrationAmountCents,
-              serviceFeeCents,
-              checkoutRail === "mercadopago" ? "mercadopago" : "stripe",
-              dupUuid,
-            ],
+          // Same key submitted twice at once (double click / retry). Resume the first request's
+          // payment only when it is the very same cart and nothing was paid; never rewrite it
+          // (that could re-point a charge, or turn a succeeded payment back into pending).
+          const dupMeta = parseCheckoutPaymentMetadata(
+            typeof dupRows[0].metadata_json === "string"
+              ? JSON.parse(dupRows[0].metadata_json as string)
+              : dupRows[0].metadata_json,
           );
+          const sameCart =
+            Number(dupRows[0].amount_cents ?? 0) === totalCents &&
+            Number(dupMeta?.categoryId ?? 0) === Number(checkoutMetadataWithConnect.categoryId ?? 0);
+          if (!sameCart || !["pending", "processing"].includes(String(dupRows[0].status ?? ""))) {
+            return res.status(409).json({
+              ...apiErrorJson(req, "checkout_already_paid"),
+              code: "checkout_already_paid",
+            });
+          }
+          // Let the first request finish creating the PaymentIntent, then resume it.
+          await waitForInFlightPaymentIntent(dupUuid);
           const resumed = await buildCheckoutResponseForPayment(
             dupUuid,
             athleteId,
@@ -12049,24 +12160,8 @@ function registerMarketplaceRoutes(app: express.Express) {
         msiPlanMonths: planMonths,
       };
 
-      await pool.query<ResultSetHeader>(
-        `UPDATE payments SET
-           metadata_json = ?,
-           amount_cents = ?,
-           registration_amount_cents = ?,
-           service_fee_cents = ?
-         WHERE public_uuid = ? AND athlete_id = ? AND registration_id IS NULL`,
-        [
-          JSON.stringify(nextMeta),
-          totalCents,
-          registrationAmountCents,
-          serviceFeeCents,
-          paymentPublicUuid,
-          athleteId,
-        ],
-      );
-      await stampPaymentFeeSnapshot(pool, paymentPublicUuid, nextBreakdown, msiFeeContext);
-
+      // Stripe first, database second: a refused update must not leave the row with an amount
+      // the PaymentIntent doesn't have (finalize would then refund the runner's payment).
       const piId = pay.stripe_payment_intent_id
         ? String(pay.stripe_payment_intent_id)
         : "";
@@ -12095,6 +12190,24 @@ function registerMarketplaceRoutes(app: express.Express) {
           });
         }
       }
+
+      await pool.query<ResultSetHeader>(
+        `UPDATE payments SET
+           metadata_json = ?,
+           amount_cents = ?,
+           registration_amount_cents = ?,
+           service_fee_cents = ?
+         WHERE public_uuid = ? AND athlete_id = ? AND registration_id IS NULL`,
+        [
+          JSON.stringify(nextMeta),
+          totalCents,
+          registrationAmountCents,
+          serviceFeeCents,
+          paymentPublicUuid,
+          athleteId,
+        ],
+      );
+      await stampPaymentFeeSnapshot(pool, paymentPublicUuid, nextBreakdown, msiFeeContext);
 
       const resumed = await buildCheckoutResponseForPayment(
         paymentPublicUuid,
@@ -14422,6 +14535,85 @@ function registerAdminRoutes(app: express.Express) {
 // ROUTES — WEBHOOKS (Stripe direct payments; Connect account.updated)
 // ============================================================================
 
+const stripeIdOf = (v: string | { id: string } | null | undefined): string | null =>
+  !v ? null : typeof v === "string" ? v : v.id;
+
+/** Triboo payment behind a Stripe charge (destination charges live on the platform account). */
+async function findPaymentForStripeCharge(
+  chargeId: string | null,
+  paymentIntentId: string | null,
+): Promise<{ id: number; status: string } | null> {
+  if (!chargeId && !paymentIntentId) return null;
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT id, status FROM payments
+     WHERE provider = 'stripe'
+       AND ((? IS NOT NULL AND stripe_payment_intent_id = ?) OR (? IS NOT NULL AND stripe_charge_id = ?))
+     ORDER BY id DESC LIMIT 1`,
+    [paymentIntentId, paymentIntentId, chargeId, chargeId],
+  );
+  return rows[0] ? { id: Number(rows[0].id), status: String(rows[0].status) } : null;
+}
+
+/**
+ * A refund made in the Stripe dashboard (or any refund Triboo didn't start). Full refund: the
+ * registration(s) are refunded and the spots freed, exactly like an in-app refund. Partial:
+ * the payment is marked partially_refunded and the runner stays registered.
+ */
+async function handleStripeChargeRefunded(charge: Stripe.Charge): Promise<void> {
+  const pay = await findPaymentForStripeCharge(charge.id, stripeIdOf(charge.payment_intent));
+  if (!pay) return;
+  const fully = charge.refunded === true || charge.amount_refunded >= charge.amount;
+  if (fully) {
+    const applied = await applyExternalPaymentReversal({
+      paymentId: pay.id,
+      provider: "stripe",
+      refundReason: `stripe_webhook:charge.refunded:${charge.id}`,
+      historyReason: "Reembolso registrado en Stripe",
+      stripeRefundId: charge.refunds?.data?.[0]?.id ?? null,
+    });
+    if (applied) console.error("[stripe:webhook] external full refund mirrored", { paymentId: pay.id, chargeId: charge.id });
+  } else if (charge.amount_refunded > 0) {
+    await pool.query<ResultSetHeader>(
+      "UPDATE payments SET status = 'partially_refunded' WHERE id = ? AND status = 'succeeded'",
+      [pay.id],
+    );
+  }
+}
+
+/**
+ * Charge-back. Opened: flag the payment (the runner keeps the spot — disputes are often won).
+ * Lost: the money is gone, so mirror it as a refund. Won: clear the flag.
+ */
+async function handleStripeDispute(
+  type: "charge.dispute.created" | "charge.dispute.closed",
+  dispute: Stripe.Dispute,
+): Promise<void> {
+  const pay = await findPaymentForStripeCharge(stripeIdOf(dispute.charge), stripeIdOf(dispute.payment_intent));
+  if (!pay) return;
+  if (type === "charge.dispute.created") {
+    console.error("[stripe:webhook] dispute opened", { paymentId: pay.id, disputeId: dispute.id, reason: dispute.reason });
+    await pool.query<ResultSetHeader>(
+      `UPDATE payments SET failure_code = 'disputed', failure_message = ? WHERE id = ?`,
+      [`dispute ${dispute.id}: ${dispute.reason}`.slice(0, 500), pay.id],
+    );
+    return;
+  }
+  if (dispute.status === "lost") {
+    await applyExternalPaymentReversal({
+      paymentId: pay.id,
+      provider: "stripe",
+      refundReason: `stripe_webhook:dispute_lost:${dispute.id}`,
+      historyReason: "Contracargo perdido en Stripe",
+    });
+  } else if (dispute.status === "won") {
+    await pool.query<ResultSetHeader>(
+      `UPDATE payments SET failure_code = NULL, failure_message = NULL
+       WHERE id = ? AND failure_code = 'disputed'`,
+      [pay.id],
+    );
+  }
+}
+
 async function handleStripeWebhook(req: Request, res: Response) {
   const stripe = getStripeClient();
   const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET?.trim() || "";
@@ -14516,6 +14708,10 @@ async function handleStripeWebhook(req: Request, res: Response) {
       if (paymentUuid && stripeForHold) {
         await holdCapacityForIssuedAsyncPayment(stripeForHold, paymentUuid);
       }
+    } else if (event.type === "charge.refunded") {
+      await handleStripeChargeRefunded(event.data.object as Stripe.Charge);
+    } else if (event.type === "charge.dispute.created" || event.type === "charge.dispute.closed") {
+      await handleStripeDispute(event.type, event.data.object as Stripe.Dispute);
     } else if (event.type === "account.updated") {
       const account = event.data.object as Stripe.Account;
       await handleStripeAccountUpdatedWebhook(pool, account);

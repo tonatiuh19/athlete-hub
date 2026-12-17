@@ -1269,6 +1269,69 @@ export class RegistrationScenarioDb {
       return [header(0, pay ? 1 : 0), []];
     }
 
+    // --- External reversals (Stripe dashboard refunds / disputes, MP charge-backs) ---
+    if (q.startsWith("select id, status from payments where provider = 'stripe'")) {
+      const [piId, , chargeId] = params as Array<string | null>;
+      const pay = [...this.payments]
+        .reverse()
+        .find(
+          (p) =>
+            p.provider === "stripe" &&
+            ((piId != null && p.stripe_payment_intent_id === piId) ||
+              (chargeId != null && (p as PaymentRow & { stripe_charge_id?: string }).stripe_charge_id === chargeId)),
+        );
+      return [pay ? [{ id: pay.id, status: pay.status }] : [], []];
+    }
+    if (
+      q.startsWith("select id, registration_id, status, amount_cents, currency, provider from payments where id = ?") &&
+      q.endsWith("for update")
+    ) {
+      const pay = this.payments.find((p) => p.id === Number(params[0]));
+      return [pay ? [{ ...pay }] : [], []];
+    }
+    if (q.startsWith("select status from payments where id = ? for update")) {
+      const pay = this.payments.find((p) => p.id === Number(params[0]));
+      return [pay ? [{ status: pay.status }] : [], []];
+    }
+    if (q.startsWith("insert into payment_refunds") || q.startsWith("insert into registration_status_history")) {
+      return [header(0, 1), []];
+    }
+    if (q.startsWith("update payments set status = 'refunded' where id = ?")) {
+      const pay = this.payments.find((p) => p.id === Number(params[0]));
+      if (pay) pay.status = "refunded" as PaymentRow["status"];
+      return [header(0, pay ? 1 : 0), []];
+    }
+    if (q.startsWith("update payments set status = 'partially_refunded' where id = ? and status = 'succeeded'")) {
+      const pay = this.payments.find((p) => p.id === Number(params[0]) && p.status === "succeeded");
+      if (pay) pay.status = "partially_refunded" as PaymentRow["status"];
+      return [header(0, pay ? 1 : 0), []];
+    }
+    if (q.startsWith("update payments set failure_code = 'disputed'")) {
+      const pay = this.payments.find((p) => p.id === Number(params[1]));
+      if (pay) Object.assign(pay, { failure_code: "disputed", failure_message: String(params[0]) });
+      return [header(0, pay ? 1 : 0), []];
+    }
+    if (q.startsWith("update payments set failure_code = null, failure_message = null where id = ? and failure_code = 'disputed'")) {
+      const pay = this.payments.find(
+        (p) => p.id === Number(params[0]) && (p as PaymentRow & { failure_code?: string }).failure_code === "disputed",
+      );
+      if (pay) Object.assign(pay, { failure_code: null, failure_message: null });
+      return [header(0, pay ? 1 : 0), []];
+    }
+    if (q.startsWith("select id, status, event_category_id, schedule_wave_id from registrations where id = ? and deleted_at is null")) {
+      const reg = this.registrations.find((r) => r.id === Number(params[0]) && r.deleted_at == null);
+      return [reg ? [{ id: reg.id, status: reg.status, event_category_id: reg.event_category_id, schedule_wave_id: null }] : [], []];
+    }
+    if (q.startsWith("update event_categories set sold_count = greatest(0, sold_count - 1)")) {
+      // sold_count is derived from confirmed registrations in this fake.
+      return [header(0, 1), []];
+    }
+    if (q.startsWith("update registrations set status = 'refunded' where id = ?")) {
+      const reg = this.registrations.find((r) => r.id === Number(params[0]));
+      if (reg) reg.status = "refunded" as RegistrationRow["status"];
+      return [header(0, reg ? 1 : 0), []];
+    }
+
     if (q.includes("insert into stripe_webhook_events")) {
       const eventId = String(params[0]);
       if (this.webhookEvents.has(eventId)) {

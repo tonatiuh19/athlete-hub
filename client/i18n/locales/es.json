@@ -3514,7 +3514,7 @@
         "noTeams": "Agrega la pregunta Club o Equipo al formulario para ver los equipos."
       },
       "attentionDetail": {
-        "unpaidReused": "El comprador usó el cobro de un pedido anterior; este pedido nunca se cobró. Contacta al comprador para cobrarlo o cancelarlo.",
+        "unpaidReused": "Un error del sistema confirmó este pedido sin cobrarlo. Triboo ya lo corrigió; falta completar el pago o cancelar la inscripción.",
         "unpaid": "Están confirmadas, pero el pago falló o nunca se completó.",
         "oxxoExpires": "Aún no es dinero cobrado. La primera ficha vence el {{when}}; la inscripción se crea cuando se paga en tienda.",
         "more_one": "y {{count}} más",
