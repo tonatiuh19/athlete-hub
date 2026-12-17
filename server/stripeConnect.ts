@@ -26,6 +26,14 @@ import {
   type PayoutRail,
 } from "../shared/payoutRail.js";
 import type { OrganizerPayoutAccountPublic } from "../shared/api.js";
+import {
+  buildPayoutCalendar,
+  type PayoutCalendarResponse,
+  type PayoutDayEvent,
+  type PayoutInterval,
+  type PendingFunds,
+  type PayoutRow,
+} from "../shared/payoutCalendar.js";
 
 function respondStripeConnectRouteError(res: Response, err: unknown): void {
   const raw = err instanceof Error ? err.message : String(err);
@@ -1587,6 +1595,137 @@ export function registerStripeConnectRoutes(
         });
       } catch (err) {
         respondStripeConnectRouteError(res, err);
+      }
+    },
+  );
+
+  /**
+   * Deposit calendar: real Stripe payouts (last 90 days + in flight) and the pending balance by
+   * the day it is paid out, each split by event. Read-only against the connected account.
+   */
+  app.get(
+    "/api/organizer/payouts/calendar",
+    requireOrganizer,
+    async (req: AuthedRequest, res) => {
+      const organizerId = req.auth!.organizerId;
+      if (!organizerId) {
+        return res.status(403).json({ error: "Organizer context missing" });
+      }
+      const memberRole = await getOrganizerMemberRole(pool, req.auth!.id, organizerId);
+      if (!assertPayoutRole(memberRole)) {
+        return res.status(403).json({ error: "Insufficient permissions for payouts" });
+      }
+      const unavailable = (reason: NonNullable<PayoutCalendarResponse["reason"]>): PayoutCalendarResponse => ({
+        available: false,
+        reason,
+        currency: "mxn",
+        timezone: "America/Mexico_City",
+        schedule: null,
+        days: [],
+        totals: { upcoming_cents: 0, in_transit_cents: 0, paid_cents: 0 },
+        generated_at: new Date().toISOString(),
+      });
+      const row = await loadOrganizerConnectRow(pool, organizerId);
+      if (row?.payout_rail && row.payout_rail !== "stripe") return res.json(unavailable("other_rail"));
+      if (!row?.stripe_account_id) return res.json(unavailable("no_account"));
+      const stripe = getStripeClient();
+      if (!stripe) return res.json(unavailable("stripe_unavailable"));
+      const opts = { stripeAccount: row.stripe_account_id };
+
+      try {
+        const nowSec = Math.floor(Date.now() / 1000);
+        const account = await stripe.accounts.retrieve(row.stripe_account_id);
+        const sched = account.settings?.payouts?.schedule;
+        const schedule = sched
+          ? {
+              interval: (sched.interval ?? "daily") as PayoutInterval,
+              delay_days: Number(sched.delay_days ?? 0),
+              weekly_anchor: sched.weekly_anchor ?? null,
+              monthly_anchor: sched.monthly_anchor ?? null,
+            }
+          : null;
+
+        // Connected-account payment (py_) → its transfer → the platform charge we stored.
+        const platformChargeId = (bt: Stripe.BalanceTransaction): string | null => {
+          const src = bt.source;
+          if (!src || typeof src === "string") return null;
+          const transfer = (src as { source_transfer?: string | Stripe.Transfer | null }).source_transfer;
+          if (!transfer || typeof transfer === "string") return null;
+          const ch = transfer.source_transaction;
+          return typeof ch === "string" ? ch : ch?.id ?? null;
+        };
+        const expand = ["data.source.source_transfer"];
+
+        const pendingTxns: Stripe.BalanceTransaction[] = [];
+        for await (const bt of stripe.balanceTransactions.list(
+          { created: { gte: nowSec - 60 * 86_400 }, limit: 100, expand },
+          opts,
+        )) {
+          if (bt.status === "pending") pendingTxns.push(bt);
+          if (pendingTxns.length >= 2000) break;
+        }
+
+        const payouts = (
+          await stripe.payouts.list({ limit: 30, arrival_date: { gte: nowSec - 90 * 86_400 } }, opts)
+        ).data;
+        // Event split for the newest payouts only (one Stripe call each).
+        const payoutTxns = await Promise.all(
+          payouts.slice(0, 12).map((po) =>
+            stripe.balanceTransactions
+              .list({ payout: po.id, limit: 100, expand }, opts)
+              .then((r) => r.data.filter((bt) => bt.type !== "payout"))
+              .catch(() => [] as Stripe.BalanceTransaction[]),
+          ),
+        );
+
+        const chargeIds = new Set<string>();
+        for (const bt of [...pendingTxns, ...payoutTxns.flat()]) {
+          const ch = platformChargeId(bt);
+          if (ch) chargeIds.add(ch);
+        }
+        const eventByCharge = new Map<string, { event_id: number; title: string }>();
+        if (chargeIds.size > 0) {
+          const [rows] = await pool.query<RowDataPacket[]>(
+            `SELECT p.stripe_charge_id, p.event_id, e.title
+             FROM payments p JOIN events e ON e.id = p.event_id
+             WHERE p.organizer_id = ? AND p.stripe_charge_id IN (?)`,
+            [organizerId, [...chargeIds]],
+          );
+          for (const r of rows) {
+            eventByCharge.set(String(r.stripe_charge_id), { event_id: Number(r.event_id), title: String(r.title) });
+          }
+        }
+        const eventOf = (bt: Stripe.BalanceTransaction) => {
+          const ch = platformChargeId(bt);
+          return (ch && eventByCharge.get(ch)) || null;
+        };
+
+        const pending: PendingFunds[] = pendingTxns.map((bt) => {
+          const ev = eventOf(bt);
+          return { available_on: bt.available_on, net_cents: bt.net, event_id: ev?.event_id ?? null, title: ev?.title ?? null };
+        });
+        const payoutRows: PayoutRow[] = payouts.map((po, i) => {
+          const txns = payoutTxns[i];
+          const events: PayoutDayEvent[] = txns
+            ? txns.map((bt) => {
+                const ev = eventOf(bt);
+                return { event_id: ev?.event_id ?? null, title: ev?.title ?? null, amount_cents: bt.net };
+              })
+            : [];
+          return { arrival_date: po.arrival_date, amount_cents: po.amount, status: po.status, events };
+        });
+
+        res.json(
+          buildPayoutCalendar({
+            schedule,
+            pending,
+            payouts: payoutRows,
+            currency: account.default_currency ?? "mxn",
+          }),
+        );
+      } catch (err) {
+        console.error("[payouts/calendar]", err);
+        res.status(502).json({ error: "Could not load the deposit calendar", code: "payout_calendar_failed" });
       }
     },
   );

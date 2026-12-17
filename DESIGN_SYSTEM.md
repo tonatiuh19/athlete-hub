@@ -300,3 +300,14 @@ Source URLs documented in `client/constants/tribooBrand.ts`.
 - **Sender**: `<Organizer> via Triboo <eventos@triboosport.com>`, with reply-to set to the organization's email. Both are shown before sending.
 - **Progress**: large sends show a progress bar ("Enviando… X de Y") and keep going even if the organizer leaves. Scheduled notices can be cancelled from the history list.
 - **Race-day template**: warns when the race is more than 3 days away.
+
+## Deposit calendar (`PayoutDepositCalendar`)
+
+`client/components/staff/payouts/PayoutDepositCalendar.tsx`, shown on Configurar cobros above Stripe's payouts widget once the account is ready. Data: `fetchPayoutCalendar` → `GET /api/organizer/payouts/calendar`, shaped by `shared/payoutCalendar.ts`.
+
+- Totals row: next deposit in a `bg-triboo-black` tile, "Por depositar" and "Depositado (90 días)" (`text-success`).
+- Month grid (Monday first) with amounts on deposit days; tap a day for its event breakdown. Status styles: paid `success`, in transit `primary`, estimated dashed `primary/50`, failed `destructive`. Legend under the grid.
+- Mobile: the "Próximos depósitos" list comes first; the grid collapses behind "Ver calendario del mes". From `lg`, the grid and the list sit side by side.
+- Past deposits sit in a `<details>` block. Two explainers always show: how the schedule works (text depends on the schedule interval and delay) and the OXXO note.
+- Skeleton: `PayoutDepositCalendarSkeleton`. Error state has a retry button. `available=false` shows a single line explaining why.
+

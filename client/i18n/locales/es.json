@@ -598,7 +598,8 @@
       "downloadDiscountBatch": "No se pudieron descargar los códigos.",
       "publishedEditLocked": "Este evento está publicado. Para editarlo, pide a Triboo que habilite la edición de eventos publicados para tu organización.",
       "publishRequiresApproval": "Los organizadores no pueden publicar directamente. Envía el evento a aprobación.",
-      "cancelBroadcast": "No se pudo cancelar el aviso."
+      "cancelBroadcast": "No se pudo cancelar el aviso.",
+      "loadPayoutCalendar": "No pudimos cargar el calendario de depósitos."
     },
     "nav": {
       "dashboard": "Dashboard",
@@ -2900,7 +2901,69 @@
       },
       "eventuallyDueHint": "{{count}} verificación(es) adicional(es) podrían solicitarse más adelante — complétalas cuando se te indique.",
       "openDashboard": "Abrir panel de cobros",
-      "railManual": "Cuenta de Pago (SPEI)"
+      "railManual": "Cuenta de Pago (SPEI)",
+      "calendar": {
+        "title": "Calendario de depósitos",
+        "subtitle": "Cuándo llega a tu banco el dinero de cada inscripción.",
+        "dayFormat": "EEEE d 'de' MMMM",
+        "nextDeposit": "Próximo depósito",
+        "nothingScheduled": "Nada programado por ahora",
+        "totalUpcoming": "Por depositar",
+        "totalUpcomingHint": "Ya cobrado, en camino a tu banco",
+        "totalPaid": "Depositado",
+        "totalPaidHint": "Últimos 90 días",
+        "showMonth": "Ver calendario del mes",
+        "prevMonth": "Mes anterior",
+        "nextMonth": "Mes siguiente",
+        "upcomingTitle": "Próximos depósitos",
+        "upcomingEmpty": "No hay depósitos pendientes. Cuando cobres una inscripción aparecerá aquí con su fecha.",
+        "pastTitle_one": "Depósito realizado ({{count}})",
+        "pastTitle_other": "Depósitos realizados ({{count}})",
+        "whenYouRequest": "Cuando solicites la transferencia",
+        "otherMovements": "Otros movimientos (reembolsos, ajustes)",
+        "status": {
+          "paid": "Depositado en tu banco",
+          "in_transit": "En camino: Stripe ya envió la transferencia",
+          "estimated": "Estimado: el dinero queda disponible este día",
+          "failed": "Transferencia fallida: revisa tu cuenta bancaria",
+          "unscheduled": "Tus depósitos son manuales"
+        },
+        "legend": {
+          "paid": "Depositado",
+          "in_transit": "En camino",
+          "estimated": "Estimado"
+        },
+        "howTitle": "¿Cómo funcionan los depósitos?",
+        "how": {
+          "daily_one": "Cada pago queda disponible {{count}} día después de cobrarse y Stripe lo envía a tu cuenta ese mismo día, automáticamente.",
+          "daily_other": "Cada pago queda disponible {{count}} días después de cobrarse y Stripe lo envía a tu cuenta ese mismo día, automáticamente.",
+          "weekly_one": "Cada pago queda disponible {{count}} día después de cobrarse; Stripe junta lo disponible y lo deposita cada {{weekday}}.",
+          "weekly_other": "Cada pago queda disponible {{count}} días después de cobrarse; Stripe junta lo disponible y lo deposita cada {{weekday}}.",
+          "monthly_one": "Cada pago queda disponible {{count}} día después de cobrarse; Stripe lo deposita el día {{day}} de cada mes.",
+          "monthly_other": "Cada pago queda disponible {{count}} días después de cobrarse; Stripe lo deposita el día {{day}} de cada mes.",
+          "manual_one": "Tus depósitos son manuales: el dinero se acumula y se transfiere cuando lo solicitas.",
+          "manual_other": "Tus depósitos son manuales: el dinero se acumula y se transfiere cuando lo solicitas."
+        },
+        "howEstimates": "Las fechas futuras son estimadas; fines de semana y días festivos pueden recorrer la llegada al siguiente día hábil. Los montos ya descuentan comisiones.",
+        "oxxoTitle": "Pagos en OXXO",
+        "oxxoBody": "Un pago en OXXO empieza a contar solo cuando el corredor paga la ficha en tienda; las fichas sin pagar no aparecen en este calendario.",
+        "error": "No pudimos cargar el calendario de depósitos.",
+        "retry": "Reintentar",
+        "unavailable": {
+          "no_account": "Conecta tu cuenta bancaria para ver aquí cuándo recibirás cada depósito.",
+          "other_rail": "Tus cobros se depositan por otro medio, así que este calendario no aplica.",
+          "stripe_unavailable": "El servicio de pagos no está disponible en este momento. Intenta más tarde."
+        },
+        "weekdays": {
+          "monday": "lunes",
+          "tuesday": "martes",
+          "wednesday": "miércoles",
+          "thursday": "jueves",
+          "friday": "viernes",
+          "saturday": "sábado",
+          "sunday": "domingo"
+        }
+      }
     },
     "analytics": {
       "title": "Analytics",

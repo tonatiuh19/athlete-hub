@@ -5184,6 +5184,33 @@ paths:
         "403":
           description: Insufficient permissions
 
+  /organizer/payouts/calendar:
+    get:
+      tags: [Organizer]
+      summary: Deposit calendar (when collected money reaches the organizer's bank)
+      description: >
+        Read-only, from the organizer's Stripe Connect account. Real payouts from the last 90 days
+        (status paid / in_transit / failed, exact arrival date) plus the pending balance grouped by
+        the day it is paid out under the account's payout schedule (status estimated; manual
+        schedules give one unscheduled bucket with date ""). Each day is split by event (matched
+        through the transfer's platform charge to payments.stripe_charge_id; unmatched movements
+        such as refunds have event_id null). Dates are YYYY-MM-DD in America/Mexico_City. Roles
+        owner, organizer and finance. When there is no Stripe account or another payout rail is
+        used, returns available=false with reason no_account | other_rail | stripe_unavailable.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: >
+            { available, reason?, currency, timezone, schedule: { interval, delay_days,
+            weekly_anchor, monthly_anchor } | null, days: [{ date, status, amount_cents,
+            events: [{ event_id, title, amount_cents }] }], totals: { upcoming_cents,
+            in_transit_cents, paid_cents }, generated_at }
+        "403":
+          description: Insufficient permissions
+        "502":
+          description: Stripe could not be read (code payout_calendar_failed)
+
   /organizer/payouts/profile:
     patch:
       tags: [Organizer]

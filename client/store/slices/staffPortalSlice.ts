@@ -1,4 +1,5 @@
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
+import type { PayoutCalendarResponse } from "@shared/payoutCalendar";
 import i18n from "@/i18n";
 import api from "@/lib/api";
 import type {
@@ -285,6 +286,9 @@ interface StaffPortalState {
   payoutStatus: OrganizerPayoutStatusResponse | null;
   loadingPayoutStatus: boolean;
   payoutStatusError: string | null;
+  payoutCalendar: PayoutCalendarResponse | null;
+  loadingPayoutCalendar: boolean;
+  payoutCalendarError: string | null;
   savingPayoutProfile: boolean;
   acceptingPayoutTerms: boolean;
   onboardingPayouts: boolean;
@@ -478,6 +482,9 @@ const initialState: StaffPortalState = {
   payoutStatus: null,
   loadingPayoutStatus: false,
   payoutStatusError: null,
+  payoutCalendar: null,
+  loadingPayoutCalendar: false,
+  payoutCalendarError: null,
   savingPayoutProfile: false,
   acceptingPayoutTerms: false,
   onboardingPayouts: false,
@@ -1674,6 +1681,19 @@ export const fetchOrganizerPayoutStatus = createAsyncThunk<
     return data;
   } catch (e: unknown) {
     return rejectWithValue(rejectMessage(e, "staffPortal.errors.loadPayoutStatus"));
+  }
+});
+
+export const fetchPayoutCalendar = createAsyncThunk<
+  PayoutCalendarResponse,
+  void,
+  { rejectValue: string }
+>("staffPortal/payoutCalendar", async (_, { rejectWithValue }) => {
+  try {
+    const { data } = await api.get<PayoutCalendarResponse>("/organizer/payouts/calendar");
+    return data;
+  } catch (e: unknown) {
+    return rejectWithValue(rejectMessage(e, "staffPortal.errors.loadPayoutCalendar"));
   }
 });
 
@@ -3330,6 +3350,18 @@ const slice = createSlice({
     b.addCase(fetchOrganizerPayoutStatus.rejected, (s, a) => {
       s.loadingPayoutStatus = false;
       s.payoutStatusError = a.payload || "Error loading payouts";
+    });
+    b.addCase(fetchPayoutCalendar.pending, (s) => {
+      s.loadingPayoutCalendar = true;
+      s.payoutCalendarError = null;
+    });
+    b.addCase(fetchPayoutCalendar.fulfilled, (s, a) => {
+      s.loadingPayoutCalendar = false;
+      s.payoutCalendar = a.payload;
+    });
+    b.addCase(fetchPayoutCalendar.rejected, (s, a) => {
+      s.loadingPayoutCalendar = false;
+      s.payoutCalendarError = a.payload || "Error loading deposit calendar";
     });
 
     b.addCase(disconnectMercadoPago.fulfilled, (s, a) => {

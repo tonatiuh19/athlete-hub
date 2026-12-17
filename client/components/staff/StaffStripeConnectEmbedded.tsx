@@ -18,6 +18,7 @@ import {
 } from "@/store/slices/staffPortalSlice";
 import { getStripeConnectLocale } from "@/utils/dateLocale";
 import { logger } from "@/utils/logger";
+import PayoutDepositCalendar from "@/components/staff/payouts/PayoutDepositCalendar";
 
 type Props = {
   publishableKey?: string | null;
@@ -225,6 +226,7 @@ export default function StaffStripeConnectEmbedded({
           </div>
         ) : (
           <>
+            <PayoutDepositCalendar />
             <div className="rounded-xl border border-border overflow-hidden bg-card p-2 sm:p-3">
               <p className="text-sm font-medium px-2 pt-2">
                 {t("staffPortal.payouts.embedded.payoutsTitle")}

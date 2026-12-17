@@ -598,7 +598,8 @@
       "downloadDiscountBatch": "Could not download the codes.",
       "publishedEditLocked": "This event is published. Ask Triboo to enable editing published events for your organization.",
       "publishRequiresApproval": "Organizers can't publish directly. Submit the event for approval.",
-      "cancelBroadcast": "Could not cancel the notice."
+      "cancelBroadcast": "Could not cancel the notice.",
+      "loadPayoutCalendar": "We couldn't load the deposit calendar."
     },
     "nav": {
       "dashboard": "Dashboard",
@@ -2900,7 +2901,69 @@
       },
       "eventuallyDueHint": "{{count}} additional verification item(s) may be required later — complete them when prompted.",
       "openDashboard": "Open payout dashboard",
-      "railManual": "Cuenta de Pago (SPEI)"
+      "railManual": "Cuenta de Pago (SPEI)",
+      "calendar": {
+        "title": "Deposit calendar",
+        "subtitle": "When the money from each registration reaches your bank.",
+        "dayFormat": "EEEE, MMMM d",
+        "nextDeposit": "Next deposit",
+        "nothingScheduled": "Nothing scheduled yet",
+        "totalUpcoming": "To be deposited",
+        "totalUpcomingHint": "Already collected, on its way to your bank",
+        "totalPaid": "Deposited",
+        "totalPaidHint": "Last 90 days",
+        "showMonth": "Show month calendar",
+        "prevMonth": "Previous month",
+        "nextMonth": "Next month",
+        "upcomingTitle": "Upcoming deposits",
+        "upcomingEmpty": "No pending deposits. When you collect a registration it will show here with its date.",
+        "pastTitle_one": "Deposit made ({{count}})",
+        "pastTitle_other": "Deposits made ({{count}})",
+        "whenYouRequest": "When you request the payout",
+        "otherMovements": "Other movements (refunds, adjustments)",
+        "status": {
+          "paid": "Deposited to your bank",
+          "in_transit": "On the way: Stripe already sent the transfer",
+          "estimated": "Estimated: the money becomes available this day",
+          "failed": "Transfer failed: check your bank account",
+          "unscheduled": "Your payouts are manual"
+        },
+        "legend": {
+          "paid": "Deposited",
+          "in_transit": "On the way",
+          "estimated": "Estimated"
+        },
+        "howTitle": "How do deposits work?",
+        "how": {
+          "daily_one": "Each payment becomes available {{count}} day after it's collected and Stripe sends it to your account that same day, automatically.",
+          "daily_other": "Each payment becomes available {{count}} days after it's collected and Stripe sends it to your account that same day, automatically.",
+          "weekly_one": "Each payment becomes available {{count}} day after it's collected; Stripe groups what's available and deposits it every {{weekday}}.",
+          "weekly_other": "Each payment becomes available {{count}} days after it's collected; Stripe groups what's available and deposits it every {{weekday}}.",
+          "monthly_one": "Each payment becomes available {{count}} day after it's collected; Stripe deposits it on day {{day}} of each month.",
+          "monthly_other": "Each payment becomes available {{count}} days after it's collected; Stripe deposits it on day {{day}} of each month.",
+          "manual_one": "Your payouts are manual: money builds up and is transferred when you request it.",
+          "manual_other": "Your payouts are manual: money builds up and is transferred when you request it."
+        },
+        "howEstimates": "Future dates are estimates; weekends and holidays can push arrival to the next business day. Amounts are already net of fees.",
+        "oxxoTitle": "OXXO payments",
+        "oxxoBody": "An OXXO payment only starts counting once the runner pays the voucher at the store; unpaid vouchers don't appear in this calendar.",
+        "error": "We couldn't load the deposit calendar.",
+        "retry": "Retry",
+        "unavailable": {
+          "no_account": "Connect your bank account to see here when each deposit will arrive.",
+          "other_rail": "Your payouts go through another method, so this calendar doesn't apply.",
+          "stripe_unavailable": "The payment service is unavailable right now. Try again later."
+        },
+        "weekdays": {
+          "monday": "Monday",
+          "tuesday": "Tuesday",
+          "wednesday": "Wednesday",
+          "thursday": "Thursday",
+          "friday": "Friday",
+          "saturday": "Saturday",
+          "sunday": "Sunday"
+        }
+      }
     },
     "analytics": {
       "title": "Analytics",
