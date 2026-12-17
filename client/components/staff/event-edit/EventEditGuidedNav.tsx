@@ -166,11 +166,11 @@ export default function EventEditGuidedNav({
               <span className="sr-only">{t("staffPortal.eventEdit.allSections")}</span>
             </Button>
           </SheetTrigger>
-          <SheetContent side="bottom" className="max-h-[85vh] rounded-t-2xl">
+          <SheetContent side="bottom" className="flex max-h-[85dvh] flex-col rounded-t-2xl">
             <SheetHeader>
               <SheetTitle>{t("staffPortal.eventEdit.allSections")}</SheetTitle>
             </SheetHeader>
-            <div className="mt-4 pb-6 overflow-y-auto">{renderNavList(true)}</div>
+            <div className="mt-4 min-h-0 flex-1 overflow-y-auto overscroll-contain pb-6">{renderNavList(true)}</div>
           </SheetContent>
         </Sheet>
       </div>

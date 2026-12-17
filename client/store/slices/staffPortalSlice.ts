@@ -78,6 +78,9 @@ import type {
   AdminOrganizerLinkedEvent,
   AdminOrganizerCreateRequest,
   AdminOrganizerUpdateRequest,
+  EventChangeImpactRequest,
+  EventChangeImpactResponse,
+  PublishedChangeSaveFlags,
   OrganizerPayoutOnboardResponse,
   OrganizerPayoutAccountSessionResponse,
   OrganizerPayoutAccountPublic,
@@ -137,6 +140,10 @@ interface StaffPortalState {
   loadingEventHubSummary: boolean;
   loadingEventHubRegistrations: boolean;
   savingEvent: boolean;
+  /** Published-event change preview (modal before saving). */
+  changeImpact: EventChangeImpactResponse | null;
+  loadingChangeImpact: boolean;
+  changeImpactError: string | null;
   publishingEvent: boolean;
   rejectingEventApproval: boolean;
   savingCategory: boolean;
@@ -330,6 +337,9 @@ const initialState: StaffPortalState = {
   loadingEventHubSummary: false,
   loadingEventHubRegistrations: false,
   savingEvent: false,
+  changeImpact: null,
+  loadingChangeImpact: false,
+  changeImpactError: null,
   publishingEvent: false,
   rejectingEventApproval: false,
   savingCategory: false,
@@ -751,7 +761,11 @@ export const updateStaffOrganizer = createAsyncThunk<
     const { data } = await api.patch(`/admin/organizers/${organizerId}`, patch);
     return data.organizer as AdminOrganizerRow;
   } catch (e: unknown) {
-    return rejectWithValue(rejectMessage(e, "staffPortal.errors.updateOrganizer"));
+    return rejectWithValue(
+      rejectMessage(e, "staffPortal.errors.updateOrganizer", {
+        super_admin_required: "staffPortal.staffManagement.publishedEdit.superAdminOnly",
+      }),
+    );
   }
 });
 
@@ -1223,8 +1237,41 @@ export const updateStaffEvent = createAsyncThunk<
       rejectMessage(e, "staffPortal.errors.saveEvent", {
         organizer_published_edit_locked: "staffPortal.errors.publishedEditLocked",
         organizer_publish_requires_approval: "staffPortal.errors.publishRequiresApproval",
+        ...CHANGE_BLOCK_ERROR_KEYS,
       }),
     );
+  }
+});
+
+/** Server codes for published-event change blocks (409) → friendly i18n messages. */
+export const CHANGE_BLOCK_ERROR_KEYS: Record<string, string> = {
+  category_has_registrants: "staffPortal.changeImpact.blocks.category_has_registrants",
+  category_rules_exclude_registrants:
+    "staffPortal.changeImpact.blocks.category_rules_exclude_registrants",
+  category_price_has_sales: "staffPortal.changeImpact.blocks.category_price_has_sales",
+  event_start_in_past: "staffPortal.changeImpact.blocks.event_start_in_past",
+  event_start_before_registration_close:
+    "staffPortal.changeImpact.blocks.event_start_before_registration_close",
+  event_start_before_category_close:
+    "staffPortal.changeImpact.blocks.event_start_before_category_close",
+  event_start_excludes_registrants:
+    "staffPortal.changeImpact.blocks.event_start_excludes_registrants",
+};
+
+/** What saving a PUBLISHED event / category would change for registered athletes. */
+export const previewEventChangeImpact = createAsyncThunk<
+  EventChangeImpactResponse,
+  { eventId: number; role: StaffRole; request: EventChangeImpactRequest },
+  { rejectValue: string }
+>("staffPortal/previewChangeImpact", async ({ eventId, role, request }, { rejectWithValue }) => {
+  try {
+    const { data } = await api.post<EventChangeImpactResponse>(
+      `${eventBasePath(role, eventId)}/change-impact`,
+      request,
+    );
+    return data;
+  } catch (e: unknown) {
+    return rejectWithValue(rejectMessage(e, "staffPortal.changeImpact.previewFailed"));
   }
 });
 
@@ -1302,15 +1349,22 @@ export const addEventCategory = createAsyncThunk<
 
 export const deleteEventCategory = createAsyncThunk<
   StaffEventCategory[],
-  { eventId: number; categoryId: number; role?: StaffRole },
+  { eventId: number; categoryId: number; role?: StaffRole; flags?: PublishedChangeSaveFlags },
   { rejectValue: string }
->("staffPortal/deleteCategory", async ({ eventId, categoryId, role = "organizer" }, { rejectWithValue }) => {
+>("staffPortal/deleteCategory", async ({ eventId, categoryId, role = "organizer", flags }, { rejectWithValue }) => {
   try {
     const base = role === "admin" ? "/admin/events" : "/organizer/events";
-    const { data } = await api.delete(`${base}/${eventId}/categories/${categoryId}`);
+    const { data } = await api.delete(`${base}/${eventId}/categories/${categoryId}`, {
+      params: {
+        ...(flags?.notify_athletes ? { notify_athletes: 1 } : {}),
+        ...(flags?.force ? { force: 1 } : {}),
+      },
+    });
     return data.categories as StaffEventCategory[];
   } catch (e: unknown) {
-    return rejectWithValue(rejectMessage(e, "staffPortal.errors.removeCategory"));
+    return rejectWithValue(
+      rejectMessage(e, "staffPortal.errors.removeCategory", CHANGE_BLOCK_ERROR_KEYS),
+    );
   }
 });
 
@@ -2065,7 +2119,9 @@ export const updateEventCategory = createAsyncThunk<
     const { data } = await api.patch(`${base}/${eventId}/categories/${categoryId}`, body);
     return data.categories as StaffEventCategory[];
   } catch (e: unknown) {
-    return rejectWithValue(rejectMessage(e, "staffPortal.errors.updateCategory"));
+    return rejectWithValue(
+      rejectMessage(e, "staffPortal.errors.updateCategory", CHANGE_BLOCK_ERROR_KEYS),
+    );
   }
 });
 
@@ -2967,6 +3023,19 @@ const slice = createSlice({
       s.saveEventError = a.payload || "Error creating event";
     });
 
+    b.addCase(previewEventChangeImpact.pending, (s) => {
+      s.loadingChangeImpact = true;
+      s.changeImpactError = null;
+    });
+    b.addCase(previewEventChangeImpact.fulfilled, (s, a) => {
+      s.loadingChangeImpact = false;
+      s.changeImpact = a.payload;
+    });
+    b.addCase(previewEventChangeImpact.rejected, (s, a) => {
+      s.loadingChangeImpact = false;
+      s.changeImpactError = a.payload || "Error";
+    });
+
     b.addCase(updateStaffEvent.pending, (s) => {
       s.savingEvent = true;
       s.saveEventError = null;
@@ -3044,8 +3113,15 @@ const slice = createSlice({
       s.categoryError = a.payload || "Error adding category";
     });
 
+    b.addCase(deleteEventCategory.pending, (s) => {
+      s.categoryError = null;
+    });
     b.addCase(deleteEventCategory.fulfilled, (s, a) => {
       if (s.eventDetail) s.eventDetail.categories = a.payload;
+    });
+    // Blocked deletes (409 on published events) must surface, not fail silently.
+    b.addCase(deleteEventCategory.rejected, (s, a) => {
+      s.categoryError = a.payload || "Error removing category";
     });
 
     b.addCase(addEventExtra.pending, (s) => {

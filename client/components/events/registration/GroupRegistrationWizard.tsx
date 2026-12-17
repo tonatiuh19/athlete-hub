@@ -63,6 +63,8 @@ import { cn } from "@/lib/utils";
 import { isCategoryPaidCheckoutBlocked } from "@/utils/eventPaymentAvailability";
 import { athleteNeedsEventProfileCompletion } from "@/utils/athleteProfileCompletion";
 import { useEnsureAthleteProfile } from "@/hooks/useEnsureAthleteProfile";
+import GroupDistanceConfirm from "@/components/events/registration/group/GroupDistanceConfirm";
+import { distinctDistanceCount } from "@shared/priceTiers";
 
 export { openGroupRegistrationWizard };
 
@@ -348,8 +350,18 @@ export default function GroupRegistrationWizard() {
       : t("groupRegistration.reviewOrder");
   })();
 
+  // Multi-distance events: the buyer must confirm every participant's distance before paying.
+  // Any change of a participant's category clears the confirmation.
+  const needsDistanceConfirm = distinctDistanceCount(categories) >= 2;
+  const distanceSignature = participants.map((p) => `${p.lineId}:${p.categoryId}`).join("|");
+  const [distancesConfirmed, setDistancesConfirmed] = useState(false);
+  useEffect(() => {
+    setDistancesConfirmed(false);
+  }, [distanceSignature]);
+  const distanceBlocked = needsDistanceConfirm && !distancesConfirmed;
+
   const handleStartCheckout = () => {
-    if (!eventSlug) return;
+    if (!eventSlug || distanceBlocked) return;
     dispatch(
       createGroupRegistrationCheckout({
         slug: eventSlug,
@@ -645,6 +657,13 @@ export default function GroupRegistrationWizard() {
                   dispatch(setGroupWizardStep("participant"));
                 }}
               />
+              {needsDistanceConfirm ? (
+                <GroupDistanceConfirm
+                  confirmed={distancesConfirmed}
+                  onConfirmedChange={setDistancesConfirmed}
+                  disabled={loadingCheckout}
+                />
+              ) : null}
               {error && <p className="text-sm text-destructive">{error}</p>}
               <WizardStickyFooter>
                 <WizardBackButton
@@ -656,7 +675,7 @@ export default function GroupRegistrationWizard() {
                 />
                 <Button
                   className="flex-1 btn-primary"
-                  disabled={loadingCheckout}
+                  disabled={loadingCheckout || distanceBlocked}
                   onClick={handleStartCheckout}
                 >
                   {loadingCheckout

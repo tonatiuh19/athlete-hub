@@ -1594,6 +1594,8 @@ export interface StaffEventDetail {
   organizer_payout_rail?: "stripe" | "mercadopago" | "manual" | null;
   service_fee_percent?: number | string | null;
   organizer_service_fee_percent?: number | string | null;
+  /** Organizer may save this event while it is published (super-admin controlled). */
+  organizer_can_edit_published_events?: number | boolean | null;
   submitted_for_approval_at?: string | null;
   approval_rejection_reason?: string | null;
   sport_name?: string;
@@ -1633,6 +1635,39 @@ export interface StaffEventDetailResponse {
   event: StaffEventDetail;
   categories: StaffEventCategory[];
   extras?: StaffEventExtra[];
+  /** Present when a PUBLISHED event was saved: audit row + queued athlete notices. */
+  change_notice?: PublishedChangeNotice;
+}
+
+/** Result of a published-event / category save (audit + athlete notices). */
+export interface PublishedChangeNotice {
+  audit_id: number;
+  notified: number;
+  sent: number;
+}
+
+/** Flags accepted by saves of a PUBLISHED event (event PATCH, category PATCH / DELETE). */
+export interface PublishedChangeSaveFlags {
+  /** Email confirmed registrants a summary of what changed. */
+  notify_athletes?: boolean;
+  /** Admin-only override of change block rules (audited). Ignored for organizers. */
+  force?: boolean;
+}
+
+/** POST …/events/:eventId/change-impact — preview of a save on a published event. */
+export interface EventChangeImpactRequest {
+  event?: StaffEventUpsertRequest;
+  category?: { id: number; patch?: StaffEventCategoryPatch; delete?: boolean };
+}
+
+export interface EventChangeImpactResponse {
+  changes: import("./eventChangeImpact").EventChange[];
+  affected: import("./eventChangeImpact").AffectedSummary;
+  blocked: import("./eventChangeImpact").ChangeBlock[];
+  notify_default: boolean;
+  requires_confirmation: boolean;
+  timezone: string;
+  published: boolean;
 }
 
 export interface StaffEventExtra {
@@ -1728,7 +1763,7 @@ export type {
   RegistrationExportStatus,
 } from "./registrationExport";
 
-export interface StaffEventUpsertRequest {
+export interface StaffEventUpsertRequest extends PublishedChangeSaveFlags {
   title: string;
   slug?: string;
   /** Required on create; ignored/rejected on update (immutable). */
@@ -1961,7 +1996,7 @@ export interface StaffResultInput {
   status?: string;
 }
 
-export interface StaffEventCategoryPatch {
+export interface StaffEventCategoryPatch extends PublishedChangeSaveFlags {
   name?: string;
   description?: string | null;
   price_cents?: number;
@@ -2059,6 +2094,8 @@ export interface AdminOrganizerDetail extends AdminOrganizerRow {
   service_fee_percent?: number | string;
   fee_presentation?: FeePresentation;
   rfc?: string | null;
+  /** Super-admin toggle: organizer may save published events. */
+  can_edit_published_events?: number | boolean;
 }
 
 export interface AdminOrganizerLinkedEvent {
@@ -2138,6 +2175,8 @@ export interface AdminOrganizerUpdateRequest {
   billing_email?: string;
   rfc?: string;
   tax_regime?: string;
+  /** Super admins only (403 super_admin_required otherwise). */
+  can_edit_published_events?: boolean;
 }
 
 export type StripeConnectStatus =

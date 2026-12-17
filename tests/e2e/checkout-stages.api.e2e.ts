@@ -162,10 +162,10 @@ test("marketplace 'from' price: open free Kids wins; without Kids, closed $430 P
   const staff = { Authorization: `Bearer ${state.tokens.organizer}`, "X-Auth-Realm": "staff" };
   const kids = ["Kids · Preventa", "Kids · Regular", "Kids · Extemporánea"].map(cat);
   try {
-    for (const id of kids) {
-      const r = await request.patch(`/api/organizer/events/${state.eventId}/categories/${id}`, { headers: staff, data: { is_active: false } });
-      expect(r.status(), `deactivate ${id}`).toBe(200);
-    }
+    // Fixture toggle, not the feature under test: earlier specs leave a confirmed athlete in
+    // Kids · Regular, and organizers may not deactivate a ticket type with confirmed registrants
+    // on a published event (409, see published-event-change.e2e.ts) — flip it in the DB instead.
+    await queryRows("UPDATE event_categories SET is_active = 0 WHERE event_id = ? AND id IN (?)", [state.eventId, kids]);
     // "Desde" = ticket (list) price of what is on sale: Regular $550 — not the closed $430
     // Preventa nor the future $650 tier, and never a fee-inclusive total.
     expect(await marketplaceFromPrice(request)).toBe(55000);

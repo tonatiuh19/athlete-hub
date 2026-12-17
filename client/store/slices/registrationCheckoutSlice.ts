@@ -20,6 +20,8 @@ export type RegistrationWizardStep = "auth" | "waiver" | "extras" | "checkout" |
 export type RegistrationFailureKind = "payment" | "already_registered";
 
 interface RegistrationCheckoutState {
+  /** Athlete tapped "Cambiar" on their distance: event page reopens the distance picker. */
+  distancePickerRequested: boolean;
   open: boolean;
   step: RegistrationWizardStep;
   eventSlug: string | null;
@@ -60,6 +62,7 @@ interface RegistrationCheckoutState {
 }
 
 const initialState: RegistrationCheckoutState = {
+  distancePickerRequested: false,
   open: false,
   step: "auth",
   eventSlug: null,
@@ -423,6 +426,18 @@ const slice = createSlice({
       state.error = null;
       state.pending3dsClientSecret = null;
     },
+    /** Close the wizard and ask the event page to show "Elige tu distancia" again. */
+    changeRegistrationDistance(state) {
+      const pendingCheckout = state.pendingCheckout;
+      const loadingPendingCheckout = state.loadingPendingCheckout;
+      Object.assign(state, initialState);
+      state.pendingCheckout = pendingCheckout;
+      state.loadingPendingCheckout = loadingPendingCheckout;
+      state.distancePickerRequested = true;
+    },
+    clearDistancePickerRequest(state) {
+      state.distancePickerRequested = false;
+    },
     closeRegistrationWizard(state) {
       const pendingCheckout = state.pendingCheckout;
       const loadingPendingCheckout = state.loadingPendingCheckout;
@@ -697,6 +712,8 @@ const slice = createSlice({
 
 export const {
   openRegistrationWizard,
+  changeRegistrationDistance,
+  clearDistancePickerRequest,
   closeRegistrationWizard,
   openRegistrationResult,
   clearPending3ds,

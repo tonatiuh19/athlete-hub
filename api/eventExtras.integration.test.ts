@@ -2,7 +2,7 @@
  *
  * HTTP smoke: event registration add-ons (extras) — public API + checkout edge cases.
  */
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import request from "supertest";
 import {
   computeCheckoutWithExtras,
@@ -191,6 +191,16 @@ describe("HTTP smoke: checkout with extras (Connect-ready)", () => {
 
   it("idempotent replay updates amount when extras are added to existing checkout", async () => {
     const stripe = createMockStripeClient({ accountId: "acct_test_ready" });
+    // A checkout being replayed has not been paid yet (a succeeded PI is finalized instead).
+    vi.mocked(stripe.paymentIntents.retrieve).mockImplementation(async (id: string) => ({
+      id,
+      object: "payment_intent",
+      status: "requires_payment_method",
+      client_secret: `${id}_secret_test`,
+      amount: 0,
+      currency: "mxn",
+      metadata: {},
+    }) as never);
     const { app, authHeader, db } = await mountRegistrationScenario(
       seeds.paidConnectReadyWithExtras(),
       { stripe },
@@ -236,6 +246,40 @@ describe("HTTP smoke: checkout with extras (Connect-ready)", () => {
 
     const pay = db.payments.find((p) => p.public_uuid === "pay-extras-replay");
     expect(pay?.amount_cents).toBe(withExtras.athleteTotalCents);
+  });
+
+  it("replay of an already-paid checkout never creates a second PaymentIntent (no double charge)", async () => {
+    // Default mock: the stored PI is already `succeeded` (webhook not processed yet).
+    const stripe = createMockStripeClient({ accountId: "acct_test_ready" });
+    const { app, authHeader, db } = await mountRegistrationScenario(
+      seeds.paidConnectReadyWithExtras(),
+      { stripe },
+    );
+    const categoryOnly = computeCheckoutWithExtras({
+      categoryListPriceCents: 80_000,
+      extrasSubtotalCents: 0,
+      serviceFeePercent: 11,
+      feePresentation: "pass_through",
+    });
+    db.seedPendingStripeCheckout({
+      publicUuid: "pay-already-paid",
+      idempotencyKey: "idem-already-paid",
+      amountCents: categoryOnly.athleteTotalCents,
+      metadata: { categoryId: SCENARIO.categoryId, categoryName: "10K Elite", fieldValues: {} },
+    });
+
+    // Params differ from the first attempt (extras added) → a new key would have charged again.
+    await request(app)
+      .post(`/api/events/${SCENARIO.slug}/register/checkout`)
+      .set("Authorization", authHeader)
+      .send({
+        categoryId: SCENARIO.categoryId,
+        fieldValues: {},
+        idempotencyKey: "idem-already-paid",
+        selectedExtras: [{ extraId: 208, quantity: 1 }],
+      });
+
+    expect(stripe.paymentIntents.create).not.toHaveBeenCalled();
   });
 
   it("discount + extras: discount applies to category only, extras added on top", async () => {

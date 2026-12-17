@@ -12,8 +12,12 @@ import {
   addEventCategory,
   clearCategoryError,
   deleteEventCategory,
+  previewEventChangeImpact,
   updateEventCategory,
 } from "@/store/slices/staffPortalSlice";
+import PublishedChangeImpactDialog, {
+  type PublishedChangeConfirm,
+} from "@/components/staff/PublishedChangeImpactDialog";
 import {
   EVENT_CATEGORY_TEMPLATES,
 } from "@/utils/eventCategoryTemplates";
@@ -73,7 +77,13 @@ export interface StaffEventCategoriesSectionProps {
   onDirtyChange?: (dirty: boolean) => void;
   /** v2 fee plan context (null = legacy %). Enables the MX$50 minimum for paid tickets. */
   feeContext?: FeeContext | null;
+  /** Published event: edits / deletes go through the change-impact modal first. */
+  eventPublished?: boolean;
 }
+
+type PendingCategoryChange =
+  | { kind: "update"; categoryId: number; body: StaffEventCategoryPatch }
+  | { kind: "delete"; categoryId: number };
 
 export default function StaffEventCategoriesSection({
   eventId,
@@ -84,10 +94,64 @@ export default function StaffEventCategoriesSection({
   serviceFeePercent = 11,
   onDirtyChange,
   feeContext = null,
+  eventPublished = false,
 }: StaffEventCategoriesSectionProps) {
   const { t, i18n } = useTranslation();
   const dispatch = useAppDispatch();
-  const { savingCategory, categoryError } = useAppSelector((s) => s.staffPortal);
+  const { savingCategory, categoryError, changeImpact } = useAppSelector((s) => s.staffPortal);
+  const [pendingChange, setPendingChange] = useState<PendingCategoryChange | null>(null);
+
+  const runCategoryChange = async (
+    change: PendingCategoryChange,
+    flags?: PublishedChangeConfirm,
+  ): Promise<boolean> => {
+    if (change.kind === "delete") {
+      const result = await dispatch(
+        deleteEventCategory({ eventId, categoryId: change.categoryId, role: staffRole, flags }),
+      );
+      return deleteEventCategory.fulfilled.match(result);
+    }
+    const result = await dispatch(
+      updateEventCategory({
+        eventId,
+        categoryId: change.categoryId,
+        role: staffRole,
+        body: flags ? { ...change.body, ...flags } : change.body,
+      }),
+    );
+    // Keep the form open (with the error) when the server rejects the change.
+    if (updateEventCategory.fulfilled.match(result)) {
+      setEditingCategoryId(null);
+      return true;
+    }
+    return false;
+  };
+
+  /** Published events: preview first; the modal confirms when registrants are reached / blocked. */
+  const submitCategoryChange = async (change: PendingCategoryChange) => {
+    if (eventPublished) {
+      const preview = await dispatch(
+        previewEventChangeImpact({
+          eventId,
+          role: staffRole,
+          request: {
+            category:
+              change.kind === "delete"
+                ? { id: change.categoryId, delete: true }
+                : { id: change.categoryId, patch: change.body },
+          },
+        }),
+      );
+      if (
+        previewEventChangeImpact.fulfilled.match(preview) &&
+        preview.payload.requires_confirmation
+      ) {
+        setPendingChange(change);
+        return;
+      }
+    }
+    await runCategoryChange(change);
+  };
   const numLocale = getNumberLocale(i18n.language);
 
   const [editingCategoryId, setEditingCategoryId] = useState<number | null>(null);
@@ -170,12 +234,10 @@ export default function StaffEventCategoriesSection({
         ? categoryDraft.registration_closes_at
         : "";
 
-    const result = await dispatch(
-      updateEventCategory({
-        eventId,
-        categoryId: editingCategoryId,
-        role: staffRole,
-        body: {
+    await submitCategoryChange({
+      kind: "update",
+      categoryId: editingCategoryId,
+      body: {
           ...categoryDraft,
           // The picker is minute-precision: only send a bound the user changed, so a stored
           // "…:59:59" stage end is not silently truncated when another field is edited.
@@ -187,11 +249,8 @@ export default function StaffEventCategoriesSection({
             closesLocal,
             original?.registration_closes_at,
           ),
-        },
-      }),
-    );
-    // Keep the form open (with the error) when the server rejects the change.
-    if (updateEventCategory.fulfilled.match(result)) setEditingCategoryId(null);
+      },
+    });
   };
 
   const handleAddCategory = async () => {
@@ -399,15 +458,7 @@ export default function StaffEventCategoriesSection({
                           size="icon"
                           className="h-8 w-8 text-destructive"
                           aria-label={t("staffPortal.eventEdit.deleteCategoryAria", { name: c.name })}
-                          onClick={() =>
-                            dispatch(
-                              deleteEventCategory({
-                                eventId,
-                                categoryId: c.id,
-                                role: staffRole,
-                              }),
-                            )
-                          }
+                          onClick={() => void submitCategoryChange({ kind: "delete", categoryId: c.id })}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </Button>
@@ -503,6 +554,19 @@ export default function StaffEventCategoriesSection({
           </FieldGroup>
         </>
       ) : null}
+      <PublishedChangeImpactDialog
+        open={pendingChange != null}
+        impact={changeImpact}
+        canForce={staffRole === "admin"}
+        saving={savingCategory}
+        onCancel={() => setPendingChange(null)}
+        onConfirm={(choice) => {
+          if (!pendingChange) return;
+          void runCategoryChange(pendingChange, choice).then((ok) => {
+            if (ok) setPendingChange(null);
+          });
+        }}
+      />
     </SectionShell>
   );
 }

@@ -60,6 +60,12 @@ export async function openPaidCheckout(
   await dialog.getByRole("combobox").first().click();
   await page.getByRole("option", { name: "M", exact: true }).click();
   const next = dialog.getByRole("button", { name: /^(Continuar|Siguiente)/ });
+  // The paid fixture has two distances (10K / 5K): payment stays locked until the athlete
+  // confirms the distance. Asserted (not optional) so the guard can't silently disappear.
+  const distanceConfirm = dialog.getByTestId("distance-confirm");
+  await expect(distanceConfirm).toBeVisible();
+  await expect(next.last()).toBeDisabled();
+  await distanceConfirm.getByRole("checkbox").click();
   if (await next.count()) await next.last().click();
   await expect(dialog.getByRole("button", { name: /^Pagar / })).toBeVisible({ timeout: 30_000 });
   return dialog;

@@ -84,6 +84,8 @@ import {
   buildRobotsTxt,
   buildSitemapXml,
   injectSeo,
+  fallbackSeoMeta,
+  fallbackShellHtml,
   loadIndexTemplate,
   loadSeoEvent,
   renderEventOgPng,
@@ -146,7 +148,11 @@ import {
   isLockContentionError,
   withShortLockWait,
 } from "../server/dbLockWait.js";
-import { claimNotificationDispatch } from "../server/notificationDispatch.js";
+import { claimNotificationDispatch, drainQueuedEmails } from "../server/notificationDispatch.js";
+import {
+  EVENT_CHANGE_NOTIFICATION_TYPE,
+  type EventChangedEmailParams,
+} from "../server/eventChangeImpact.js";
 import { registerPhase2Routes } from "../server/phase2.js";
 import { registerEventBroadcastRoutes } from "../server/eventBroadcasts.js";
 import { registerPublicTeamRoutes } from "../server/publicTeams.js";
@@ -1110,6 +1116,31 @@ export function athletePortalLoginUrl(
   return `${base}?${params.toString()}`;
 }
 
+/**
+ * Login-gated deep link to one registration's pass (QR dialog) in the athlete portal.
+ * Carries only the numeric registration id — never the QR / check-in token — so the
+ * pass is shown only after the athlete signs in.
+ */
+export function athleteRegistrationPassUrl(
+  appUrl: string,
+  registrationId: number | null | undefined,
+  email?: string | null,
+  method: AthleteSignInMethod = "email",
+): string {
+  const base = appUrl.replace(/\/$/, "");
+  const id = Number(registrationId);
+  const portalPath =
+    Number.isInteger(id) && id > 0
+      ? `/portal/registrations?qr=${id}`
+      : "/portal/registrations";
+  const trimmed = (email ?? "").trim().toLowerCase();
+  if (!trimmed) return `${base}${portalPath}`;
+  const params = new URLSearchParams({ email: trimmed });
+  if (method === "social") params.set("method", "social");
+  params.set("returnTo", portalPath);
+  return `${base}/login?${params.toString()}`;
+}
+
 export function buildWelcomeAthleteEmail(params: {
   locale: AppLocale;
   firstName: string;
@@ -1400,6 +1431,155 @@ function emailNumberedSteps(steps: readonly string[]): string {
     .join("");
 }
 
+/**
+ * "Your event has changed" — sent to each confirmed registrant when staff save a published event
+ * with "notify athletes" on. Same dark pass styling as the confirmation email; tables + inline
+ * styles only (no SVG / data URIs) so Gmail, Outlook and Apple Mail render it the same.
+ */
+export function buildEventChangedEmail(
+  params: EventChangedEmailParams,
+): { subject: string; html: string; text: string } {
+  const {
+    locale,
+    firstName,
+    eventTitle,
+    categoryName,
+    registrationNumber,
+    changes,
+    whenLine,
+    whereLine,
+    mapUrl,
+    passUrl,
+    eventUrl,
+    organizerName,
+    organizerEmail,
+    organizerPhone,
+    appUrl,
+    isSimulation = false,
+  } = params;
+  const en = locale === "en";
+  const L = {
+    preheader: en
+      ? `${eventTitle} was updated — see what changed`
+      : `${eventTitle} se actualizó — revisa qué cambió`,
+    title: en ? "Your event has changed" : "Cambios en tu evento",
+    greeting: en ? `Hi ${firstName},` : `Hola ${firstName},`,
+    intro: en
+      ? "The organizer updated some details of your event. Here is exactly what changed:"
+      : "El organizador actualizó algunos datos de tu evento. Esto es exactamente lo que cambió:",
+    before: en ? "Before" : "Antes",
+    now: en ? "Now" : "Ahora",
+    reassurance: en
+      ? "Your registration and folio remain valid — you don't need to do anything."
+      : "Tu inscripción y tu folio siguen siendo válidos — no necesitas hacer nada.",
+    eventLabel: en ? "Event" : "Evento",
+    categoryLabel: en ? "Category" : "Categoría",
+    folioLabel: en ? "Folio" : "Folio",
+    whenLabel: en ? "When" : "Cuándo",
+    whereLabel: en ? "Where" : "Dónde",
+    map: en ? "View on map" : "Ver en el mapa",
+    cta: en ? "View my pass in Mi Triboo" : "Ver mi pase en Mi Triboo",
+    eventPage: en ? "Event page" : "Página del evento",
+    contactHeading: en ? "Questions? Contact the organizer" : "¿Dudas? Contacta al organizador",
+    sim: en
+      ? "SIMULATION — test event, no real changes for real athletes."
+      : "SIMULACIÓN — evento de prueba, no hay cambios reales.",
+    subject: en ? `Update: ${eventTitle} has changed` : `Aviso: cambios en ${eventTitle}`,
+  };
+  const B = EMAIL_BRAND;
+  const label = (text: string) =>
+    `<span style="display:block;font-size:11px;text-transform:uppercase;letter-spacing:0.08em;color:${B.textDim};">${escapeHtml(text)}</span>`;
+
+  const changeRows = changes
+    .map(
+      (c, i) => `<tr><td style="padding:16px 20px;${i < changes.length - 1 ? `border-bottom:1px solid ${B.border};` : ""}">
+        <span style="display:block;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:${B.orange};">${escapeHtml(c.label)}</span>
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:10px;">
+          <tr>
+            <td width="64" valign="top" style="padding:2px 0;font-size:11px;text-transform:uppercase;letter-spacing:0.06em;color:${B.textDim};">${escapeHtml(L.before)}</td>
+            <td valign="top" style="padding:2px 0;font-size:14px;color:${B.textDim};text-decoration:line-through;">${escapeHtml(c.old)}</td>
+          </tr>
+          <tr>
+            <td width="64" valign="top" style="padding:8px 0 0;font-size:11px;text-transform:uppercase;letter-spacing:0.06em;color:${B.orange};font-weight:700;">${escapeHtml(L.now)}</td>
+            <td valign="top" style="padding:6px 0 0;"><span style="display:inline-block;padding:6px 10px;border-radius:8px;background-color:#2A1408;border:1px solid ${B.orange};font-size:16px;font-weight:700;color:${B.textPrimary};">${escapeHtml(c.new)}</span></td>
+          </tr>
+        </table>
+      </td></tr>`,
+    )
+    .join("");
+
+  const passCard = `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="${B.black}" style="margin-top:20px;border-radius:14px;border:1px solid ${B.border};">
+      <tr><td style="padding:16px 20px;border-bottom:1px solid ${B.border};">${label(L.eventLabel)}<span style="display:block;margin-top:4px;font-size:18px;font-weight:800;color:${B.textPrimary};">${escapeHtml(eventTitle)}</span></td></tr>
+      <tr><td style="padding:0;border-bottom:1px solid ${B.border};">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>
+          <td width="50%" valign="top" style="padding:14px 20px;border-right:1px solid ${B.border};">${label(L.categoryLabel)}<span style="display:block;margin-top:4px;font-size:15px;font-weight:600;color:${B.textPrimary};">${escapeHtml(categoryName)}</span></td>
+          <td width="50%" valign="top" style="padding:14px 20px;">${label(L.folioLabel)}<span style="display:block;margin-top:4px;font-size:15px;font-weight:700;font-family:ui-monospace,'SF Mono',Consolas,monospace;color:${B.orange};">${escapeHtml(registrationNumber)}</span></td>
+        </tr></table>
+      </td></tr>
+      ${whenLine ? `<tr><td style="padding:14px 20px;border-bottom:1px solid ${B.border};">${label(L.whenLabel)}<span style="display:block;margin-top:4px;font-size:15px;color:${B.textPrimary};">${escapeHtml(whenLine)}</span></td></tr>` : ""}
+      ${whereLine ? `<tr><td style="padding:14px 20px;">${label(L.whereLabel)}<span style="display:block;margin-top:4px;font-size:15px;color:${B.textPrimary};">${escapeHtml(whereLine)}</span>${mapUrl ? `<a href="${escapeHtml(mapUrl)}" target="_blank" style="display:inline-block;margin-top:8px;font-size:13px;font-weight:700;color:${B.orange};text-decoration:none;">${escapeHtml(L.map)} &rarr;</a>` : ""}</td></tr>` : ""}
+    </table>`;
+
+  const contactLines = [
+    organizerName ? `<strong style="color:${B.textPrimary};">${escapeHtml(organizerName)}</strong>` : "",
+    organizerEmail ? `<a href="mailto:${escapeHtml(organizerEmail)}" style="color:${B.orange};text-decoration:none;">${escapeHtml(organizerEmail)}</a>` : "",
+    organizerPhone ? `<a href="tel:${escapeHtml(organizerPhone.replace(/\s+/g, ""))}" style="color:${B.orange};text-decoration:none;">${escapeHtml(organizerPhone)}</a>` : "",
+  ].filter(Boolean);
+  const contactHtml = contactLines.length
+    ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;"><tr><td style="padding:14px 16px;background-color:${B.black};border-radius:10px;border-left:3px solid ${B.orange};font-size:14px;line-height:1.6;color:${B.textMuted};">${label(L.contactHeading)}<span style="display:block;margin-top:6px;">${contactLines.join("<br/>")}</span></td></tr></table>`
+    : "";
+
+  const bodyHtml = `
+    ${isSimulation ? `<p style="margin:0 0 16px;padding:12px 14px;border-radius:10px;border:1px solid ${B.border};background:${B.black};font-size:13px;color:${B.textMuted};">${escapeHtml(L.sim)}</p>` : ""}
+    <p style="margin:0 0 12px;font-size:17px;">${escapeHtml(L.greeting)}</p>
+    <p style="margin:0 0 20px;color:${B.textMuted};">${escapeHtml(L.intro)}</p>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="${B.black}" style="border-radius:14px;border:1px solid ${B.orange};">
+      ${changeRows}
+    </table>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:16px;"><tr>
+      <td style="padding:12px 16px;border-radius:10px;background-color:#0E2A1A;border:1px solid #1F7A4A;font-size:14px;font-weight:600;color:#D6F5E3;">&#10003;&nbsp; ${escapeHtml(L.reassurance)}</td>
+    </tr></table>
+    ${passCard}
+    ${contactHtml}
+    <p style="margin:20px 0 0;font-size:13px;text-align:center;"><a href="${escapeHtml(eventUrl)}" target="_blank" style="color:${B.textMuted};text-decoration:underline;">${escapeHtml(L.eventPage)}</a></p>`;
+
+  const text = [
+    L.greeting,
+    "",
+    L.intro,
+    "",
+    ...changes.flatMap((c) => [`• ${c.label}`, `  ${L.before}: ${c.old}`, `  ${L.now}: ${c.new}`, ""]),
+    L.reassurance,
+    "",
+    `${L.eventLabel}: ${eventTitle}`,
+    `${L.categoryLabel}: ${categoryName}`,
+    `${L.folioLabel}: ${registrationNumber}`,
+    ...(whenLine ? [`${L.whenLabel}: ${whenLine}`] : []),
+    ...(whereLine ? [`${L.whereLabel}: ${whereLine}`] : []),
+    ...(mapUrl ? [`${L.map}: ${mapUrl}`] : []),
+    "",
+    `${L.cta}: ${passUrl}`,
+    `${L.eventPage}: ${eventUrl}`,
+    ...(contactLines.length
+      ? ["", L.contactHeading, ...[organizerName, organizerEmail, organizerPhone].filter(Boolean) as string[]]
+      : []),
+  ].join("\n");
+
+  return {
+    subject: `${isSimulation ? simulationEmailSubjectPrefix(locale) : ""}${L.subject}`,
+    html: emailShell({
+      locale,
+      preheader: L.preheader,
+      title: L.title,
+      bodyHtml,
+      cta: { label: L.cta, url: passUrl },
+      appUrl,
+    }),
+    text,
+  };
+}
+
+
 export function buildOrganizerPayoutSetupEmail(params: {
   locale: AppLocale;
   firstName: string;
@@ -1460,8 +1640,10 @@ function registrationTicketCardHtml(opts: {
   categoryName: string;
   registrationNumber: string;
   ticket: RegistrationEmailTicket;
+  /** Login-gated portal link to this pass; fallback for clients that hide inline images */
+  passUrl?: string | null;
 }): string {
-  const { locale, eventTitle, categoryName, registrationNumber, ticket } = opts;
+  const { locale, eventTitle, categoryName, registrationNumber, ticket, passUrl } = opts;
   const t = ticketStrings(locale === "en" ? "en" : "es");
   const label = (text: string) =>
     `<span style="display:block;font-size:11px;text-transform:uppercase;letter-spacing:0.06em;color:${EMAIL_BRAND.textDim};">${escapeHtml(text)}</span>`;
@@ -1471,14 +1653,24 @@ function registrationTicketCardHtml(opts: {
     v ? `<tr><td style="padding:0 0 12px;">${label(l)}${value(v, size)}</td></tr>` : "";
 
   const showBib = Boolean(ticket.bibNumber && ticket.bibNumber !== registrationNumber);
+  const passButton = passUrl
+    ? `<tr><td align="center" style="padding:12px 20px 4px;">
+        <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:0 auto;">
+          <tr><td align="center" bgcolor="${EMAIL_BRAND.orange}" style="border-radius:12px;background:${EMAIL_BRAND.orange};background:linear-gradient(135deg,${EMAIL_BRAND.orange} 0%,${EMAIL_BRAND.red} 100%);">
+            <a href="${escapeHtml(passUrl)}" target="_blank" style="display:inline-block;padding:13px 28px;color:#FFFFFF;font-weight:800;font-size:15px;letter-spacing:0.02em;text-decoration:none;border-radius:12px;">${escapeHtml(t.viewPass)}</a>
+          </td></tr>
+        </table>
+        <p style="margin:8px 0 0;font-size:11px;color:${EMAIL_BRAND.textDim};line-height:1.4;">${escapeHtml(t.viewPassHint)}</p>
+      </td></tr>`
+    : "";
   const qrBlock = ticket.qrContentId
     ? `<tr><td align="center" style="padding:20px 20px 6px;">
         <table role="presentation" cellspacing="0" cellpadding="0" border="0" bgcolor="#FFFFFF" style="background:#FFFFFF;border-radius:14px;border:3px solid ${EMAIL_BRAND.orange};">
           <tr><td style="padding:10px;"><img src="cid:${escapeHtml(ticket.qrContentId)}" width="200" height="200" alt="${escapeHtml(t.qrAlt)}" style="display:block;width:200px;height:200px;border:0;outline:none;text-decoration:none;"/></td></tr>
         </table>
         <p style="margin:10px 0 0;font-size:12px;color:${EMAIL_BRAND.textMuted};line-height:1.4;">${escapeHtml(t.qrHint)}</p>
-      </td></tr>`
-    : "";
+      </td></tr>${passButton}`
+    : passButton;
 
   const p = ticket.price;
   const money = (c: number) => formatTicketMoney(c, p?.currency ?? "MXN", locale === "en" ? "en" : "es");
@@ -1615,6 +1807,11 @@ export function buildRegistrationConfirmedEmail(params: {
    * URL/data URI), full name, bib, date/location, price breakdown and registration answers.
    */
   ticket?: RegistrationEmailTicket | null;
+  /** Enables the login-gated "View my pass" deep link (`?qr=<id>`, never the QR token) */
+  registrationId?: number | null;
+  /** Prefills the login step of the pass link, like the welcome email */
+  athleteEmail?: string | null;
+  signInMethod?: AthleteSignInMethod;
 }): { subject: string; html: string; text: string } {
   const {
     locale,
@@ -1630,8 +1827,15 @@ export function buildRegistrationConfirmedEmail(params: {
     waiverAcceptanceAttached = false,
     organizerName = null,
     ticket = null,
+    registrationId = null,
+    athleteEmail = null,
+    signInMethod = "email",
   } = params;
   const s = emailStrings(locale);
+  // Guest registrations have no account yet: the claim CTA comes first, no pass link.
+  const passUrl = guestClaimUrl
+    ? null
+    : athleteRegistrationPassUrl(appUrl, registrationId, athleteEmail, signInMethod);
   const simPrefix = isSimulation ? simulationEmailSubjectPrefix(locale) : "";
   const simBanner = isSimulation
     ? `<p style="margin:0 0 16px;padding:12px 14px;border-radius:10px;border:1px solid ${EMAIL_BRAND.border};background:${EMAIL_BRAND.black};font-size:13px;color:${EMAIL_BRAND.textMuted};">${escapeHtml(
@@ -1732,6 +1936,7 @@ export function buildRegistrationConfirmedEmail(params: {
             categoryName,
             registrationNumber,
             ticket,
+            passUrl,
           })
         : `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="${EMAIL_BRAND.black}" style="border-radius:12px;border:1px solid ${EMAIL_BRAND.orange};">
       ${detailRow(s.registrationConfirmed.eventLabel, eventTitle)}
@@ -1744,7 +1949,7 @@ export function buildRegistrationConfirmedEmail(params: {
     ? `<p style="margin:20px 0 0;color:${EMAIL_BRAND.textMuted};font-size:14px;line-height:1.5;">${escapeHtml(s.registrationConfirmed.guestClaimIntro)}</p>`
     : "";
 
-  const regUrl = `${appUrl.replace(/\/$/, "")}/portal/registrations`;
+  const regUrl = passUrl ?? `${appUrl.replace(/\/$/, "")}/portal/registrations`;
   const extrasText =
     purchasedExtras.length > 0
       ? `\n\n${s.registrationConfirmed.extrasHeading}:\n${purchasedExtras
@@ -1799,7 +2004,7 @@ export function buildRegistrationConfirmedEmail(params: {
       ticket
         ? registrationTicketText({ locale, eventTitle, categoryName, registrationNumber, ticket })
         : `${eventTitle} — ${categoryName}\n${registrationNumber}`
-    }${extrasText}${waiverText}${ticket && !guestClaimUrl ? `\n\n${ticketStrings(locale === "en" ? "en" : "es").cta}: ${regUrl}` : ""}\n\n${tribooDisclaimer}${guestClaimUrl ? `\n\n${s.registrationConfirmed.guestClaimIntro}\n${guestClaimUrl}` : ""}`,
+    }${extrasText}${waiverText}${ticket && passUrl ? `\n\n${ticketStrings(locale === "en" ? "en" : "es").viewPass}: ${passUrl}` : ""}\n\n${tribooDisclaimer}${guestClaimUrl ? `\n\n${s.registrationConfirmed.guestClaimIntro}\n${guestClaimUrl}` : ""}`,
   };
 }
 
@@ -2062,21 +2267,22 @@ async function resolveClerkAthleteProfile(
     const verified = await verifyToken(sessionToken, {
       secretKey: CLERK_SECRET_KEY,
       authorizedParties,
+      // Session JWTs live ~60s; tolerate athletes' phones with drifting clocks.
+      clockSkewInMs: 60_000,
     });
     const userId = verified.sub;
     if (!userId) return { error: "Invalid Clerk session" };
 
     const user = await clerk.users.getUser(userId);
+    // Only a verified email may link to (or create) an athlete — an unverified address
+    // would let a Clerk user take over the athlete that owns it.
+    const isVerified = (a: { verification?: { status?: string | null } | null } | null | undefined) =>
+      a?.verification?.status === "verified";
     const email =
-      user.primaryEmailAddress?.emailAddress ||
-      user.emailAddresses.find((a) => a.verification?.status === "verified")
-        ?.emailAddress ||
-      user.emailAddresses[0]?.emailAddress;
+      (isVerified(user.primaryEmailAddress) ? user.primaryEmailAddress?.emailAddress : null) ||
+      user.emailAddresses.find(isVerified)?.emailAddress;
     if (!email) {
-      return {
-        error:
-          "Your social account has no email. Add an email in your provider settings or sign in with email.",
-      };
+      return { error: "clerk_email_unverified" };
     }
 
     const googleAccount = user.externalAccounts?.find(
@@ -3140,6 +3346,48 @@ async function sendEmail(opts: {
   return { id: data?.id };
 }
 
+/**
+ * Many emails in one provider call (Resend batch API, ≤100 per call) — event change fan-out.
+ * Per-email results in input order; test mode captures each like sendEmail.
+ */
+async function sendEmailBatch(
+  emails: Array<{ to: string; subject: string; html: string; text?: string }>,
+  opts: { idempotencyKey?: string } = {},
+): Promise<Array<{ ok: boolean; error?: string }>> {
+  if (emails.length === 0) return [];
+  if (isTestMode()) {
+    for (const e of emails) pushCapturedTestEmail(e);
+    return emails.map(() => ({ ok: true }));
+  }
+  if (!resendClient) {
+    for (const e of emails) console.log("[email:dry-run]", e.to, e.subject);
+    return emails.map(() => ({ ok: true }));
+  }
+  const out: Array<{ ok: boolean; error?: string }> = [];
+  for (let i = 0; i < emails.length; i += 100) {
+    const chunk = emails.slice(i, i + 100);
+    // Resend idempotency (24 h): a retried batch is accepted once, never delivered twice.
+    const idempotencyKey = opts.idempotencyKey
+      ? emails.length > 100
+        ? `${opts.idempotencyKey}-c${i / 100}`
+        : opts.idempotencyKey
+      : undefined;
+    try {
+      const { error } = await resendClient.batch.send(
+        chunk.map((e) => ({ from: FROM_EMAIL, to: e.to, subject: e.subject, html: e.html, text: e.text })),
+        idempotencyKey ? { idempotencyKey } : undefined,
+      );
+      out.push(...chunk.map(() => (error ? { ok: false, error: error.message } : { ok: true })));
+    } catch (err) {
+      // Network error / timeout: outcome unknown → report failure; the queue retries the
+      // same rows with the same key, so Resend dedupes if this attempt actually went through.
+      const message = err instanceof Error ? err.message : String(err);
+      out.push(...chunk.map(() => ({ ok: false, error: message })));
+    }
+  }
+  return out;
+}
+
 async function sendSms(opts: { to: string; body: string }) {
   if (!twilioClient || !TWILIO_FROM) {
     console.log("[sms:dry-run]", opts.to, opts.body);
@@ -4101,6 +4349,31 @@ async function cancelStalePendingEventPayments(
  * with the same Stripe idempotency key but different params (Stripe 400 → checkout 500).
  * Wait (bounded) until the PI id is stored or the attempt ends.
  */
+/**
+ * Stripe idempotency key for a PaymentIntent create. Stripe rejects a reused key whose
+ * params differ (amount, method, customer, Connect fee…), which left athletes stuck in a
+ * 500 loop; folding a params hash into the key keeps true retries deduped while a changed
+ * request gets its own key.
+ */
+function paymentIntentIdempotencyKey(base: string, params: unknown): string {
+  const stable = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(stable)
+      : v && typeof v === "object"
+        ? Object.fromEntries(
+            Object.keys(v as Record<string, unknown>)
+              .sort()
+              .map((k) => [k, stable((v as Record<string, unknown>)[k])]),
+          )
+        : v;
+  const hash = crypto
+    .createHash("sha256")
+    .update(JSON.stringify(stable(params)))
+    .digest("hex")
+    .slice(0, 16);
+  return `${base}_${hash}`;
+}
+
 async function waitForInFlightPaymentIntent(
   paymentPublicUuid: string,
   timeoutMs = 15_000,
@@ -4288,6 +4561,18 @@ async function buildCheckoutResponseForPayment(
       ].includes(pi.status)
     ) {
       clientSecret = pi.client_secret;
+    } else if (pi.status === "succeeded" || pi.status === "requires_capture") {
+      // Already paid (webhook not processed yet). Never create a second PaymentIntent for
+      // this payment: params may differ now (renamed event, Connect fee), so a new
+      // idempotency key would charge the athlete twice. Finalize this one instead.
+      if (pi.status === "succeeded") {
+        try {
+          await finalizeRegistrationAfterPayment(paymentPublicUuid, pi);
+        } catch (err) {
+          console.error("[checkout] finalize on resume failed:", err);
+        }
+      }
+      return null;
     } else {
       piId = null;
     }
@@ -4332,9 +4617,12 @@ async function buildCheckoutResponseForPayment(
     }
     piParams = await ensureCustomerForBankTransfer(stripe, piParams, athleteId);
     const pi = await stripe.paymentIntents.create(piParams, {
-      idempotencyKey: meta.piAttempt
-        ? `pi_${paymentPublicUuid}_a${meta.piAttempt}`
-        : `pi_${paymentPublicUuid}`,
+      idempotencyKey: paymentIntentIdempotencyKey(
+        meta.piAttempt
+          ? `pi_${paymentPublicUuid}_a${meta.piAttempt}`
+          : `pi_${paymentPublicUuid}`,
+        piParams,
+      ),
     });
     clientSecret = pi.client_secret;
     await pool.query<ResultSetHeader>(
@@ -4569,6 +4857,8 @@ async function deliverRegistrationConfirmedEmail(
               ORDER BY p.id DESC LIMIT 1) AS payment_fee_parts_json,
             a.id AS athlete_id, a.email AS athlete_email, a.first_name AS athlete_first_name,
             a.last_name AS athlete_last_name, a.preferred_language,
+            a.clerk_user_id AS athlete_clerk_user_id, a.google_id AS athlete_google_id,
+            a.password_hash IS NOT NULL AS athlete_has_password,
             e.title AS event_title, e.start_date AS event_start_date, e.timezone AS event_timezone,
             e.location_name, e.location_address, e.location_city, e.location_state,
             o.name AS organizer_name,
@@ -4686,6 +4976,13 @@ async function deliverRegistrationConfirmedEmail(
     waiverAcceptanceAttached: stamped.length > 0,
     organizerName: reg.organizer_name ? String(reg.organizer_name) : null,
     ticket: ticketAssets.ticket,
+    registrationId,
+    athleteEmail,
+    signInMethod:
+      Boolean(reg.athlete_clerk_user_id || reg.athlete_google_id) &&
+      !Number(reg.athlete_has_password)
+        ? "social"
+        : "email",
   });
 
     const attachments: EmailAttachment[] = [
@@ -5995,6 +6292,24 @@ function buildApp() {
       process.env.SIMULATION_CRON_SECRET?.trim() ||
       "",
   });
+  // Queued notices (published-event change fan-out) the in-request drain did not finish.
+  const notificationQueueCron = asyncHandler(async (req: Request, res: Response) => {
+    const cronSecret = process.env.CRON_SECRET?.trim();
+    // Header only (Vercel cron sends `Authorization: Bearer <CRON_SECRET>`): a ?secret= query
+    // string would end up in access logs.
+    const provided = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+    if (!cronSecret || provided !== cronSecret) {
+      return res.status(401).json({ error: "Unauthorized" });
+    }
+    const result = await drainQueuedEmails(pool, sendEmailBatch, {
+      types: [EVENT_CHANGE_NOTIFICATION_TYPE],
+      budgetMs: 20_000,
+    });
+    res.json({ ok: true, ...result });
+  });
+  app.get("/api/cron/notification-queue", notificationQueueCron);
+  app.post("/api/cron/notification-queue", notificationQueueCron);
+
   registerSimulationStaffRoutes(app, {
     pool,
     requireAdmin,
@@ -6193,6 +6508,8 @@ function buildApp() {
 
   registerStaffPortalRoutes(app, {
     pool,
+    buildEventChangedEmail: (params) => buildEventChangedEmail(params),
+    sendEmailBatch,
     requireAdmin,
     requireOrganizer,
     newPublicUuid,
@@ -6357,8 +6674,19 @@ function buildApp() {
       if (meta.noindex) res.setHeader("X-Robots-Tag", "noindex, nofollow");
       res.send(injectSeo(template, meta));
     } catch (err) {
+      // Never answer a page navigation with the JSON error handler (users saw a black
+      // screen with `{"error":…}`): serve the SPA shell with neutral meta instead.
       console.error("[seo] page render failed", err);
-      next(err);
+      const lang = seoLangFromQuery(req.query.lang);
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader("Cache-Control", "no-store");
+      try {
+        const template = await loadIndexTemplate(`${proto}://${host}`);
+        res.status(200).send(injectSeo(template, fallbackSeoMeta(req.path, lang)));
+      } catch (templateErr) {
+        console.error("[seo] template fallback failed", templateErr);
+        res.status(503).send(fallbackShellHtml(lang));
+      }
     }
   });
 
@@ -6373,6 +6701,19 @@ function buildApp() {
     console.error(`[Express error handler] ${status}:`, err?.message ?? err);
     if (err instanceof Error && err.stack) {
       console.error("[Express error handler] stack:", err.stack);
+    }
+    // A browser page navigation (not an API call) must never render raw JSON.
+    const wantsHtml =
+      _req.method === "GET" &&
+      !_req.path.startsWith("/api/") &&
+      String(_req.headers.accept ?? "").includes("text/html");
+    if (wantsHtml && !res.headersSent) {
+      res
+        .status(status >= 500 ? 503 : status)
+        .setHeader("Cache-Control", "no-store")
+        .type("html")
+        .send(fallbackShellHtml(seoLangFromQuery(_req.query.lang), { autoRetry: status >= 500 }));
+      return;
     }
     res.status(status).json({ error: message });
   });
@@ -8081,7 +8422,9 @@ function registerAuthRoutes(app: express.Express) {
     if ("error" in resolved) {
       const code: ApiErrorCode = /not configured/i.test(resolved.error)
         ? "clerk_not_configured"
-        : "invalid_clerk_session";
+        : resolved.error === "clerk_email_unverified"
+          ? "clerk_email_unverified"
+          : "invalid_clerk_session";
       return res
         .status(401)
         .json(apiErrorJson(req, code, undefined, req.body?.locale));
@@ -10178,7 +10521,7 @@ function registerMarketplaceRoutes(app: express.Express) {
         try {
           piParams = await ensureCustomerForBankTransfer(stripe, piParams, athleteId);
           pi = await stripe.paymentIntents.create(piParams, {
-            idempotencyKey: `pi_${payUuid}`,
+            idempotencyKey: paymentIntentIdempotencyKey(`pi_${payUuid}`, piParams),
           });
         } catch (err) {
           const message =
@@ -11346,7 +11689,7 @@ function registerMarketplaceRoutes(app: express.Express) {
         pi = await stripeClientForSimulation(
           isSimulation,
         )!.paymentIntents.create(piParams, {
-          idempotencyKey: `pi_${payUuid}`,
+          idempotencyKey: paymentIntentIdempotencyKey(`pi_${payUuid}`, piParams),
         });
       } catch (err) {
         const message =
@@ -14072,6 +14415,15 @@ try {
   );
   app = express() as any;
   (app as any).use((_req: Request, res: Response) => {
+    if (
+      _req.method === "GET" &&
+      !_req.path.startsWith("/api/") &&
+      String(_req.headers.accept ?? "").includes("text/html")
+    ) {
+      res.status(503).setHeader("Cache-Control", "no-store");
+      res.type("html").send(fallbackShellHtml(seoLangFromQuery(_req.query.lang)));
+      return;
+    }
     res.status(503).json({
       error:
         "Service unavailable — server failed to initialise. Check environment variables.",

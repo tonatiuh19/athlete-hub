@@ -1,3 +1,4 @@
+import { normalizeSsoReturnTo } from "@/utils/ssoReturnStorage";
 /** Post-login destination for athletes, preserving guest claim tokens. */
 export function athletePostLoginPath(opts: {
   search?: string;
@@ -12,5 +13,9 @@ export function athletePostLoginPath(opts: {
   if (from && from.startsWith("/portal")) {
     return from;
   }
+  // Expired-session modal sends `returnTo` (e.g. a checkout under /events/…): any
+  // same-site, non-auth path is safe to return to.
+  const returnTo = normalizeSsoReturnTo(params.get("returnTo"));
+  if (returnTo) return returnTo;
   return "/portal";
 }

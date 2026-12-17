@@ -66,6 +66,8 @@ interface AthleteAuthState {
   syncingClerk: boolean;
   error: string | null;
   passwordResetSent: boolean;
+  /** An athlete API call returned 401 mid-flow — the expired-session modal is open. */
+  sessionExpired: boolean;
 }
 
 const initialState: AthleteAuthState = {
@@ -83,6 +85,7 @@ const initialState: AthleteAuthState = {
   otpSentTo: null,
   resettingPassword: false,
   syncingClerk: false,
+  sessionExpired: false,
   error: null,
   passwordResetSent: false,
 };
@@ -395,6 +398,16 @@ const slice = createSlice({
   name: "athleteAuth",
   initialState,
   reducers: {
+    /** Token rejected mid-flow: drop it, keep every other slice (wizard, checkout) intact. */
+    athleteSessionExpired(state) {
+      // Keep `user`: portal pages stay mounted under the modal and may read it.
+      state.token = null;
+      state.sessionExpired = true;
+    },
+    clearAthleteSessionExpired(state) {
+      state.sessionExpired = false;
+      if (!state.token) state.user = null;
+    },
     clearAthleteError(state) {
       state.error = null;
     },
@@ -613,7 +626,7 @@ const slice = createSlice({
   },
 });
 
-export const { clearAthleteError, setProfileEligibilityConflicts, clearPasswordResetSent, setAthleteUserLocal, setAthletePreferredTheme,
+export const { athleteSessionExpired, clearAthleteSessionExpired, clearAthleteError, setProfileEligibilityConflicts, clearPasswordResetSent, setAthleteUserLocal, setAthletePreferredTheme,
   setAthletePreferredLanguage } =
   slice.actions;
 export default slice.reducer;

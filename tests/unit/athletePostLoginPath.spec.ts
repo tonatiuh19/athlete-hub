@@ -20,3 +20,20 @@ describe("athletePostLoginPath", () => {
     expect(athletePostLoginPath({ from: "/events/foo" })).toBe("/portal");
   });
 });
+
+describe("athletePostLoginPath returnTo (expired-session modal)", () => {
+  it("returns to a checkout under /events", () => {
+    expect(
+      athletePostLoginPath({ search: "?returnTo=%2Fevents%2Ffoo%2Fregister%3Fstep%3D3" }),
+    ).toBe("/events/foo/register?step=3");
+  });
+  it("rejects protocol-relative and auth-flow paths", () => {
+    expect(athletePostLoginPath({ search: "?returnTo=%2F%2Fevil.com" })).toBe("/portal");
+    expect(athletePostLoginPath({ search: "?returnTo=%2Flogin" })).toBe("/portal");
+  });
+  it("rejects backslash and control-character tricks (browsers read /\\ as //)", () => {
+    expect(athletePostLoginPath({ search: "?returnTo=%2F%5Cevil.com" })).toBe("/portal");
+    expect(athletePostLoginPath({ search: "?returnTo=%2F%09%2Fevil.com" })).toBe("/portal");
+    expect(athletePostLoginPath({ search: "?returnTo=%2Fevents%2Fa%5Cb" })).toBe("/portal");
+  });
+});

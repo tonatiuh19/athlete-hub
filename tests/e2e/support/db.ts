@@ -23,6 +23,15 @@ export async function queryRows<T extends RowDataPacket>(sql: string, params: un
   return rows;
 }
 
+/**
+ * Writes for e2e-owned rows only (OTP fixtures, session revocation of @test.local athletes).
+ * Callers must scope every statement to rows the run created — never real data.
+ */
+export async function execSql(sql: string, params: unknown[] = []): Promise<mysql.ResultSetHeader> {
+  const [res] = await db().query<mysql.ResultSetHeader>(sql, params);
+  return res;
+}
+
 /** Category window as stored (UTC digits), e.g. "2026-12-21 05:00:00". */
 export async function storedCategoryWindow(categoryId: number) {
   const rows = await queryRows<RowDataPacket>(

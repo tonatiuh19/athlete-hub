@@ -49,7 +49,7 @@ export default function AthleteLayout() {
   const allowIncompleteProfile = ATHLETE_INCOMPLETE_PROFILE_ALLOWED.some((path) =>
     location.pathname === path || location.pathname.startsWith(`${path}/`),
   );
-  const { token, user, loading } = useAppSelector((s) => s.athleteAuth);
+  const { token, user, loading, sessionExpired } = useAppSelector((s) => s.athleteAuth);
   const { open: wizardOpen, step: wizardStep } = useAppSelector(
     (s) => s.registrationCheckout,
   );
@@ -126,7 +126,9 @@ export default function AthleteLayout() {
     if (token && !user) dispatch(fetchAthleteMe());
   }, [token, user, dispatch]);
 
-  if (!token && !loggingOut) {
+  // Expired mid-session: keep the page (and any half-filled form) under the
+  // AthleteSessionExpiredDialog instead of bouncing to /login.
+  if (!token && !loggingOut && !sessionExpired) {
     return (
       <Navigate
         to="/login"
@@ -244,7 +246,12 @@ export default function AthleteLayout() {
             className="h-8 max-w-[150px]"
           />
           <div className="flex items-center gap-2">
-            <button type="button" onClick={() => setMobileOpen(!mobileOpen)}>
+            <button
+              type="button"
+              onClick={() => setMobileOpen(!mobileOpen)}
+              aria-label={mobileOpen ? t("common.closeMenu") : t("common.openMenu")}
+              aria-expanded={mobileOpen}
+            >
               {mobileOpen ? (
                 <X className="w-6 h-6" />
               ) : (

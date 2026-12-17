@@ -219,7 +219,7 @@ export default function StaffFolioRuleWizardSheet({
           </ol>
         </SheetHeader>
 
-        <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3 sm:px-5">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3 sm:px-5">
           {step === "who" ? (
             <>
               <FieldRow label={t("staffPortal.folioSegments.ruleName")} required>

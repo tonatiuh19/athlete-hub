@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams, Navigate } from "react-router-dom";
-import { ClerkFailed, ClerkLoaded } from "@clerk/clerk-react";
+import { ClerkFailed, ClerkLoaded, ClerkLoading } from "@clerk/clerk-react";
 import { useAuth, useClerk, useSession, useSignIn, useSignUp } from "@clerk/clerk-react";
 import { useTranslation } from "react-i18next";
 import TribooLogo from "@/components/brand/TribooLogo";
 import AuthFlowLoadingPanel, {
   type AuthFlowLoadingStep,
 } from "@/components/auth/AuthFlowLoadingPanel";
-import { resumeClerkAthleteSession, clerkResumeError, clerkResumePath } from "@/utils/clerkAthleteSync";
+import {
+  clearClerkSessionAfterRejectedResume, resumeClerkAthleteSession, clerkResumeError, clerkResumePath } from "@/utils/clerkAthleteSync";
 import { extractApiErrorMessage } from "@/utils/apiError";
 import { clerkSignInUrl } from "@/config/clerkUrls";
 import { clerkSsoCallbackUrl } from "@/utils/clerkSso";
@@ -195,7 +196,9 @@ function SsoCallbackInner() {
         }
 
         clearSsoOAuthStarted();
-        setError(clerkResumeError(resumed) || t("auth.sso.failed"));
+        const resumeError = clerkResumeError(resumed) || t("auth.sso.failed");
+        await clearClerkSessionAfterRejectedResume(clerk, resumeError);
+        setError(resumeError);
       } catch (err) {
         ssoTrace("sync:error", { error: serializeClerkError(err), ...snapshot() });
         logger.error("[sso-callback] sync failed", err);
@@ -218,24 +221,19 @@ function SsoCallbackInner() {
     return () => window.clearTimeout(timer);
   }, [clerkCallbackReady, error, hasClerkSession, isLoaded, t]);
 
+  // Clerk JS itself never loaded (ad blocker, privacy browser, network): the wait above
+  // only starts once Clerk is loaded, so without this the spinner would never end.
+  useEffect(() => {
+    if (isLoaded || error) return;
+    const timer = window.setTimeout(() => {
+      ssoTrace("callback:clerk-not-loaded", snapshot());
+      setError(t("auth.sso.clerkUnavailable"));
+    }, CALLBACK_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [error, isLoaded, t]);
+
   if (error) {
-    return (
-      <div className="min-h-screen w-full flex flex-col items-center justify-center gap-4 bg-background px-6 text-center">
-        <MetaHelmet title={t("auth.sso.failed")} noindex />
-        <TribooLogo surface="auto" className="h-10 mb-2" />
-        <p className="text-destructive text-sm max-w-sm">{extractApiErrorMessage(error)}</p>
-        {import.meta.env.DEV ? (
-          <p className="text-xs text-muted-foreground max-w-sm">
-            Dev: filter Console by <code className="text-primary">[sso]</code>. Clerk Dashboard → Paths →
-            Sign-in URL must be{" "}
-            <code className="text-primary">{clerkSignInUrl()}</code>
-          </p>
-        ) : null}
-        <Link to="/login" className="text-sm text-primary hover:underline">
-          {t("auth.sso.backToLogin")}
-        </Link>
-      </div>
-    );
+    return <SsoCallbackError error={error} />;
   }
 
   return (
@@ -247,14 +245,71 @@ function SsoCallbackInner() {
   );
 }
 
+function SsoCallbackError({ error }: { error: string }) {
+  const { t } = useTranslation();
+  return (
+    <div className="min-h-screen w-full flex flex-col items-center justify-center gap-4 bg-background px-6 text-center">
+      <MetaHelmet title={t("auth.sso.failed")} noindex />
+      <TribooLogo surface="auto" className="h-10 mb-2" />
+      <p role="alert" className="text-destructive text-sm max-w-sm">
+        {extractApiErrorMessage(error)}
+      </p>
+      {import.meta.env.DEV ? (
+        <p className="text-xs text-muted-foreground max-w-sm">
+          Dev: filter Console by <code className="text-primary">[sso]</code>. Clerk Dashboard → Paths →
+          Sign-in URL must be{" "}
+          <code className="text-primary">{clerkSignInUrl()}</code>
+        </p>
+      ) : null}
+      <Link to="/login" className="text-sm text-primary hover:underline">
+        {t("auth.sso.backToLogin")}
+      </Link>
+    </div>
+  );
+}
+
+/**
+ * Clerk JS blocked (ad blocker, privacy browser) or stuck on a slow network: ClerkLoaded never
+ * renders, so the callback must explain it itself instead of spinning or silently bouncing.
+ */
+function SsoCallbackClerkLoading() {
+  const { t } = useTranslation();
+  const [timedOut, setTimedOut] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      ssoTrace("callback:clerk-not-loaded", { url: ssoUrlSnapshot() });
+      setTimedOut(true);
+    }, CALLBACK_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+  if (timedOut) return <SsoCallbackError error={t("auth.sso.clerkUnavailable")} />;
+  return (
+    <>
+      <MetaHelmet title={t("auth.sso.completing")} noindex />
+      <AuthFlowLoadingPanel statusMessage={t("auth.sso.completing")} step="verify" />
+    </>
+  );
+}
+
+function SsoCallbackClerkFailed() {
+  const { t } = useTranslation();
+  useEffect(() => {
+    ssoTrace("callback:clerk-failed", { url: ssoUrlSnapshot() });
+  }, []);
+  return <SsoCallbackError error={t("auth.sso.clerkUnavailable")} />;
+}
+
 export default function SsoCallback() {
   if (!isClerkEnabled) {
     return <Navigate to="/login" replace />;
   }
   return (
     <>
+      <ClerkLoading>
+        <SsoCallbackClerkLoading />
+      </ClerkLoading>
       <ClerkFailed>
-        <Navigate to="/login" replace />
+        <SsoCallbackClerkFailed />
       </ClerkFailed>
       <ClerkLoaded>
         <SsoCallbackInner />

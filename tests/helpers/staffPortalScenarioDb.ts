@@ -257,6 +257,41 @@ export class StaffPortalScenarioDb {
     setting_key: string;
     setting_value: unknown;
   }> = [];
+  /** Registrants the published-event change rules see (event_change:registrants). */
+  changeRegistrants: Array<{
+    id: number;
+    event_id: number;
+    event_category_id: number;
+    athlete_id: number;
+    status: "confirmed" | "pending_payment";
+    registration_number: string;
+    first_name: string;
+    last_name: string;
+    email: string | null;
+    date_of_birth: string | null;
+    gender: string | null;
+    preferred_language: string | null;
+  }> = [];
+  readonly auditLogs: Array<{
+    id: number;
+    actor_type: string;
+    actor_id: number;
+    action: string;
+    entity_type: string;
+    entity_id: number;
+    metadata: Record<string, unknown>;
+  }> = [];
+  readonly notificationQueue: Array<{
+    id: number;
+    recipient_id: number;
+    to_address: string;
+    subject: string;
+    body: string;
+    status: string;
+    payload: Record<string, unknown>;
+  }> = [];
+  /** admins.role for the admin actor (id 1) — getAdminRole. */
+  adminRole: string = "admin";
   readonly extras: RowDataPacket[] = [];
   readonly extraFields: RowDataPacket[] = [];
   readonly extraCategories: RowDataPacket[] = [];
@@ -750,11 +785,201 @@ export class StaffPortalScenarioDb {
     } as RowDataPacket;
   }
 
+  /** Published-event change impact / audit / notification fan-out + super-admin organizer flag. */
+  private handlePublishedChangeSql(q: string, params: unknown[]): [unknown, unknown] | null {
+    if (q.includes("/* event_change:event */")) {
+      const ev = this.events.find((e) => e.id === Number(params[0]) && !e.deleted_at);
+      if (!ev) return [[], []];
+      const org = this.organizers.find((o) => o.id === ev.organizer_id);
+      return [
+        [
+          {
+            ...ev,
+            organizer_name: org?.name ?? null,
+            organizer_email: org?.email ?? null,
+            organizer_phone: org?.phone ?? null,
+          },
+        ],
+        [],
+      ];
+    }
+    if (q.includes("/* event_change:categories */")) {
+      return [this.categories.filter((c) => c.event_id === Number(params[0])), []];
+    }
+    if (q.includes("/* event_change:registrants */")) {
+      const eventId = Number(params[0]);
+      return [
+        this.changeRegistrants
+          .filter((r) => r.event_id === eventId)
+          .map((r) => ({
+            ...r,
+            category_name:
+              this.categories.find((c) => c.id === r.event_category_id)?.name ?? "",
+          })),
+        [],
+      ];
+    }
+    if (q.startsWith("insert into audit_logs")) {
+      const id = this.auditLogs.length + 1;
+      const isFlagAudit = q.includes("'organizer.can_edit_published_events'");
+      this.auditLogs.push(
+        isFlagAudit
+          ? {
+              id,
+              actor_type: "admin",
+              actor_id: Number(params[0]),
+              action: "organizer.can_edit_published_events",
+              entity_type: "organizer",
+              entity_id: Number(params[1]),
+              metadata: JSON.parse(String(params[2])),
+            }
+          : {
+              id,
+              actor_type: String(params[0]),
+              actor_id: Number(params[1]),
+              action: String(params[2]),
+              entity_type: String(params[3]),
+              entity_id: Number(params[4]),
+              metadata: JSON.parse(String(params[5])),
+            },
+      );
+      return [header(id), []];
+    }
+    if (q.startsWith("update audit_logs set metadata_json = json_set")) {
+      const row = this.auditLogs.find((a) => a.id === Number(params[1]));
+      if (row) row.metadata.notified_count = Number(params[0]);
+      return [header(0, row ? 1 : 0), []];
+    }
+    if (q.includes("from notification_queue") && q.includes("$.registration_id")) {
+      const [type, key] = params.map(String);
+      return [
+        this.notificationQueue
+          .filter((n) => n.payload.type === type && String(n.payload.change_key ?? n.payload.change_id) === key)
+          .map((n) => ({ sub: String(n.payload.registration_id) })),
+        [],
+      ];
+    }
+    if (
+      q.startsWith("insert into notification_queue") &&
+      q.includes("(?, ?, 'email', ?, ?, ?, 'pending', ?)")
+    ) {
+      for (let i = 0; i < params.length; i += 6) {
+        this.notificationQueue.push({
+          id: this.notificationQueue.length + 1,
+          recipient_id: Number(params[i + 1]),
+          to_address: String(params[i + 2]),
+          subject: String(params[i + 3]),
+          body: String(params[i + 4]),
+          status: "pending",
+          payload: JSON.parse(String(params[i + 5])),
+        });
+      }
+      return [header(this.notificationQueue.length, params.length / 6), []];
+    }
+    if (q.startsWith("select id, json_unquote(json_extract(payload_json, '$.batch_key')) as batch_key from notification_queue")) {
+      const sameBatch = q.includes("'$.batch_key')) = ?");
+      return [
+        this.notificationQueue
+          .filter((n) => n.status === "pending" && (!sameBatch || n.payload.batch_key === params[0]))
+          .map((n) => ({ id: n.id, batch_key: (n.payload.batch_key as string | undefined) ?? null })),
+        [],
+      ];
+    }
+    if (q.startsWith("update notification_queue set payload_json = json_set(coalesce(payload_json, json_object()), '$.batch_key', ?)")) {
+      const [key, ...ids] = params;
+      for (const n of this.notificationQueue) if (ids.map(Number).includes(n.id)) n.payload.batch_key = key;
+      return [header(0, ids.length), []];
+    }
+    if (q.startsWith("update notification_queue set scheduled_for")) {
+      const n = this.notificationQueue.find((r) => r.id === Number(params[0]) && r.status === "pending");
+      return [header(0, n ? 1 : 0), []];
+    }
+    if (q.startsWith("select id, to_address, subject, body, payload_json from notification_queue")) {
+      return [
+        this.notificationQueue
+          .filter((n) => params.map(Number).includes(n.id))
+          .map((n) => ({ ...n, payload_json: n.payload })),
+        [],
+      ];
+    }
+    if (q.startsWith("update notification_queue set status = 'sent'")) {
+      const n = this.notificationQueue.find((r) => r.id === Number(params[0]));
+      if (n) n.status = "sent";
+      return [header(0, n ? 1 : 0), []];
+    }
+    if (q.startsWith("update notification_queue set status = ?, error_message")) {
+      const n = this.notificationQueue.find((r) => r.id === Number(params[3]));
+      if (n) n.status = String(params[0]);
+      return [header(0, n ? 1 : 0), []];
+    }
+    // Category edit / delete routes (adminEventExists + patch/delete records).
+    if (q.startsWith("select id from events where id = ? and deleted_at is null limit 1")) {
+      const ev = this.events.find((e) => e.id === Number(params[0]) && !e.deleted_at);
+      return [ev ? [{ id: ev.id }] : [], []];
+    }
+    if (q.startsWith("select id, price_cents from event_categories where id = ? and event_id = ?")) {
+      const c = this.categories.find((r) => r.id === Number(params[0]) && r.event_id === Number(params[1]));
+      return [c ? [{ id: c.id, price_cents: c.price_cents }] : [], []];
+    }
+    if (q.startsWith("select sold_count from event_categories where id = ? and event_id = ?")) {
+      const c = this.categories.find((r) => r.id === Number(params[0]) && r.event_id === Number(params[1]));
+      const sold = this.changeRegistrants.filter((r) => r.event_category_id === c?.id).length;
+      return [c ? [{ sold_count: sold }] : [], []];
+    }
+    if (q.startsWith("update event_categories set is_active = 0 where id = ? and event_id = ?")) {
+      const c = this.categories.find((r) => r.id === Number(params[0]));
+      if (c) c.is_active = 0;
+      return [header(0, c ? 1 : 0), []];
+    }
+    if (q.startsWith("delete from event_categories where id = ? and event_id = ?")) {
+      const i = this.categories.findIndex((r) => r.id === Number(params[0]));
+      if (i >= 0) this.categories.splice(i, 1);
+      return [header(0, i >= 0 ? 1 : 0), []];
+    }
+    if (q.startsWith("update event_categories set") && q.endsWith("where id = ? and event_id = ?")) {
+      const cols = q
+        .slice("update event_categories set ".length, q.indexOf(" where "))
+        .split(", ")
+        .map((part) => part.replace(" = ?", "").trim());
+      const c = this.categories.find((r) => r.id === Number(params[cols.length]));
+      if (c) cols.forEach((col, i) => ((c as Record<string, unknown>)[col] = params[i]));
+      return [header(0, c ? 1 : 0), []];
+    }
+    // Admin organizer PATCH (super-admin "can edit published events" flag).
+    if (q.startsWith("select role from admins where id = ?")) {
+      return [[{ role: this.adminRole }], []];
+    }
+    if (q.startsWith("select id, slug from organizers where id = ?")) {
+      const o = this.organizers.find((r) => r.id === Number(params[0]));
+      return [o ? [{ id: o.id, slug: o.slug }] : [], []];
+    }
+    if (q.startsWith("select can_edit_published_events from organizers")) {
+      const o = this.organizers.find((r) => r.id === Number(params[0]));
+      return [o ? [{ can_edit_published_events: o.can_edit_published_events ?? 0 }] : [], []];
+    }
+    if (q.startsWith("update organizers set can_edit_published_events = ? where id = ?")) {
+      const o = this.organizers.find((r) => r.id === Number(params[1]));
+      if (o) o.can_edit_published_events = Number(params[0]);
+      return [header(0, o ? 1 : 0), []];
+    }
+    if (
+      q.includes("o.can_edit_published_events, (select count(*) from events e") &&
+      q.includes("from organizers o where o.id = ? limit 1")
+    ) {
+      const o = this.organizers.find((r) => r.id === Number(params[0]));
+      return [o ? [{ ...o, event_count: 0, member_count: 0 }] : [], []];
+    }
+    return null;
+  }
+
   query = async (
     sql: string,
     params: unknown[] = [],
   ): Promise<[unknown, unknown]> => {
     const q = normalizeSql(sql);
+
+    const changeHit = this.handlePublishedChangeSql(q, params);
+    if (changeHit) return changeHit;
 
     const extrasHit = handleExtrasScenarioSql(q, params, this.extrasSqlContext());
     if (extrasHit?.type === "rows") return [extrasHit.rows, []];

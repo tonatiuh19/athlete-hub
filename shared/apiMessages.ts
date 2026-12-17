@@ -134,6 +134,7 @@ const API_MESSAGES: Record<AppLocale, Record<ApiErrorCode, string>> = {
     rate_limited: authErrorMessage("en", "rate_limited"),
     clerk_not_configured: authErrorMessage("en", "clerk_not_configured"),
     invalid_clerk_session: authErrorMessage("en", "invalid_clerk_session"),
+    clerk_email_unverified: authErrorMessage("en", "clerk_email_unverified"),
     profile_incomplete: authErrorMessage("en", "profile_incomplete"),
     staff_account_not_found: authErrorMessage("en", "staff_account_not_found"),
     organizer_account_not_found: authErrorMessage(
@@ -277,6 +278,7 @@ const API_MESSAGES: Record<AppLocale, Record<ApiErrorCode, string>> = {
     rate_limited: authErrorMessage("es", "rate_limited"),
     clerk_not_configured: authErrorMessage("es", "clerk_not_configured"),
     invalid_clerk_session: authErrorMessage("es", "invalid_clerk_session"),
+    clerk_email_unverified: authErrorMessage("es", "clerk_email_unverified"),
     profile_incomplete: authErrorMessage("es", "profile_incomplete"),
     staff_account_not_found: authErrorMessage("es", "staff_account_not_found"),
     organizer_account_not_found: authErrorMessage(

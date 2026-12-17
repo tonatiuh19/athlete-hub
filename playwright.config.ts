@@ -36,7 +36,13 @@ export default defineConfig({
   },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },
-    { name: "mobile", use: { ...devices["Pixel 7"] } },
+    { name: "mobile", use: { ...devices["Pixel 7"] }, testIgnore: /athlete-auth.*\.e2e\.ts$/ },
+    // Athlete sign-in runs on an iPhone 13 profile (viewport, touch, iOS UA) in Chromium.
+    {
+      name: "iphone",
+      use: { ...devices["iPhone 13"], defaultBrowserType: "chromium" },
+      testMatch: /athlete-auth.*\.e2e\.ts$/,
+    },
   ],
   webServer: {
     command: "npm run dev",

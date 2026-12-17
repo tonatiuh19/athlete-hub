@@ -6,10 +6,15 @@ import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } 
 import {
   LayoutDashboard,
   Loader2,
+  Lock,
   Rocket,
   Save,
   Trophy,
+  Zap,
 } from "lucide-react";
+import PublishedChangeImpactDialog, {
+  type PublishedChangeConfirm,
+} from "@/components/staff/PublishedChangeImpactDialog";
 import { useTranslation } from "react-i18next";
 import { useToast } from "@/hooks/use-toast";
 import { useSectionDirtyRegistry } from "@/hooks/use-section-dirty-registry";
@@ -103,8 +108,10 @@ import {
   updateRegistrationFields,
   updateScheduleWaves,
   updateStaffEvent,
+  previewEventChangeImpact,
 } from "@/store/slices/staffPortalSlice";
 import type {
+  StaffEventUpsertRequest,
   EventRegistrationFieldInput,
   EventSponsorInput,
   StaffDiscountCodeInput,
@@ -212,6 +219,7 @@ export default function StaffEventEdit() {
     eventDetailError,
     savingEvent,
     saveEventError,
+    changeImpact,
     publishingEvent,
     rejectingEventApproval,
     publishError,
@@ -285,6 +293,9 @@ export default function StaffEventEdit() {
   const geoUserTouchedRef = useRef(false);
   const formValuesRef = useRef(buildEventEditFormValues(undefined, []));
   const formikRef = useRef<FormikProps<EventEditFormValues> | null>(null);
+  /** Body awaiting confirmation in the published-change impact modal. */
+  const pendingPublishedBodyRef = useRef<StaffEventUpsertRequest | null>(null);
+  const [changeDialogOpen, setChangeDialogOpen] = useState(false);
   const [fieldDrafts, setFieldDrafts] = useState<EventRegistrationFieldInput[]>([]);
   const [sponsorDrafts, setSponsorDrafts] = useState<EventSponsorInput[]>([]);
   const [waveDrafts, setWaveDrafts] = useState<StaffScheduleWaveInput[]>([]);
@@ -674,25 +685,22 @@ export default function StaffEventEdit() {
         }
 
         if (eventId) {
-          const updateResult = await dispatch(updateStaffEvent({ eventId, role, body }));
-          if (updateStaffEvent.fulfilled.match(updateResult)) {
-            hydratedEventIdRef.current = updateResult.payload.event.id;
-            const savedValues = buildEventEditFormValues(
-              updateResult.payload.event,
-              sportTypes,
+          // Published: preview the impact on registered athletes first (same rules the
+          // server enforces); confirm in the modal when it reaches anyone or something blocks.
+          if (eventDetail?.event?.status === "published") {
+            const preview = await dispatch(
+              previewEventChangeImpact({ eventId, role, request: { event: body } }),
             );
-            descriptionHtmlRef.current = savedValues.description;
-            setGeoDirty(false);
-            setDescriptionAssetsPending(false);
-            void formik.resetForm({ values: savedValues });
-            toast({ title: t("staffPortal.eventEdit.saveSuccess") });
-          } else if (updateStaffEvent.rejected.match(updateResult)) {
-            toast({
-              title: t("staffPortal.eventEdit.saveFailed"),
-              description: updateResult.payload ?? t("staffPortal.eventEdit.saveFailed"),
-              variant: "destructive",
-            });
+            if (
+              previewEventChangeImpact.fulfilled.match(preview) &&
+              preview.payload.requires_confirmation
+            ) {
+              pendingPublishedBodyRef.current = body;
+              setChangeDialogOpen(true);
+              return;
+            }
           }
+          await runEventUpdate(body);
         }
       } catch (err) {
         toast({
@@ -708,6 +716,49 @@ export default function StaffEventEdit() {
 
   formikRef.current = formik;
   formValuesRef.current = formik.values;
+
+  async function runEventUpdate(
+    body: StaffEventUpsertRequest,
+    flags?: PublishedChangeConfirm,
+  ): Promise<boolean> {
+    if (!eventId || !role) return false;
+    const updateResult = await dispatch(
+      updateStaffEvent({ eventId, role, body: flags ? { ...body, ...flags } : body }),
+    );
+    if (updateStaffEvent.fulfilled.match(updateResult)) {
+      hydratedEventIdRef.current = updateResult.payload.event.id;
+      const savedValues = buildEventEditFormValues(updateResult.payload.event, sportTypes);
+      descriptionHtmlRef.current = savedValues.description;
+      setGeoDirty(false);
+      setDescriptionAssetsPending(false);
+      void formikRef.current?.resetForm({ values: savedValues });
+      const notified = updateResult.payload.change_notice?.notified ?? 0;
+      toast({
+        title: t("staffPortal.eventEdit.saveSuccess"),
+        description:
+          notified > 0 ? t("staffPortal.changeImpact.notifiedToast", { count: notified }) : undefined,
+      });
+      return true;
+    }
+    if (updateStaffEvent.rejected.match(updateResult)) {
+      toast({
+        title: t("staffPortal.eventEdit.saveFailed"),
+        description: updateResult.payload ?? t("staffPortal.eventEdit.saveFailed"),
+        variant: "destructive",
+      });
+    }
+    return false;
+  }
+
+  const handleConfirmPublishedChange = async (choice: PublishedChangeConfirm) => {
+    const body = pendingPublishedBodyRef.current;
+    if (!body) return;
+    const ok = await runEventUpdate(body, choice);
+    if (ok) {
+      pendingPublishedBodyRef.current = null;
+      setChangeDialogOpen(false);
+    }
+  };
 
   const eventDetailsMissing = useMemo(
     () =>
@@ -1397,6 +1448,10 @@ export default function StaffEventEdit() {
   const showAdminPublish =
     isAdmin && eventStatus !== "published" && eventStatus !== "cancelled";
   const showPendingBanner = eventStatus === "pending_approval";
+  const eventIsPublished = !isNew && event?.status === "published";
+  /** Organizer without the super-admin "edit published events" permission: read-only form. */
+  const publishedEditLocked =
+    eventIsPublished && !isAdmin && !Number(event?.organizer_can_edit_published_events);
   const rejectionReason =
     event?.approval_rejection_reason?.trim() || null;
   const showRejectionBanner =
@@ -1727,6 +1782,32 @@ export default function StaffEventEdit() {
           {t("staffPortal.eventEdit.payoutGateLoading")}
         </div>
       ) : null}
+      {publishedEditLocked ? (
+        <div
+          className="rounded-xl border border-primary/30 bg-primary/5 p-4 flex items-start gap-3 animate-in fade-in slide-in-from-top-1"
+          data-testid="published-edit-locked-banner"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <Lock className="h-4 w-4" />
+          </span>
+          <div className="space-y-0.5 text-sm">
+            <p className="font-semibold text-foreground">
+              {t("staffPortal.eventEdit.publishedLocked.title")}
+            </p>
+            <p className="text-muted-foreground">
+              {t("staffPortal.eventEdit.publishedLocked.body")}
+            </p>
+          </div>
+        </div>
+      ) : eventIsPublished ? (
+        <div
+          className="rounded-xl border border-accent/30 bg-accent/5 px-4 py-2.5 flex items-center gap-2 text-sm text-foreground"
+          data-testid="published-edit-live-hint"
+        >
+          <Zap className="h-4 w-4 shrink-0 text-accent" />
+          {t("staffPortal.eventEdit.publishedLiveHint")}
+        </div>
+      ) : null}
       {showPendingBanner ? (
         <div className="rounded-xl border border-primary/30 bg-primary/5 p-4 text-sm text-foreground">
           {isAdmin
@@ -1850,6 +1931,7 @@ export default function StaffEventEdit() {
               <EventEditDetailsForm
                 key={`details-${section}-${sectionKey}`}
                 section={section}
+                readOnly={publishedEditLocked}
                 formik={formik}
                 t={t}
                 sportTypes={sportTypes}
@@ -1919,6 +2001,7 @@ export default function StaffEventEdit() {
                   eventId={eventId}
                   categories={eventDetail?.categories ?? []}
                   canManage={canManageCategories}
+                  eventPublished={event?.status === "published"}
                   staffRole={staffRole}
                   feePresentation={effectiveFeePresentation}
                   serviceFeePercent={staffServiceFeePercent}
@@ -2243,6 +2326,17 @@ export default function StaffEventEdit() {
             </TabsContent>
           ) : null}
       </Tabs>
+      <PublishedChangeImpactDialog
+        open={changeDialogOpen}
+        impact={changeImpact}
+        canForce={isAdmin}
+        saving={savingEvent}
+        onCancel={() => {
+          pendingPublishedBodyRef.current = null;
+          setChangeDialogOpen(false);
+        }}
+        onConfirm={(choice) => void handleConfirmPublishedChange(choice)}
+      />
       <EventEditDiscardDialog
         open={dialogOpen}
         intent={discardIntent}

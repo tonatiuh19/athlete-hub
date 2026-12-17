@@ -4,7 +4,7 @@
  * Catches regressions the API-only smoke suite cannot (Stripe visibility, phase layout).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Provider } from "react-redux";
 import { configureStore } from "@reduxjs/toolkit";
@@ -124,6 +124,7 @@ function renderStep(
   props?: Partial<{
     checkoutPaymentReady: boolean;
     onCheckoutPaymentReady: (v: boolean) => void;
+    eventCategories: Array<{ id: number; name: string; price_group?: string | null }>;
   }>,
 ) {
   const onReady = props?.onCheckoutPaymentReady ?? vi.fn();
@@ -140,6 +141,7 @@ function renderStep(
           idempotencyKey="test-idem-001"
           checkoutPaymentReady={props?.checkoutPaymentReady ?? false}
           onCheckoutPaymentReady={onReady}
+          eventCategories={props?.eventCategories}
         />
       </MemoryRouter>
     </Provider>,
@@ -212,5 +214,28 @@ describe("integration: WizardCheckoutStep UI audit", () => {
     await waitFor(() => {
       expect(screen.getByText("Discount code")).toBeTruthy();
     });
+  });
+
+  it("multi-distance event: payment is blocked until the athlete confirms the distance", () => {
+    const store = makeStore();
+    store.dispatch(fetchPaymentConfig.fulfilled(paymentConfig, "", undefined));
+    renderStep(store, {
+      eventCategories: [
+        { id: category.id, name: category.name, price_group: null },
+        { id: 999001, name: "21K", price_group: null },
+      ],
+    });
+    expect(screen.getByTestId("distance-confirm")).toBeTruthy();
+    const cta = screen.getByRole("button", { name: "Continue to payment" }) as HTMLButtonElement;
+    expect(cta.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(cta.disabled).toBe(false);
+  });
+
+  it("single-distance event: no distance confirmation", () => {
+    const store = makeStore();
+    store.dispatch(fetchPaymentConfig.fulfilled(paymentConfig, "", undefined));
+    renderStep(store, { eventCategories: [{ id: category.id, name: category.name }] });
+    expect(screen.queryByTestId("distance-confirm")).toBeNull();
   });
 });

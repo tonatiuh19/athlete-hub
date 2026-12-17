@@ -178,6 +178,10 @@ export function ticketStrings(locale: TicketLocale) {
   return {
     passTitle: en ? "Event pass" : "Pase de evento",
     cta: en ? "View in Mi Triboo" : "Ver en Mi Triboo",
+    viewPass: en ? "View my pass" : "Ver mi pase",
+    viewPassHint: en
+      ? "Can't see the QR? Open your pass in Mi Triboo (sign-in required)."
+      : "¿No ves el QR? Abre tu pase en Mi Triboo (requiere iniciar sesión).",
     athlete: en ? "Athlete" : "Atleta",
     category: en ? "Category / distance" : "Categoría / distancia",
     folio: en ? "Folio" : "Folio",

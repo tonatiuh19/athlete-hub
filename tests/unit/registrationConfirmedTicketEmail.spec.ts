@@ -97,6 +97,64 @@ describe("registration confirmation ticket email", () => {
     expect(mail.text).toContain("https://triboosport.com/portal/registrations");
   });
 
+  it("adds a login-gated 'View my pass' link under the QR (html + text), never the QR token", async () => {
+    const assets = await buildRegistrationTicketAssets(reg, {
+      registrationId: 42,
+      locale: "es",
+      athleteFullName: "Alex Rivera",
+      purchasedExtras: [],
+      fieldAnswers: [],
+      appUrl: "https://triboosport.com",
+    });
+    const mail = buildRegistrationConfirmedEmail({
+      locale: "es",
+      firstName: "Alex",
+      eventTitle: reg.event_title,
+      categoryName: reg.category_name,
+      registrationNumber: reg.registration_number,
+      appUrl: "https://triboosport.com/",
+      ticket: assets.ticket,
+      registrationId: 42,
+      athleteEmail: "Alex@Example.com",
+    });
+    const expected =
+      "https://triboosport.com/login?email=alex%40example.com&returnTo=%2Fportal%2Fregistrations%3Fqr%3D42";
+    expect(mail.html).toContain(`href="${expected.replace(/&/g, "&amp;")}"`);
+    expect(mail.html).toContain("Ver mi pase");
+    // Button sits right below the QR image, before the athlete details
+    const qrAt = mail.html.indexOf(`cid:${TICKET_QR_CONTENT_ID}`);
+    const btnAt = mail.html.indexOf("Ver mi pase");
+    expect(btnAt).toBeGreaterThan(qrAt);
+    expect(btnAt).toBeLessThan(mail.html.indexOf("Alex Rivera"));
+    expect(mail.text).toContain(`Ver mi pase: ${expected}`);
+    for (const out of [mail.html, mail.text]) {
+      expect(out).not.toContain(TOKEN);
+      expect(out).not.toMatch(/qr_code_token|token=/i);
+    }
+  });
+
+  it("pass link without email goes straight to the guarded portal page; guests get no pass link", () => {
+    const base = {
+      locale: "en" as const,
+      firstName: "Alex",
+      eventTitle: "X",
+      categoryName: "5K",
+      registrationNumber: "F-1",
+      appUrl: "https://triboosport.com",
+      ticket: { athleteFullName: "Alex Rivera", qrContentId: TICKET_QR_CONTENT_ID },
+      registrationId: 7,
+    };
+    const mail = buildRegistrationConfirmedEmail(base);
+    expect(mail.html).toContain('href="https://triboosport.com/portal/registrations?qr=7"');
+    expect(mail.text).toContain("View my pass: https://triboosport.com/portal/registrations?qr=7");
+    const guest = buildRegistrationConfirmedEmail({
+      ...base,
+      guestClaimUrl: "https://triboosport.com/login?claimToken=abc",
+    });
+    expect(guest.html).not.toContain("View my pass");
+    expect(guest.text).not.toContain("View my pass");
+  });
+
   it("without a ticket keeps the legacy card (backward compatible)", () => {
     const mail = buildRegistrationConfirmedEmail({
       locale: "es",

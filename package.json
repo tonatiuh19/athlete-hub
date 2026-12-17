@@ -26,6 +26,7 @@
     "test:e2e": "playwright test",
     "test:e2e:headed": "playwright test --headed --project=desktop",
     "test:e2e:paid": "playwright test paid-checkout",
+    "test:e2e:auth": "E2E_SKIP_PAID=1 playwright test athlete-auth",
     "test:e2e:stripe-onboarding": "tsx tests/e2e/support/stripe-onboarding.ts"
   },
   "dependencies": {
@@ -86,6 +87,7 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@clerk/testing": "2.0.5",
     "@fontsource/archivo": "^5.2.5",
     "@hookform/resolvers": "^5.2.1",
     "@playwright/test": "^1.66.0",

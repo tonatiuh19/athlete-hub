@@ -90,11 +90,10 @@ export default function AthleteRegistrations() {
   useEffect(() => {
     if (!qrParam || registrations.length === 0) return;
     const match = registrations.find((r) => String(r.id) === qrParam);
-    if (match) {
-      setQrRegistration(match);
-      setSearchParams({}, { replace: true });
-    }
-  }, [qrParam, registrations, setSearchParams]);
+    // Keep ?qr= in the URL while the dialog is open ("Ver mi pase" email deep link): clearing
+    // it here raced with remounts during load and the pass silently never opened.
+    if (match) setQrRegistration(match);
+  }, [qrParam, registrations]);
 
   useEffect(() => {
     if (walletParam !== "1" || loadingOrderWallets) return;
@@ -383,7 +382,19 @@ export default function AthleteRegistrations() {
         registration={qrRegistration}
         open={qrRegistration != null}
         onOpenChange={(open) => {
-          if (!open) setQrRegistration(null);
+          if (!open) {
+            setQrRegistration(null);
+            if (qrParam) {
+              setSearchParams(
+                (prev) => {
+                  const next = new URLSearchParams(prev);
+                  next.delete("qr");
+                  return next;
+                },
+                { replace: true },
+              );
+            }
+          }
         }}
       />
 

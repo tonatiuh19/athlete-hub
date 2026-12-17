@@ -86,6 +86,9 @@ test.describe("public event page · price stages", () => {
     }
 
     // Fields step → checkout step ("Confirma tu inscripción gratuita") → result.
+    // Multi-distance events require confirming the distance before continuing.
+    const distanceConfirm = dialog.getByTestId("distance-confirm");
+    if (await distanceConfirm.count()) await distanceConfirm.getByRole("checkbox").click();
     const next = dialog.getByRole("button", { name: /^(Continuar|Siguiente)/ });
     if (await next.count()) await next.last().click();
     await expect(dialog.getByRole("heading", { name: "Confirma tu inscripción gratuita" })).toBeVisible({ timeout: 20_000 });
@@ -113,6 +116,9 @@ test.describe("already registered", () => {
       await combo.click();
       await page.getByRole("option", { name: "M", exact: true }).click();
     }
+    // Multi-distance events require confirming the distance before continuing.
+    const distanceConfirm = dialog.getByTestId("distance-confirm");
+    if (await distanceConfirm.count()) await distanceConfirm.getByRole("checkbox").click();
     const next = dialog.getByRole("button", { name: /^(Continuar|Siguiente)/ });
     if (await next.count()) await next.last().click();
     const confirm = dialog.getByRole("button", { name: "Confirmar inscripción" });

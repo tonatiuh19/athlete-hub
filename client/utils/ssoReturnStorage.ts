@@ -5,6 +5,9 @@ const AUTH_FLOW_PATHS = ["/login", "/sso-callback", "/staff/login"] as const;
 
 function safeReturnPath(raw: string | null | undefined): string | null {
   if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return null;
+  // Browsers read "\" as "/" ("/\evil.com" is protocol-relative) and control characters are
+  // stripped by the URL parser — no legitimate in-app path contains either.
+  if (/[\\\u0000-\u001f\u007f]/.test(raw)) return null;
   return raw;
 }
 

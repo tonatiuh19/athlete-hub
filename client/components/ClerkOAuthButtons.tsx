@@ -27,6 +27,8 @@ import {
   resumeClerkAthleteSession,
 } from "@/utils/clerkAthleteSync";
 import { logger } from "@/utils/logger";
+import { isInAppBrowser } from "@/utils/inAppBrowser";
+import InAppBrowserNotice from "@/components/auth/InAppBrowserNotice";
 import { stashSsoReturnTo } from "@/utils/ssoReturnStorage";
 import { clearAthleteIntentionalLogout } from "@/utils/athleteSessionLogout";
 import { markSsoOAuthStarted, ssoTrace, installSsoNavigationProbe } from "@/utils/ssoTrace";
@@ -268,6 +270,7 @@ function ClerkOAuthButtonsInner({
 
 export default function ClerkOAuthButtons(props: ClerkOAuthButtonsProps) {
   if (!isClerkEnabled) return <ClerkOAuthButtonsDisabled />;
+  if (isInAppBrowser()) return <InAppBrowserNotice />;
   return (
     <ClerkLoadedGate fallback={<ClerkOAuthButtonsDisabled />}>
       <ClerkOAuthButtonsInner {...props} />

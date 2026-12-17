@@ -91,6 +91,18 @@ paths:
           description: Cleanup result
         "401":
           description: Unauthorized
+  /cron/notification-queue:
+    get:
+      tags: [Notifications]
+      summary: Send queued event-change emails the in-request drain did not finish (Vercel cron)
+      description: "Requires header Authorization: Bearer <CRON_SECRET>. Also accepts POST."
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Drain result (sent / failed counts)
+        "401":
+          description: Missing or wrong CRON_SECRET
   /organizer/simulations:
     get:
       tags: [Simulation, Organizer]
@@ -2450,9 +2462,18 @@ paths:
               $ref: "#/components/schemas/StaffEventUpsertRequest"
       responses:
         "200":
-          description: Updated event
+          description: >
+            Updated event. When the event is published the save is audited (audit_logs
+            event.published_updated) and `change_notice` {audit_id, notified, sent} is returned;
+            with notify_athletes=true each confirmed registrant gets a "your event changed" email
+            (queued in notification_queue, batch-sent; the rest by /api/cron/notification-queue).
         "400":
           description: Validation error (includes subdomain_immutable when subdomain changes)
+        "403":
+          description: organizer_published_edit_locked (organizer lacks can_edit_published_events)
+        "409":
+          $ref: "#/components/responses/ChangeBlocked"
+
     delete:
       tags: [Organizer]
       summary: Soft-delete event (cancels open registrations; prefer deactivate-listing)
@@ -2469,6 +2490,80 @@ paths:
           description: Soft-deleted; returns cancelledRegistrations count
         "403":
           description: Only owner/organizer
+
+  /organizer/events/{eventId}/change-impact:
+    post:
+      tags: [Organizer]
+      summary: Preview what saving a published event / category does to registered athletes
+      description: >
+        Same rules the save enforces. Also mounted as POST /admin/events/{eventId}/change-impact.
+        Send `event` (the PATCH body) or `category` ({id, patch} / {id, delete: true}).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                event:
+                  $ref: "#/components/schemas/StaffEventUpsertRequest"
+                category:
+                  type: object
+                  properties:
+                    id: { type: integer }
+                    patch: { type: object }
+                    delete: { type: boolean }
+      responses:
+        "200":
+          description: Impact preview
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventChangeImpactResponse"
+
+  /admin/events/{eventId}/change-impact:
+    post:
+      tags: [Admin]
+      summary: Preview what saving a published event / category does to registered athletes
+      description: >
+        Same rules the save enforces. Admin variant of POST /organizer/events/{eventId}/change-impact (any event).
+        Send `event` (the PATCH body) or `category` ({id, patch} / {id, delete: true}).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                event:
+                  $ref: "#/components/schemas/StaffEventUpsertRequest"
+                category:
+                  type: object
+                  properties:
+                    id: { type: integer }
+                    patch: { type: object }
+                    delete: { type: boolean }
+      responses:
+        "200":
+          description: Impact preview
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventChangeImpactResponse"
 
   /organizer/events/{eventId}/deactivate-listing:
     post:
@@ -2579,9 +2674,13 @@ paths:
                   description: Festival price tier group (e.g. "6K"). Categories sharing it are consecutive price stages; athletes see only the current one. When an on-sale stage with a capacity sells out, the next stage opens immediately (checkout enforces the same rule). Null/empty = ungrouped.
       responses:
         "200":
-          description: Categories updated
+          description: >
+            Categories updated. On published events the change is audited and accepts
+            notify_athletes / force (admin only) like the event PATCH.
         "400":
           description: Invalid field or registration window
+        "409":
+          $ref: "#/components/responses/ChangeBlocked"
     delete:
       tags: [Organizer]
       summary: Remove or deactivate category
@@ -2598,9 +2697,18 @@ paths:
           required: true
           schema:
             type: integer
+        - name: notify_athletes
+          in: query
+          schema: { type: integer, enum: [0, 1] }
+        - name: force
+          in: query
+          description: Admin-only override of block rules (audited)
+          schema: { type: integer, enum: [0, 1] }
       responses:
         "200":
           description: Categories updated
+        "409":
+          $ref: "#/components/responses/ChangeBlocked"
 
   /organizer/events/{eventId}/registration-fields:
     get:
@@ -5851,9 +5959,14 @@ paths:
                   $ref: "#/components/schemas/FeePresentation"
                 service_fee_percent:
                   type: number
+                can_edit_published_events:
+                  type: boolean
+                  description: Super admins only (403 super_admin_required otherwise). Audited.
       responses:
         "200":
           description: Updated organizer
+        "403":
+          description: super_admin_required
 
   /admin/organizers/{organizerId}/members:
     post:
@@ -6254,6 +6367,25 @@ paths:
           description: Categories updated
 
 components:
+  responses:
+    ChangeBlocked:
+      description: >
+        Published-event change blocked (confirmed registrants). code is the first block:
+        category_has_registrants, category_rules_exclude_registrants, category_price_has_sales,
+        event_start_in_past, event_start_before_registration_close,
+        event_start_before_category_close, event_start_excludes_registrants. Admins may resend
+        with force=true (audited).
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: { type: string }
+              code: { type: string }
+              can_force: { type: boolean }
+              blocked:
+                type: array
+                items: { $ref: "#/components/schemas/ChangeBlock" }
   securitySchemes:
     bearerAuth:
       type: http
@@ -6330,6 +6462,43 @@ components:
         canonical_path:
           type: string
           example: /events/mi-carrera
+    ChangeBlock:
+      type: object
+      properties:
+        code: { type: string }
+        category_id: { type: integer }
+        category_name: { type: string }
+        count: { type: integer }
+        at: { type: string, nullable: true, description: "UTC datetime digits" }
+    EventChangeImpactResponse:
+      type: object
+      properties:
+        changes:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              kind: { type: string }
+              old: { type: string, nullable: true }
+              new: { type: string, nullable: true }
+              category_id: { type: integer }
+              category_name: { type: string }
+        affected:
+          type: object
+          properties:
+            confirmed: { type: integer }
+            pending: { type: integer }
+            confirmed_athletes: { type: integer }
+            sample: { type: array, items: { type: string } }
+            more: { type: integer }
+        blocked:
+          type: array
+          items: { $ref: "#/components/schemas/ChangeBlock" }
+        notify_default: { type: boolean }
+        requires_confirmation: { type: boolean }
+        timezone: { type: string }
+        published: { type: boolean }
     StaffEventUpsertRequest:
       type: object
       description: >
@@ -6337,6 +6506,12 @@ components:
         (enforced by API). On PATCH, subdomain is immutable — a different value
         returns 400 with code subdomain_immutable.
       properties:
+        notify_athletes:
+          type: boolean
+          description: Published events only — email confirmed registrants what changed.
+        force:
+          type: boolean
+          description: Admin only — override published-event change blocks (audited).
         title:
           type: string
         sport_type_id:

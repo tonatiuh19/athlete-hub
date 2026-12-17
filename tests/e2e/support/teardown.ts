@@ -34,6 +34,26 @@ async function main() {
   };
   try {
     if (state?.paid) await teardownPaid(state, run, pool);
+    if (state?.distance) {
+      // Free distance-selection events (same e2e organizer → must go before the organizer row).
+      const ids = [state.distance.multi.eventId, state.distance.single.eventId];
+      await run("payments(distance)", "DELETE FROM payments WHERE event_id IN (?)", [ids]);
+      await run(
+        "audit_logs(distance)",
+        `DELETE FROM audit_logs WHERE entity_type = 'registration'
+           AND (entity_id IN (SELECT id FROM registrations WHERE event_id IN (?))
+                OR JSON_EXTRACT(metadata_json, '$.event_id') IN (?))`,
+        [ids, ids],
+      );
+      await run("registrations(distance)", "DELETE FROM registrations WHERE event_id IN (?)", [ids]);
+      await run("registration_orders(distance)", "DELETE FROM registration_orders WHERE event_id IN (?)", [ids]);
+      await run(
+        "events(distance)",
+        "DELETE FROM events WHERE id IN (?) AND organizer_id = ? AND title LIKE '%(Test Event)'",
+        [ids, state.organizerId],
+      );
+      // Athletes are e2e-dist-*-<runId>@test.local → removed by the run-wide athlete sweep below.
+    }
     if (state) {
       await run("payments", "DELETE FROM payments WHERE event_id = ? OR athlete_id IN (?, ?, ?)", [state.eventId, state.athleteId, state.athleteUiId, state.athleteUiMobileId]);
       // Staff edits of registration answers (audit rows reference the registration / event id).
@@ -43,6 +63,14 @@ async function main() {
            AND (entity_id IN (SELECT id FROM registrations WHERE event_id = ?)
                 OR JSON_EXTRACT(metadata_json, '$.event_id') = ?)`,
         [state.eventId, state.eventId],
+      );
+      // Published-event edit audits (event / category saves) + the organizer permission toggles.
+      await run(
+        "audit_logs(event changes)",
+        `DELETE FROM audit_logs WHERE (entity_type IN ('event', 'event_category')
+             AND JSON_EXTRACT(metadata_json, '$.event_id') = ?)
+           OR (entity_type = 'organizer' AND entity_id = ?)`,
+        [state.eventId, state.organizerId],
       );
       // registrations → event_categories is RESTRICT, so they go before the event cascade.
       await run("registrations", "DELETE FROM registrations WHERE event_id = ?", [state.eventId]);
@@ -66,6 +94,12 @@ async function main() {
     await run("notification_queue(e2e)", "DELETE FROM notification_queue WHERE to_address LIKE 'e2e-%@test.local'");
     await run("stripe_webhook_events(e2e)", "DELETE FROM stripe_webhook_events WHERE stripe_event_id LIKE 'evt_e2e_%'");
     await run("admin_sessions(e2e)", "DELETE FROM admin_sessions WHERE user_agent = ?", [E2E_USER_AGENT]);
+    // Seeded plain admins (sessions above are already gone); audits they wrote go first.
+    await run(
+      "audit_logs(e2e admins)",
+      "DELETE l FROM audit_logs l JOIN admins a ON a.id = l.actor_id WHERE l.actor_type = 'admin' AND a.email LIKE 'e2e-%@test.local'",
+    );
+    await run("admins(e2e)", "DELETE FROM admins WHERE email LIKE 'e2e-%@test.local'");
     await run("organizer_sessions(e2e)", "DELETE FROM organizer_sessions WHERE user_agent = ?", [E2E_USER_AGENT]);
     await run("athlete_sessions(e2e)", "DELETE FROM athlete_sessions WHERE user_agent = ?", [E2E_USER_AGENT]);
     console.log("[e2e teardown]", JSON.stringify(counts));
@@ -112,6 +146,13 @@ async function sweepOrphans(
   await run("sweep:registrations", "DELETE FROM registrations WHERE event_id IN (?) OR athlete_id IN (?)", [ev, at]);
   await run("sweep:registration_orders", "DELETE FROM registration_orders WHERE event_id IN (?)", [ev]);
   await run("sweep:media_assets", "DELETE FROM media_assets WHERE entity_type = 'event' AND entity_id IN (?)", [ev]);
+  await run(
+    "sweep:audit_logs(event changes)",
+    `DELETE FROM audit_logs WHERE (entity_type IN ('event', 'event_category')
+         AND JSON_EXTRACT(metadata_json, '$.event_id') IN (?))
+       OR (entity_type = 'organizer' AND entity_id IN (?))`,
+    [ev, og],
+  );
   await run("sweep:events", "DELETE FROM events WHERE id IN (?)", [ev]);
   await run("sweep:athlete_sessions", "DELETE FROM athlete_sessions WHERE athlete_id IN (?)", [at]);
   await run("sweep:athletes", "DELETE FROM athletes WHERE id IN (?) AND email LIKE 'e2e-%@test.local'", [at]);

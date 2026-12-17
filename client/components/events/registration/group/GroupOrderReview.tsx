@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatPriceMxn } from "@/utils/eventFormat";
+import { categoryDistanceLabel, categoryStageLabel } from "@shared/priceTiers";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   setGroupDiscountCode,
@@ -78,7 +79,19 @@ export default function GroupOrderReview({
                       {formatPriceMxn(line?.categoryPriceCents ?? 0, lang)}
                     </span>
                   </div>
-                  <p className="text-xs text-muted-foreground">{category?.name}</p>
+                  {category ? (
+                    <p className="mt-1 flex items-center gap-2">
+                      <span
+                        data-testid="group-line-distance"
+                        className="inline-flex items-center rounded-lg bg-primary/10 px-2 py-0.5 text-sm font-extrabold text-primary"
+                      >
+                        {categoryDistanceLabel(category)}
+                      </span>
+                      {categoryStageLabel(category) ? (
+                        <span className="text-xs text-muted-foreground">{categoryStageLabel(category)}</span>
+                      ) : null}
+                    </p>
+                  ) : null}
                   {line?.extras.map((extra) => (
                     <div
                       key={extra.name}

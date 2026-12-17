@@ -38,12 +38,25 @@ export function shouldClearStaffSessionOn401(
   return isHydrate || sessionExpired;
 }
 
+/**
+ * Set once a signed-in athlete's token was rejected (the expired-session modal is handling it);
+ * cleared by the next sign-in. Later 401s of the same page must not hard-redirect over the modal.
+ */
+let athleteSessionExpiredPending = false;
+
+/** The expired-session modal was resolved (signed in again or dismissed). */
+export function resetAthleteSessionExpiredPending() {
+  athleteSessionExpiredPending = false;
+}
+
 export function getAthleteToken() {
   return localStorage.getItem(ATHLETE_TOKEN_KEY);
 }
 export function setAthleteToken(t: string | null) {
-  if (t) localStorage.setItem(ATHLETE_TOKEN_KEY, t);
-  else localStorage.removeItem(ATHLETE_TOKEN_KEY);
+  if (t) {
+    localStorage.setItem(ATHLETE_TOKEN_KEY, t);
+    athleteSessionExpiredPending = false;
+  } else localStorage.removeItem(ATHLETE_TOKEN_KEY);
 }
 
 export function getStaffToken() {
@@ -92,6 +105,9 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+/** Window event fired when an athlete request is rejected with 401 mid-session. */
+export const ATHLETE_SESSION_EXPIRED_EVENT = "triboo:athlete-session-expired";
+
 api.interceptors.response.use(
   (res) => res,
   (err) => {
@@ -121,13 +137,33 @@ api.interceptors.response.use(
           }
         }
       } else {
+        // Judge by what this request carried, not by storage: a page fires several calls at
+        // once and the first 401 already cleared the token for the others.
+        const sentAuth = String(
+          err?.config?.headers?.Authorization || err?.config?.headers?.authorization || "",
+        );
+        const sentAthleteToken = Boolean(sentAuth);
+        const currentToken = getAthleteToken();
+        if (sentAthleteToken && currentToken && sentAuth !== `Bearer ${currentToken}`) {
+          // Stale 401 for a token that was already replaced (silent Clerk re-auth or a new
+          // sign-in finished meanwhile): the current session is fine — don't expire it.
+          return Promise.reject(err);
+        }
+        const hadAthleteToken = sentAthleteToken || athleteSessionExpiredPending;
         setAthleteToken(null);
         const path = window.location.pathname;
-        const onPublicAuthFlow =
-          path.startsWith("/events") ||
-          path.startsWith("/login") ||
-          path.startsWith("/sso-callback");
-        if (!onPublicAuthFlow) {
+        const onAuthFlow = path.startsWith("/login") || path.startsWith("/sso-callback");
+        // Event pages are public: a guest never gets redirected there, but a signed-in
+        // athlete whose token expires mid-checkout gets the modal (keeps the wizard state).
+        const onPublicAuthFlow = onAuthFlow || path.startsWith("/events");
+        if (!onAuthFlow && hadAthleteToken) {
+          athleteSessionExpiredPending = true;
+          // No hard redirect: that threw away in-progress forms and could loop with an
+          // active Clerk session. AthleteSessionExpiredDialog takes over from here.
+          window.dispatchEvent(
+            new CustomEvent(ATHLETE_SESSION_EXPIRED_EVENT, { detail: { url } }),
+          );
+        } else if (!onPublicAuthFlow) {
           window.location.href = "/login";
         }
       }

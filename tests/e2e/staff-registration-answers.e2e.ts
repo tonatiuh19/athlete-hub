@@ -383,7 +383,8 @@ test("athlete sees answers read-only in Mi Triboo with name + category on the QR
   await signInAs(page, "athlete", state.tokens.athleteAnswers!);
   await page.goto(`/portal/registrations?qr=${athleteRegId}`);
   const dialog = page.getByRole("dialog").filter({ hasText: "Código QR de check-in" });
-  await expect(dialog).toBeVisible();
+  // Portal loads registrations from the remote DB: allow a cold dev server.
+  await expect(dialog).toBeVisible({ timeout: 20_000 });
   await expect(dialog.getByTestId("qr-dialog-identity")).toContainText("E2E Respuestas");
   await expect(dialog.getByTestId("qr-dialog-identity")).toContainText("Femenil E2E");
   const answers = dialog.getByTestId("qr-dialog-answers");

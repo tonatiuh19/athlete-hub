@@ -16,6 +16,20 @@ import type {
   Response,
 } from "express";
 import crypto from "crypto";
+import {
+  categoryPatchFromBody,
+  computeCategoryImpact,
+  computeEventImpact,
+  loadEventChangeContext,
+  notifyRegistrantsOfChange,
+  recordPublishedChangeAudit,
+  snapshotFromEventBody,
+  type ChangeImpactResult,
+  type EventChangeContext,
+  type EventChangedEmailBuilder,
+} from "./eventChangeImpact.js";
+import type { BatchSender } from "./notificationDispatch.js";
+import type { ChangeBlock, EventChangeSnapshot } from "../shared/eventChangeImpact.js";
 import type { Pool, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import {
   CATEGORY_SOLD_COUNT_UNALIASED_SQL,
@@ -224,6 +238,9 @@ export interface StaffPortalDeps {
     firstName: string;
     preferredLanguage?: unknown;
   }) => Promise<void>;
+  /** Published-event change notices to registrants (rendered per athlete, queued, batch-sent). */
+  buildEventChangedEmail?: EventChangedEmailBuilder;
+  sendEmailBatch?: BatchSender;
   /** Optional — staff guest claim emails + "resend confirmation" (force) */
   deliverRegistrationConfirmedEmail?: (
     registrationId: number,
@@ -638,7 +655,8 @@ async function fetchStaffEventDetail(
             e.simulation_access_token, e.simulation_expires_at, e.simulation_last_activity_at,
             st.name AS sport_name, o.name AS organizer_name,
             o.fee_presentation AS organizer_fee_presentation,
-            o.service_fee_percent AS organizer_service_fee_percent
+            o.service_fee_percent AS organizer_service_fee_percent,
+            o.can_edit_published_events AS organizer_can_edit_published_events
      FROM events e
      JOIN sport_types st ON st.id = e.sport_type_id
      JOIN organizers o ON o.id = e.organizer_id
@@ -4016,6 +4034,199 @@ export function registerStaffPortalRoutes(
     deliverRegistrationConfirmedEmail,
   } = deps;
 
+  // ── Published-event change impact (preview, block rules, audit, athlete notices) ──────────
+  const CHANGE_BLOCK_MESSAGES: Record<ChangeBlock["code"], string> = {
+    category_has_registrants:
+      "This ticket type has confirmed registrants and cannot be deleted or deactivated.",
+    category_rules_exclude_registrants:
+      "The new age/gender rules would make confirmed registrants ineligible.",
+    category_price_has_sales: "The price of a ticket type that already has sales cannot change.",
+    event_start_in_past: "The event start cannot be moved to the past.",
+    event_start_before_registration_close:
+      "The event start cannot be before registration closes.",
+    event_start_before_category_close:
+      "The event start cannot be before a ticket stage closes.",
+    event_start_excludes_registrants:
+      "The new start date changes athletes' age and would make confirmed registrants ineligible.",
+  };
+
+  /**
+   * Sends 409 when blocked and not overridden. Only admins / super admins may override, with an
+   * explicit `force: true` — the overridden blocks are returned for the audit row.
+   */
+  function gateChangeBlocks(
+    req: AuthedRequest,
+    res: Response,
+    impact: ChangeImpactResult,
+    forceRequested: boolean,
+  ): { ok: true; forced: ChangeBlock[] } | { ok: false } {
+    if (impact.blocked.length === 0) return { ok: true, forced: [] };
+    if (req.auth?.actor === "admin" && forceRequested) {
+      return { ok: true, forced: impact.blocked };
+    }
+    const first = impact.blocked[0];
+    res.status(409).json({
+      error: CHANGE_BLOCK_MESSAGES[first.code],
+      code: first.code,
+      blocked: impact.blocked,
+      can_force: req.auth?.actor === "admin",
+    });
+    return { ok: false };
+  }
+
+  function wantsFlag(value: unknown): boolean {
+    return value === true || value === 1 || value === "1" || value === "true";
+  }
+
+  /** Audit (always, for published events) + queued athlete notices (opt-in) after the commit. */
+  async function finalizePublishedChange(
+    req: AuthedRequest,
+    opts: {
+      ctx: EventChangeContext;
+      impact: ChangeImpactResult;
+      next: EventChangeSnapshot;
+      action: string;
+      entityType: "event" | "event_category";
+      entityId: number;
+      notify: boolean;
+      forced: ChangeBlock[];
+      categoryId?: number;
+    },
+  ): Promise<{ audit_id: number; notified: number; sent: number }> {
+    const auditId = await recordPublishedChangeAudit(pool, {
+      actorType: req.auth!.actor === "admin" ? "admin" : "organizer_member",
+      actorId: req.auth!.id,
+      action: opts.action,
+      entityType: opts.entityType,
+      entityId: opts.entityId,
+      eventId: opts.ctx.eventId,
+      changes: opts.impact.changes,
+      affected: opts.impact.affected,
+      notifyRequested: opts.notify,
+      forcedOverrides: opts.forced,
+      ipAddress: req.ip ?? null,
+    });
+    if (!opts.notify || opts.impact.changes.length === 0 || !deps.buildEventChangedEmail) {
+      return { audit_id: auditId, notified: 0, sent: 0 };
+    }
+    try {
+      const result = await notifyRegistrantsOfChange(
+        pool,
+        { build: deps.buildEventChangedEmail, sendBatch: deps.sendEmailBatch ?? null, appUrl },
+        {
+          ctx: opts.ctx,
+          next: opts.next,
+          changes: opts.impact.changes,
+          auditId,
+          categoryId: opts.categoryId,
+        },
+      );
+      return { audit_id: auditId, notified: result.queued, sent: result.sent };
+    } catch (err) {
+      // The edit is saved; a queue failure must not turn the save into an error.
+      console.error("[event-change] notify failed", {
+        eventId: opts.ctx.eventId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return { audit_id: auditId, notified: 0, sent: 0 };
+    }
+  }
+
+  type CategoryChangeGate = {
+    ctx: EventChangeContext;
+    impact: ChangeImpactResult;
+    forced: ChangeBlock[];
+  } | null;
+
+  /** Category edit/delete on a PUBLISHED event: rules (a)–(c). `false` = response already sent. */
+  async function gateCategoryChange(
+    req: AuthedRequest,
+    res: Response,
+    eventId: number,
+    categoryId: number,
+    isDelete: boolean,
+  ): Promise<CategoryChangeGate | false> {
+    const ctx = await loadEventChangeContext(pool, eventId);
+    if (!ctx || ctx.status !== "published") return null;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const impact = computeCategoryImpact(
+      ctx,
+      categoryId,
+      isDelete ? {} : categoryPatchFromBody(body),
+      isDelete,
+    );
+    if (!impact) return null;
+    const force = wantsFlag(body.force) || wantsFlag(req.query?.force);
+    const gate = gateChangeBlocks(req, res, impact, force);
+    if (!gate.ok) return false;
+    return { ctx, impact, forced: gate.forced };
+  }
+
+  async function finalizeCategoryChange(
+    req: AuthedRequest,
+    gate: CategoryChangeGate,
+    categoryId: number,
+    isDelete: boolean,
+  ) {
+    if (!gate || gate.impact.changes.length === 0) return undefined;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    let notify = wantsFlag(body.notify_athletes) || wantsFlag(req.query?.notify_athletes);
+    if (notify && req.auth?.actor === "organizer") {
+      // Mass emails to registrants of a published event follow the same super-admin
+      // permission as editing it. Category edits themselves stay allowed (no breaking change).
+      const [flagRows] = await pool.query<RowDataPacket[]>(
+        `SELECT o.can_edit_published_events FROM events e
+         JOIN organizers o ON o.id = e.organizer_id WHERE e.id = ? LIMIT 1`,
+        [gate.ctx.eventId],
+      );
+      if (Number(flagRows[0]?.can_edit_published_events) !== 1) notify = false;
+    }
+    return finalizePublishedChange(req, {
+      ctx: gate.ctx,
+      impact: gate.impact,
+      next: gate.ctx.snapshot,
+      action: isDelete ? "event_category.published_deleted" : "event_category.published_updated",
+      entityType: "event_category",
+      entityId: categoryId,
+      notify,
+      forced: gate.forced,
+      categoryId,
+    });
+  }
+
+  /** Shared by organizer + admin change-impact preview endpoints. */
+  async function previewChangeImpact(
+    req: AuthedRequest,
+    res: Response,
+    eventId: number,
+    applyLocation: boolean,
+  ) {
+    const body = (req.body ?? {}) as {
+      event?: Record<string, unknown>;
+      category?: { id?: unknown; patch?: Record<string, unknown>; delete?: unknown };
+    };
+    const ctx = await loadEventChangeContext(pool, eventId);
+    if (!ctx) return res.status(404).json({ error: "Event not found" });
+    if (body.category && body.category.id != null) {
+      const impact = computeCategoryImpact(
+        ctx,
+        Number(body.category.id),
+        categoryPatchFromBody(body.category.patch ?? {}),
+        wantsFlag(body.category.delete),
+      );
+      if (!impact) return res.status(404).json({ error: "Category not found" });
+      return res.json({ ...impact, published: ctx.status === "published" });
+    }
+    const parsed = parseEventBody((body.event ?? {}) as Record<string, unknown>);
+    if ("error" in parsed) return res.status(400).json({ error: parsed.error });
+    if (applyLocation) {
+      const locationErr = await applyOrganizerEventLocation(parsed.data);
+      if (locationErr) return res.status(400).json({ error: locationErr });
+    }
+    const impact = computeEventImpact(ctx, snapshotFromEventBody(parsed.data));
+    res.json({ ...impact, published: ctx.status === "published" });
+  }
+
   async function applyOrganizerEventLocation(
     data: ParsedEventBody,
   ): Promise<string | null> {
@@ -4715,6 +4926,18 @@ export function registerStaffPortalRoutes(
         });
       }
 
+      // Published: same rules as the change-impact preview, enforced here (organizers cannot force).
+      const nextSnapshot = snapshotFromEventBody(data);
+      let changeCtx: EventChangeContext | null = null;
+      let changeImpact: ChangeImpactResult | null = null;
+      if (isPublished) {
+        changeCtx = await loadEventChangeContext(pool, eventId);
+        if (changeCtx) {
+          changeImpact = computeEventImpact(changeCtx, nextSnapshot);
+          if (!gateChangeBlocks(req, res, changeImpact, false).ok) return;
+        }
+      }
+
       const currentStatus = String(currentEvent.status);
       let statusToSave = data.status;
       if (currentStatus === "published") {
@@ -4773,9 +4996,22 @@ export function registerStaffPortalRoutes(
 
       await persistEventRulesHtml(pool, eventId, data.rules_html);
       await persistEnabledPaymentMethods(pool, eventId, data.enabled_payment_methods);
+      const change_notice =
+        changeCtx && changeImpact
+          ? await finalizePublishedChange(req, {
+              ctx: changeCtx,
+              impact: changeImpact,
+              next: nextSnapshot,
+              action: "event.published_updated",
+              entityType: "event",
+              entityId: eventId,
+              notify: wantsFlag((req.body as Record<string, unknown>)?.notify_athletes),
+              forced: [],
+            })
+          : undefined;
       const event = await fetchStaffEventDetail(pool, eventId);
       const categories = await fetchEventCategories(pool, eventId);
-      res.json({ event, categories });
+      res.json({ event, categories, ...(change_notice ? { change_notice } : {}) });
     },
   );
 
@@ -5002,6 +5238,28 @@ export function registerStaffPortalRoutes(
     },
   );
 
+  /** Preview what a save would do to a PUBLISHED event's registrants (modal + same server rules). */
+  app.post(
+    "/api/organizer/events/:eventId/change-impact",
+    requireOrganizer,
+    async (req: AuthedRequest, res) => {
+      const eventId = Number(req.params.eventId);
+      if (!Number.isFinite(eventId)) return res.status(400).json({ error: "Invalid event id" });
+      if (!(await guardOrganizerEventEditor(req, res, eventId))) return;
+      await previewChangeImpact(req, res, eventId, true);
+    },
+  );
+
+  app.post(
+    "/api/admin/events/:eventId/change-impact",
+    requireAdmin,
+    async (req: AuthedRequest, res) => {
+      const eventId = Number(req.params.eventId);
+      if (!Number.isFinite(eventId)) return res.status(400).json({ error: "Invalid event id" });
+      await previewChangeImpact(req, res, eventId, false);
+    },
+  );
+
   app.post(
     "/api/organizer/events/:eventId/categories",
     requireOrganizer,
@@ -5031,11 +5289,17 @@ export function registerStaffPortalRoutes(
       const eventId = Number(req.params.eventId);
       const categoryId = Number(req.params.categoryId);
       if (!(await guardOrganizerEventEditor(req, res, eventId))) return;
+      const gate = await gateCategoryChange(req, res, eventId, categoryId, true);
+      if (gate === false) return;
 
       const err = await deleteEventCategoryRecord(pool, eventId, categoryId);
       if (err) return res.status(err.status).json({ error: err.error });
+      const change_notice = await finalizeCategoryChange(req, gate, categoryId, true);
 
-      res.json({ categories: await fetchEventCategories(pool, eventId) });
+      res.json({
+        categories: await fetchEventCategories(pool, eventId),
+        ...(change_notice ? { change_notice } : {}),
+      });
     },
   );
 
@@ -5046,6 +5310,8 @@ export function registerStaffPortalRoutes(
       const eventId = Number(req.params.eventId);
       const categoryId = Number(req.params.categoryId);
       if (!(await guardOrganizerEventEditor(req, res, eventId))) return;
+      const gate = await gateCategoryChange(req, res, eventId, categoryId, false);
+      if (gate === false) return;
 
       const err = await patchEventCategoryRecord(
         pool,
@@ -5055,8 +5321,12 @@ export function registerStaffPortalRoutes(
         getStripeClient?.() ?? null,
       );
       if (err) return res.status(err.status).json({ error: err.error });
+      const change_notice = await finalizeCategoryChange(req, gate, categoryId, false);
 
-      res.json({ categories: await fetchEventCategories(pool, eventId) });
+      res.json({
+        categories: await fetchEventCategories(pool, eventId),
+        ...(change_notice ? { change_notice } : {}),
+      });
     },
   );
 
@@ -5953,6 +6223,25 @@ export function registerStaffPortalRoutes(
         });
       }
 
+      const nextSnapshot = snapshotFromEventBody(data);
+      let changeCtx: EventChangeContext | null = null;
+      let changeImpact: ChangeImpactResult | null = null;
+      let forcedBlocks: ChangeBlock[] = [];
+      if (currentStatus === "published") {
+        changeCtx = await loadEventChangeContext(pool, eventId);
+        if (changeCtx) {
+          changeImpact = computeEventImpact(changeCtx, nextSnapshot);
+          const gate = gateChangeBlocks(
+            req,
+            res,
+            changeImpact,
+            wantsFlag((req.body as Record<string, unknown>)?.force),
+          );
+          if (!gate.ok) return;
+          forcedBlocks = gate.forced;
+        }
+      }
+
       let slug = data.slug ? slugify(data.slug) : undefined;
       if (slug) {
         slug = await uniqueEventSlug(pool, slug, eventId);
@@ -5995,9 +6284,23 @@ export function registerStaffPortalRoutes(
 
       await persistEventRulesHtml(pool, eventId, data.rules_html);
       await persistEnabledPaymentMethods(pool, eventId, data.enabled_payment_methods);
+      const change_notice =
+        changeCtx && changeImpact
+          ? await finalizePublishedChange(req, {
+              ctx: changeCtx,
+              impact: changeImpact,
+              next: nextSnapshot,
+              action: "event.published_updated",
+              entityType: "event",
+              entityId: eventId,
+              notify: wantsFlag((req.body as Record<string, unknown>)?.notify_athletes),
+              forced: forcedBlocks,
+            })
+          : undefined;
       res.json({
         event: await fetchStaffEventDetail(pool, eventId),
         categories: await fetchEventCategories(pool, eventId),
+        ...(change_notice ? { change_notice } : {}),
       });
     },
   );
@@ -7480,12 +7783,14 @@ export function registerStaffPortalRoutes(
   app.patch(
     "/api/admin/events/:eventId/categories/:categoryId",
     requireAdmin,
-    async (req, res) => {
+    async (req: AuthedRequest, res) => {
       const eventId = Number(req.params.eventId);
       const categoryId = Number(req.params.categoryId);
       if (!(await adminEventExists(eventId))) {
         return res.status(404).json({ error: "Event not found" });
       }
+      const gate = await gateCategoryChange(req, res, eventId, categoryId, false);
+      if (gate === false) return;
       const err = await patchEventCategoryRecord(
         pool,
         eventId,
@@ -7494,22 +7799,32 @@ export function registerStaffPortalRoutes(
         getStripeClient?.() ?? null,
       );
       if (err) return res.status(err.status).json({ error: err.error });
-      res.json({ categories: await fetchEventCategories(pool, eventId) });
+      const change_notice = await finalizeCategoryChange(req, gate, categoryId, false);
+      res.json({
+        categories: await fetchEventCategories(pool, eventId),
+        ...(change_notice ? { change_notice } : {}),
+      });
     },
   );
 
   app.delete(
     "/api/admin/events/:eventId/categories/:categoryId",
     requireAdmin,
-    async (req, res) => {
+    async (req: AuthedRequest, res) => {
       const eventId = Number(req.params.eventId);
       const categoryId = Number(req.params.categoryId);
       if (!(await adminEventExists(eventId))) {
         return res.status(404).json({ error: "Event not found" });
       }
+      const gate = await gateCategoryChange(req, res, eventId, categoryId, true);
+      if (gate === false) return;
       const err = await deleteEventCategoryRecord(pool, eventId, categoryId);
       if (err) return res.status(err.status).json({ error: err.error });
-      res.json({ categories: await fetchEventCategories(pool, eventId) });
+      const change_notice = await finalizeCategoryChange(req, gate, categoryId, true);
+      res.json({
+        categories: await fetchEventCategories(pool, eventId),
+        ...(change_notice ? { change_notice } : {}),
+      });
     },
   );
 
@@ -8267,6 +8582,7 @@ export function registerStaffPortalRoutes(
               o.stripe_connect_onboarded_at, o.stripe_connect_last_synced_at,
               o.stripe_connect_onboarding_mode, o.payout_terms_accepted_at,
               o.payout_fee_acknowledged_at, o.service_fee_percent, o.fee_presentation, o.rfc, o.tax_regime,
+              o.can_edit_published_events,
               (SELECT COUNT(*) FROM events e WHERE e.organizer_id = o.id AND e.deleted_at IS NULL) AS event_count,
               (SELECT COUNT(*) FROM organizer_members om WHERE om.organizer_id = o.id AND om.deleted_at IS NULL) AS member_count
        FROM organizers o
@@ -8390,7 +8706,7 @@ export function registerStaffPortalRoutes(
   app.patch(
     "/api/admin/organizers/:organizerId",
     requireAdmin,
-    async (req, res) => {
+    async (req: AuthedRequest, res) => {
       const organizerId = Number(req.params.organizerId);
       if (!Number.isFinite(organizerId)) {
         return res.status(400).json({ error: "Invalid organizer id" });
@@ -8405,6 +8721,21 @@ export function registerStaffPortalRoutes(
 
       const updates: string[] = [];
       const params: (string | number)[] = [];
+
+      // "Can edit published events" — super admins only (plain admins get 403), audited.
+      let publishedEditFlag: number | null = null;
+      if (req.body?.can_edit_published_events !== undefined) {
+        const actorRole = await getAdminRole(pool, req.auth!.id);
+        if (!isSuperAdminRole(actorRole)) {
+          return res.status(403).json({
+            error: "Only super admins can change published-event editing",
+            code: "super_admin_required",
+          });
+        }
+        publishedEditFlag = wantsFlag(req.body.can_edit_published_events) ? 1 : 0;
+        updates.push("can_edit_published_events = ?");
+        params.push(publishedEditFlag);
+      }
 
       if (req.body?.name != null) {
         updates.push("name = ?");
@@ -8513,11 +8844,33 @@ export function registerStaffPortalRoutes(
         return res.status(400).json({ error: "No fields to update" });
       }
 
+      const [[flagBefore]] =
+        publishedEditFlag != null
+          ? await pool.query<RowDataPacket[]>(
+              "SELECT can_edit_published_events FROM organizers WHERE id = ? LIMIT 1",
+              [organizerId],
+            )
+          : [[undefined]];
       params.push(organizerId);
       await pool.query<ResultSetHeader>(
         `UPDATE organizers SET ${updates.join(", ")} WHERE id = ?`,
         params,
       );
+      if (publishedEditFlag != null) {
+        await pool.query<ResultSetHeader>(
+          `INSERT INTO audit_logs (actor_type, actor_id, action, entity_type, entity_id, metadata_json, ip_address)
+           VALUES ('admin', ?, 'organizer.can_edit_published_events', 'organizer', ?, ?, ?)`,
+          [
+            req.auth!.id,
+            organizerId,
+            JSON.stringify({
+              old: Number(flagBefore?.can_edit_published_events ?? 0),
+              new: publishedEditFlag,
+            }),
+            req.ip ? String(req.ip).slice(0, 45) : null,
+          ],
+        );
+      }
       // Suspending / deactivating signs the whole team out right away (not at token expiry).
       const nextStatus = String(req.body?.status ?? "").trim().toLowerCase();
       if ((ORGANIZER_BLOCKED_STATUSES as readonly string[]).includes(nextStatus)) {
@@ -8527,7 +8880,7 @@ export function registerStaffPortalRoutes(
       const [[organizer]] = await pool.query<RowDataPacket[]>(
         `SELECT o.id, o.name, o.slug, o.email, o.city, o.country, o.status, o.logo_url,
               o.phone, o.website_url, o.description, o.legal_name, o.billing_email, o.created_at,
-              o.service_fee_percent, o.fee_presentation,
+              o.service_fee_percent, o.fee_presentation, o.can_edit_published_events,
               (SELECT COUNT(*) FROM events e WHERE e.organizer_id = o.id AND e.deleted_at IS NULL) AS event_count,
               (SELECT COUNT(*) FROM organizer_members om WHERE om.organizer_id = o.id AND om.deleted_at IS NULL) AS member_count
        FROM organizers o WHERE o.id = ? LIMIT 1`,

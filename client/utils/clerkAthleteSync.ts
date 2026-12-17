@@ -20,14 +20,43 @@ type ClerkSignOutClient = {
   signOut: (opts?: { redirectUrl?: string | null }) => Promise<unknown>;
 };
 
+/** Server refused the Clerk user: no verified email (phone-only / unverified provider). */
+export function isClerkEmailUnverifiedError(error: string): boolean {
+  return /verified email|correo verificado|clerk_email_unverified/i.test(error);
+}
+
 export function isRecoverableClerkResumeError(error: string): boolean {
   return (
     error.includes("Invalid or expired social session") ||
+    error.includes("Sesión social inválida o expirada") ||
+    isClerkEmailUnverifiedError(error) ||
     error === "sync_failed" ||
     error === "clerk_token_unavailable" ||
     error === "no_clerk_token" ||
     error === "already_signed_in"
   );
+}
+
+/**
+ * The server definitively refused this Clerk session (expired/invalid or no verified email).
+ * Network/timing failures (sync_failed, token unavailable) are NOT included: signing out on
+ * those would wipe a good Google session on flaky mobile data.
+ */
+export function isDefinitiveClerkRejection(error: string): boolean {
+  return (
+    error.includes("Invalid or expired social session") ||
+    error.includes("Sesión social inválida o expirada") ||
+    isClerkEmailUnverifiedError(error)
+  );
+}
+
+/** After an automatic resume fails: sign out of Clerk only on a definitive rejection. */
+export async function clearClerkSessionAfterRejectedResume(
+  clerk: ClerkSignOutClient | null | undefined,
+  error: string,
+): Promise<void> {
+  if (!isDefinitiveClerkRejection(error)) return;
+  await clearClerkSessionAfterFailedResume(clerk, error);
 }
 
 /** Drop a stale Clerk browser session so OAuth can start cleanly after Triboo sync failed. */

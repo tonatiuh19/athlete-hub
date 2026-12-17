@@ -99,6 +99,8 @@ export interface EventEditDetailsFormProps {
   feePlan?: FeePlan | null;
   /** Processor the organizer's checkout runs on. */
   checkoutProcessor?: ProcessorKey;
+  /** Published event the organizer may not edit: every control disabled, save hidden. */
+  readOnly?: boolean;
 }
 
 const SECTION_HINT_KEYS: Record<EventEditDetailSection, string> = {
@@ -151,6 +153,7 @@ export default function EventEditDetailsForm({
   className,
   feePlan = null,
   checkoutProcessor = "stripe",
+  readOnly = false,
 }: EventEditDetailsFormProps) {
   const showAdminPolicies = !isNew && isAdmin;
   const showMissing =
@@ -165,6 +168,7 @@ export default function EventEditDetailsForm({
       className={cn(className)}
       hint={t(SECTION_HINT_KEYS[section])}
     >
+      <fieldset disabled={readOnly} className={cn("contents", readOnly && "[&_*]:cursor-not-allowed")}>
       {section === "details" ? (
         <FieldGroup title={t("staffPortal.eventEdit.setupGuide.steps.details")}>
             <div className="grid sm:grid-cols-2 gap-2">
@@ -834,6 +838,9 @@ export default function EventEditDetailsForm({
         />
       ) : null}
 
+      </fieldset>
+
+      {readOnly ? null : (
       <Button
         type="submit"
         disabled={
@@ -855,6 +862,7 @@ export default function EventEditDetailsForm({
             ? t("staffPortal.eventEdit.create")
             : t("staffPortal.eventEdit.save")}
       </Button>
+      )}
     </SectionShell>
   );
 }

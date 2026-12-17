@@ -1,5 +1,6 @@
 import type { Pool, RowDataPacket } from "mysql2/promise";
 import {
+  isShirtSizeRegistrationField,
   REGISTRATION_EXPORT_CORE_COLUMNS,
   REGISTRATION_EXPORT_MAX_COLUMNS,
   REGISTRATION_EXPORT_MAX_ROWS,
@@ -36,7 +37,7 @@ const CORE_LABELS_ES: Record<string, string> = {
   gender: "Género",
   shirt_size: "Talla",
   category: "Categoría",
-  status: "Estado",
+  status: "Estatus de inscripción",
   total_mxn: "Total (MXN)",
   price_mxn: "Inscripción (MXN)",
   fee_mxn: "Comisión (MXN)",
@@ -83,7 +84,7 @@ const CORE_LABELS_EN: Record<string, string> = {
   gender: "Gender",
   shirt_size: "Shirt size",
   category: "Category",
-  status: "Status",
+  status: "Registration status",
   total_mxn: "Total (MXN)",
   price_mxn: "Registration (MXN)",
   fee_mxn: "Service fee (MXN)",
@@ -199,6 +200,10 @@ export async function buildRegistrationExportCatalog(
      ORDER BY sort_order ASC, id ASC`,
     [eventId],
   );
+  const shirtField =
+    fieldRows.find((f) => f.is_active && f.field_type === "select" && isShirtSizeRegistrationField({ field_key: f.field_key, label: f.label })) ??
+    fieldRows.find((f) => f.is_active && isShirtSizeRegistrationField({ field_key: f.field_key, label: f.label }));
+  const shirtSizeFieldId = shirtField ? Number(shirtField.id) : null;
   for (const f of fieldRows) {
     columns.push({
       id: fieldExportColumnId(Number(f.id)),
@@ -282,10 +287,14 @@ export async function buildRegistrationExportCatalog(
     ["essentials", "race_day", "logistics", "full"] as RegistrationExportPresetId[]
   ).map((id) => {
     if (id === "full") {
-      return { id, column_ids: allIds };
+      const shirtColumnId = shirtSizeFieldId != null ? fieldExportColumnId(shirtSizeFieldId) : null;
+      return { id, column_ids: allIds.filter((cid) => cid !== shirtColumnId) };
     }
     const coreIds = new Set(coreColumnIdsForPreset(id));
+    // "Talla" already carries the event's shirt-size answer — don't repeat it as a field column.
+    const shirtColumnId = shirtSizeFieldId != null ? fieldExportColumnId(shirtSizeFieldId) : null;
     const selected = allIds.filter((cid) => {
+      if (cid === shirtColumnId && coreIds.has("core.shirt_size")) return false;
       if (coreIds.has(cid)) return true;
       if (id === "logistics" && (cid.startsWith("extra.") || cid.startsWith("field."))) {
         return true;
@@ -296,6 +305,7 @@ export async function buildRegistrationExportCatalog(
   });
 
   return {
+    shirt_size_field_id: shirtSizeFieldId,
     event_id: Number(event.id),
     event_title: String(event.title),
     event_slug: String(event.slug),
@@ -429,7 +439,10 @@ export async function buildRegistrationExport(
   );
 
   const regIds = regRows.map((r) => Number(r.id));
-  const needsFields = columnIds.some((id) => id.startsWith("field."));
+  const shirtFieldId = catalog.shirt_size_field_id ?? null;
+  const needsFields =
+    columnIds.some((id) => id.startsWith("field.")) ||
+    (shirtFieldId != null && columnIds.includes("core.shirt_size"));
   const needsExtras = columnIds.some((id) => id.startsWith("extra."));
 
   const fieldValuesByReg = new Map<number, Map<number, string>>();
@@ -516,7 +529,14 @@ export async function buildRegistrationExport(
     return columnIds.map((colId) => {
       const parsed = parseExportColumnId(colId);
       if (!parsed) return "";
-      if (parsed.kind === "core") return coreCell(parsed.key, row, locale);
+      if (parsed.kind === "core") {
+        if (parsed.key === "shirt_size" && shirtFieldId != null) {
+          // Event's own "Talla de playera" answer first; profile size only as a fallback.
+          const answer = fieldMap?.get(shirtFieldId)?.trim();
+          if (answer) return answer;
+        }
+        return coreCell(parsed.key, row, locale);
+      }
       if (parsed.kind === "field") return fieldMap?.get(parsed.fieldId) ?? "";
       const agg = extraMap?.get(parsed.extraId);
       if (parsed.kind === "extra_qty") {

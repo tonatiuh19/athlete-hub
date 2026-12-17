@@ -41,7 +41,15 @@ import {
   setPaymentFailure,
   setAlreadyRegisteredResult,
   validateDiscountCode,
+  changeRegistrationDistance,
 } from "@/store/slices/registrationCheckoutSlice";
+import DistanceConfirmCard from "@/components/events/registration/DistanceConfirmCard";
+import {
+  distinctDistanceCount,
+  normalizePriceGroup,
+  priceTierLabel,
+  suggestPriceGroup,
+} from "@shared/priceTiers";
 import { formatPriceMxn } from "@/utils/eventFormat";
 import { Link } from "react-router-dom";
 import api, { athleteAuthHeaders } from "@/lib/api";
@@ -79,6 +87,8 @@ interface WizardCheckoutStepProps {
   serviceFeePercent: number;
   feePresentation: FeePresentation;
   idempotencyKey: string;
+  /** All event categories — 2+ distances turn on the distance confirmation. */
+  eventCategories?: Array<{ id: number; name: string; price_group?: string | null }>;
   restoredFieldValues?: Record<string, string | boolean> | null;
   checkoutPaymentReady: boolean;
   onCheckoutPaymentReady: (ready: boolean) => void;
@@ -260,6 +270,7 @@ export default function WizardCheckoutStep({
   serviceFeePercent,
   feePresentation,
   idempotencyKey,
+  eventCategories,
   restoredFieldValues,
   checkoutPaymentReady,
   onCheckoutPaymentReady,
@@ -295,6 +306,20 @@ export default function WizardCheckoutStep({
     discountError,
   } = useAppSelector((s) => s.registrationCheckout);
   const athleteEmail = useAppSelector((s) => s.athleteAuth.user?.email);
+  // Multi-distance events: the athlete must explicitly confirm the distance before paying.
+  const needsDistanceConfirm =
+    !waitlistClaimMode && distinctDistanceCount(eventCategories ?? []) >= 2;
+  const distanceGroup =
+    normalizePriceGroup(category.price_group) ?? suggestPriceGroup(category.name);
+  const distanceLabel = distanceGroup ?? category.name;
+  const distanceStage = distanceGroup
+    ? priceTierLabel({ name: category.name, price_group: distanceGroup })
+    : null;
+  const [distanceConfirmed, setDistanceConfirmed] = useState(false);
+  useEffect(() => {
+    setDistanceConfirmed(false);
+  }, [category.id]);
+  const distanceBlocked = needsDistanceConfirm && !distanceConfirmed;
 
   const [fieldsLocked, setFieldsLocked] = useState(false);
   const [discountInput, setDiscountInput] = useState(discountCode);
@@ -597,6 +622,10 @@ export default function WizardCheckoutStep({
     },
     validationSchema: buildRegistrationFieldsYupSchema(normalizedFields, t),
     onSubmit: async (values) => {
+      if (distanceBlocked) {
+        dispatch(setCheckoutError(t("eventDetail.distancePicker.confirmRequired")));
+        return;
+      }
       if (needsWaiver && !hasWaiverAcceptance) {
         onPrerequisiteMissing?.("waiver");
         return;
@@ -963,6 +992,17 @@ export default function WizardCheckoutStep({
             feeLines={feeLines}
           />
 
+          {needsDistanceConfirm ? (
+            <DistanceConfirmCard
+              distance={distanceLabel}
+              stage={distanceStage}
+              confirmed={distanceConfirmed}
+              onConfirmedChange={setDistanceConfirmed}
+              onChange={() => dispatch(changeRegistrationDistance())}
+              disabled={fieldsLocked}
+            />
+          ) : null}
+
           {normalizedFields.length > 0 ? (
             <form
               id="registration-details-form"
@@ -1049,7 +1089,7 @@ export default function WizardCheckoutStep({
               <Button
                 type="submit"
                 form="registration-details-form"
-                disabled={fieldsLocked || hasBlockingFileField}
+                disabled={fieldsLocked || hasBlockingFileField || distanceBlocked}
                 className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90 shadow-md"
               >
                 {t("registrationWizard.checkout.continueToPayment")}
@@ -1057,6 +1097,7 @@ export default function WizardCheckoutStep({
             ) : (
               <Button
                 type="button"
+                disabled={distanceBlocked}
                 onClick={() => {
                   setPendingFieldValues({});
                   onFieldValuesChange?.({});

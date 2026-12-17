@@ -14,6 +14,7 @@ export type AuthErrorCode =
   | "rate_limited"
   | "clerk_not_configured"
   | "invalid_clerk_session"
+  | "clerk_email_unverified"
   | "profile_incomplete"
   | "staff_account_not_found"
   | "organizer_account_not_found"
@@ -36,6 +37,8 @@ const AUTH_MESSAGES: Record<AppLocale, Record<AuthErrorCode, string>> = {
     rate_limited: "Too many attempts. Try again in a moment.",
     clerk_not_configured: "Social sign-in is not configured",
     invalid_clerk_session: "Invalid or expired social session. Please try again.",
+    clerk_email_unverified:
+      "We couldn't get a verified email from that account. Sign in with your email code instead.",
     profile_incomplete:
       "Complete your profile (date of birth and gender) before registering for this category",
     staff_account_not_found: "No staff account found for that email.",
@@ -59,6 +62,8 @@ const AUTH_MESSAGES: Record<AppLocale, Record<AuthErrorCode, string>> = {
     clerk_not_configured: "El inicio de sesión social no está configurado",
     invalid_clerk_session:
       "Sesión social inválida o expirada. Intenta de nuevo.",
+    clerk_email_unverified:
+      "No pudimos obtener un correo verificado de esa cuenta. Entra con el código por correo.",
     profile_incomplete:
       "Completa tu perfil (fecha de nacimiento y género) antes de inscribirte en esta categoría",
     staff_account_not_found: "No hay cuenta de staff con ese correo.",
@@ -88,6 +93,7 @@ export const AUTH_ERROR_I18N_KEYS: Record<AuthErrorCode, string> = {
   rate_limited: "auth.rateLimited",
   clerk_not_configured: "auth.errors.clerkNotConfigured",
   invalid_clerk_session: "auth.errors.invalidClerkSession",
+  clerk_email_unverified: "auth.errors.clerkEmailUnverified",
   profile_incomplete: "auth.errors.profileIncomplete",
   staff_account_not_found: "auth.errors.staffAccountNotFound",
   organizer_account_not_found: "auth.errors.organizerAccountNotFound",

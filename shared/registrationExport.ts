@@ -72,6 +72,20 @@ export interface RegistrationExportCatalogResponse {
     column_ids: string[];
   }>;
   default_statuses: RegistrationExportStatus[];
+  /**
+   * The event's own shirt-size question, if any: the "Talla" core column shows its answer
+   * (falling back to the athlete profile) and presets skip the duplicate field column.
+   */
+  shirt_size_field_id?: number | null;
+}
+
+/** Organizer question that asks for the shirt size ("Talla de playera", "shirt_size", …). */
+export function isShirtSizeRegistrationField(field: { field_key?: unknown; label?: unknown }): boolean {
+  const text = `${String(field.field_key ?? "")} ${String(field.label ?? "")}`
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  return /\b(talla|playera|camiseta|camisa|jersey|shirt|t-shirt|tshirt)\b|talla_|_talla|shirt_/.test(text);
 }
 
 export interface RegistrationExportRequest {

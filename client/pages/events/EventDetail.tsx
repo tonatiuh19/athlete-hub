@@ -31,6 +31,7 @@ import EventScheduleWavesList from "@/components/events/EventScheduleWavesList";
 import PriceTierLadder from "@/components/events/PriceTierLadder";
 import {
   collapsePriceTiers,
+  distinctDistanceCount,
   isTierPriceHidden,
   priceTierItemStatus,
 } from "@shared/priceTiers";
@@ -50,6 +51,7 @@ import GroupRegistrationWizard from "@/components/events/registration/GroupRegis
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   openRegistrationWizard,
+  clearDistancePickerRequest,
   fetchPendingCheckout,
   resumeRegistrationCheckout,
 } from "@/store/slices/registrationCheckoutSlice";
@@ -100,6 +102,7 @@ import {
   showsServiceFeeNote,
 } from "@shared/eventPriceDisplay";
 import CategoryPriceBlock, { useTicketPriceFormatter } from "@/components/events/CategoryPriceBlock";
+import DistancePickerDrawer, { type DistancePickerOption } from "@/components/events/DistancePickerDrawer";
 import {
   getCategoryWindowStatus,
   hasEventDayPassed,
@@ -145,6 +148,15 @@ export default function EventDetail() {
     pendingCheckout,
   } = useAppSelector((s) => s.registrationCheckout);
   const [activeTab, setActiveTab] = useState("overview");
+  const [distancePickerOpen, setDistancePickerOpen] = useState(false);
+  const distancePickerRequested = useAppSelector(
+    (s) => s.registrationCheckout.distancePickerRequested,
+  );
+  useEffect(() => {
+    if (!distancePickerRequested) return;
+    dispatch(clearDistancePickerRequest());
+    setDistancePickerOpen(true);
+  }, [dispatch, distancePickerRequested]);
   const [locationMapOpen, setLocationMapOpen] = useState(false);
   const courseMapHeight = useMapPanelHeight({ compact: true });
 
@@ -431,6 +443,44 @@ export default function EventDetail() {
 
   // Event-facing prices = ticket (list) price; pass_through fees are itemized only in checkout.
   // "From" price + SEO offers share the marketplace rule (closed stages / future tiers excluded).
+  // "Elige tu distancia": one option per distance (current price stage), nothing preselected.
+  const distanceOptions: Array<DistancePickerOption & { category: EventCategory }> = tierItems.map(
+    (item) => {
+      const cat = item.category;
+      const stageStatus = priceTierItemStatus(item, tierNowMs);
+      const soldOut = cat.capacity != null && cat.sold_count >= cat.capacity;
+      const eligibility = token
+        ? getCategoryEligibilityForAthlete(cat, user, event.start_date)
+        : { eligible: true as const };
+      const unavailableLabel = soldOut
+        ? cat.waitlist_enabled
+          ? t("eventDetail.joinWaitlist")
+          : t("eventDetail.soldOut")
+        : isCategoryPaidCheckoutBlocked(cat, paymentsAvailable)
+          ? t("eventDetail.categoryPaymentsPaused")
+          : stageStatus !== "open"
+            ? t("eventDetail.categoryStageClosed")
+            : !eligibility.eligible
+              ? t("eventDetail.distancePicker.notEligible")
+              : null;
+      return {
+        id: cat.id,
+        category: cat,
+        title: item.group ?? cat.name,
+        stage: item.tiers ? item.tiers[item.currentIndex]?.label ?? null : null,
+        priceLabel: isTierPriceHidden(item) ? "—" : formatTicketPrice(cat.price_cents),
+        unavailableLabel,
+        waitlist: soldOut && Boolean(cat.waitlist_enabled) && eligibility.eligible,
+      };
+    },
+  );
+  // Real distances only: "6K · Preventa" + "6K · Regular" without a price_group are one distance.
+  const hasDistanceChoice =
+    distanceOptions.length >= 2 && distinctDistanceCount(categories) >= 2;
+  const onStickyRegister = hasDistanceChoice
+    ? () => setDistancePickerOpen(true)
+    : scrollToPricing;
+
   const priceCategories = fromPriceCategories(categories, tierNowMs);
   const minPriceCents = minFromPriceCents(categories, tierNowMs);
   const minPrice = minPriceCents ?? Infinity;
@@ -1299,7 +1349,7 @@ export default function EventDetail() {
                     ? t("eventDetail.paymentsPausedTitle")
                     : undefined
                 }
-                onRegister={scrollToPricing}
+                onRegister={onStickyRegister}
                 onGroupRegister={startGroupRegistration}
                 pendingPayment={Boolean(pendingCheckout && !isRegisteredConfirmed)}
                 onResumePayment={handleResumePendingCheckout}
@@ -1368,13 +1418,27 @@ export default function EventDetail() {
               ? t("eventDetail.paymentsPausedTitle")
               : undefined
           }
-          onRegister={scrollToPricing}
+          onRegister={onStickyRegister}
           onGroupRegister={startGroupRegistration}
           pendingPayment={Boolean(pendingCheckout && !isRegisteredConfirmed)}
           onResumePayment={handleResumePendingCheckout}
         />
       </div>
 
+      {hasDistanceChoice ? (
+        <DistancePickerDrawer
+          open={distancePickerOpen}
+          onOpenChange={setDistancePickerOpen}
+          options={distanceOptions}
+          onPick={(opt) => {
+            setDistancePickerOpen(false);
+            const picked = distanceOptions.find((o) => o.id === opt.id);
+            if (!picked) return;
+            if (picked.waitlist) handleJoinWaitlist(picked.category);
+            else startRegistration(picked.category);
+          }}
+        />
+      ) : null}
       <EventRegistrationWizard />
       <GroupRegistrationWizard />
     </div>

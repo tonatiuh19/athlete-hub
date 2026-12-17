@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useFormik } from "formik";
 import { format } from "date-fns";
-import { Archive, Loader2, Save, Sparkles, UserPlus } from "lucide-react";
+import { Archive, Loader2, PencilLine, Save, Sparkles, UserPlus } from "lucide-react";
 import OrganizerArchiveDialog from "@/components/staff/OrganizerArchiveDialog";
 import OrganizerSuspendConfirmDialog from "@/components/staff/OrganizerSuspendConfirmDialog";
 import { useTranslation } from "react-i18next";
@@ -94,6 +94,9 @@ export default function StaffOrganizerDetailSheet({
     invitingStaffOrganizerMember,
     staffOrganizerMemberError,
   } = useAppSelector((s) => s.staffPortal);
+  const staffUser = useAppSelector((s) => s.staffAuth.user);
+  const isSuperAdmin = staffUser?.type === "admin" && staffUser.role === "super_admin";
+  const [savingPublishedEdit, setSavingPublishedEdit] = useState(false);
   const [geoStateId, setGeoStateId] = useState<number | null>(null);
   const [geoCityId, setGeoCityId] = useState<number | null>(null);
   const [slugEdited, setSlugEdited] = useState(false);
@@ -492,6 +495,55 @@ export default function StaffOrganizerDetailSheet({
                 {t("staffPortal.staffManagement.saveOrganizer")}
               </Button>
             </form>
+
+            {isSuperAdmin && organizerId ? (
+              <div
+                className="card-sport p-4 flex items-start justify-between gap-4"
+                data-testid="organizer-published-edit-toggle"
+              >
+                <div className="flex items-start gap-3 min-w-0">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                    <PencilLine className="h-4 w-4" />
+                  </span>
+                  <div className="space-y-1 min-w-0">
+                    <p className="text-sm font-semibold">
+                      {t("staffPortal.staffManagement.publishedEdit.title")}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {t("staffPortal.staffManagement.publishedEdit.hint")}
+                    </p>
+                  </div>
+                </div>
+                <Switch
+                  checked={Boolean(Number(organizer?.can_edit_published_events ?? 0))}
+                  disabled={savingPublishedEdit}
+                  aria-label={t("staffPortal.staffManagement.publishedEdit.title")}
+                  onCheckedChange={async (checked) => {
+                    setSavingPublishedEdit(true);
+                    const result = await dispatch(
+                      updateStaffOrganizer({
+                        organizerId,
+                        patch: { can_edit_published_events: checked },
+                      }),
+                    );
+                    setSavingPublishedEdit(false);
+                    toast(
+                      updateStaffOrganizer.fulfilled.match(result)
+                        ? {
+                            title: checked
+                              ? t("staffPortal.staffManagement.publishedEdit.enabled")
+                              : t("staffPortal.staffManagement.publishedEdit.disabled"),
+                          }
+                        : {
+                            title: t("staffPortal.errors.updateOrganizer"),
+                            description: result.payload as string | undefined,
+                            variant: "destructive",
+                          },
+                    );
+                  }}
+                />
+              </div>
+            ) : null}
 
             {organizerId ? (
               <StaffOrganizerEventsSection organizerId={organizerId} events={linkedEvents} />

@@ -558,6 +558,7 @@ export default function EventRegistrationWizard() {
               feePresentation={eventDetail.feePresentation ?? "pass_through"}
               feeSource={eventDetail}
               idempotencyKey={idempotencyKey}
+              eventCategories={eventDetail?.categories}
               restoredFieldValues={
                 restoredFieldValues ??
                 checkout?.fieldValues ??

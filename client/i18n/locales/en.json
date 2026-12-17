@@ -51,7 +51,15 @@
     "copied": "Copied",
     "next": "Next",
     "close": "Close",
-    "refresh": "Refresh"
+    "refresh": "Refresh",
+    "openMenu": "Open menu",
+    "closeMenu": "Close menu",
+    "appError": {
+      "title": "Something went wrong",
+      "description": "This page hit an unexpected problem. Reloading usually fixes it — your registrations and payments are safe.",
+      "retry": "Reload page",
+      "home": "Go home"
+    }
   },
   "auth": {
     "athlete": {
@@ -182,7 +190,8 @@
       "profileIncomplete": "Complete your profile (date of birth and gender) before registering for this category",
       "staffAccountNotFound": "No staff account found for that email.",
       "organizerAccountNotFound": "No organizer account found for that email.",
-      "generic": "Something went wrong. Please try again."
+      "generic": "Something went wrong. Please try again.",
+      "clerkEmailUnverified": "We couldn't get a verified email from that account. Sign in with your email code instead."
     },
     "staff": {
       "metaTitle": "Staff Console",
@@ -234,7 +243,23 @@
         "4": "Champions are built in the quiet miles nobody sees.",
         "5": "Today you're not just signing in — you're claiming your next challenge.",
         "6": "Strong legs, steady mind. Your portal is almost ready."
-      }
+      },
+      "clerkUnavailable": "We couldn't load secure sign-in (a blocker or a slow connection can cause this). Sign in with your email code instead."
+    },
+    "inAppBrowser": {
+      "title": "Google sign-in doesn't work inside this app",
+      "useEmail": "Use your email instead: we'll send you a code, and it works right here.",
+      "howIos": "Or tap ••• (or the share icon) and choose “Open in Safari”.",
+      "howAndroid": "Or tap ⋮ and choose “Open in Chrome” / “Open in browser”.",
+      "copyLink": "Copy link to open in your browser",
+      "copied": "Link copied: paste it in Safari or Chrome"
+    },
+    "sessionExpired": {
+      "title": "Your session expired",
+      "description": "For your security we signed you out. Sign in again and you'll come right back here: nothing you filled in is lost.",
+      "signIn": "Sign in again",
+      "later": "Not now",
+      "restored": "Session restored. Please try that again."
     }
   },
   "athletePortal": {
@@ -715,7 +740,14 @@
       "unassignedOrg": "Other organizer",
       "eventAccess": "Event access",
       "accessAllEvents": "All org events",
-      "accessSelectedEvents": "Selected events only"
+      "accessSelectedEvents": "Selected events only",
+      "publishedEdit": {
+        "title": "Can edit published events",
+        "hint": "Lets the organizer save changes on live events (with registrant impact warnings). Super admins only.",
+        "enabled": "Published-event editing enabled",
+        "disabled": "Published-event editing disabled",
+        "superAdminOnly": "Only a super admin can change this permission."
+      }
     },
     "events": {
       "titleAdmin": "All events",
@@ -1932,7 +1964,12 @@
       "batchCreateCta": "Generate {{count}} codes",
       "batchSaveDates": "Save dates",
       "batchCreated": "{{count}} codes generated",
-      "batchDeleteConfirm": "Delete the batch \"{{name}}\" and all its codes? This can't be undone."
+      "batchDeleteConfirm": "Delete the batch \"{{name}}\" and all its codes? This can't be undone.",
+      "publishedLocked": {
+        "title": "Published event — read only",
+        "body": "To protect registered athletes, editing published events is enabled per organizer. Contact Triboo and we'll turn it on for your organization."
+      },
+      "publishedLiveHint": "Published event: changes go live instantly."
     },
     "folioSegments": {
       "title": "Custom folio rules",
@@ -3118,6 +3155,74 @@
       "iva": "IVA %",
       "makeDefaultForNew": "Use as default for newly created events",
       "create": "Create version"
+    },
+    "changeImpact": {
+      "title": "Review the impact before saving",
+      "titleBlocked": "This change affects registrants",
+      "subtitle": "The event is live: the change shows instantly on the event page and athletes' passes.",
+      "empty": "Not set",
+      "free": "Free",
+      "active": "Available",
+      "inactive": "Unavailable",
+      "gender": {
+        "any": "Open",
+        "male": "Men",
+        "female": "Women"
+      },
+      "fields": {
+        "title": "Event name",
+        "sport_type_id": "Sport",
+        "start_date": "Start",
+        "end_date": "End",
+        "location_name": "Venue",
+        "location_city": "City",
+        "location_state": "State",
+        "location_coords": "Map pin",
+        "registration_opens_at": "Registration opens",
+        "registration_closes_at": "Registration closes",
+        "category_name": "Name",
+        "category_price_cents": "Price",
+        "category_min_age": "Minimum age",
+        "category_max_age": "Maximum age",
+        "category_gender_restriction": "Division",
+        "category_distance_km": "Distance (km)",
+        "category_registration_opens_at": "Stage opens",
+        "category_registration_closes_at": "Stage closes",
+        "category_is_active": "Availability",
+        "category_deleted": "Delete ticket type"
+      },
+      "confirmedCount_one": "{{count}} confirmed registrant",
+      "confirmedCount_other": "{{count}} confirmed registrants",
+      "pendingCount_one": "+{{count}} pending payment",
+      "pendingCount_other": "+{{count}} pending payments",
+      "showNames": "Show names",
+      "hideNames": "Hide names",
+      "andMore_one": "and {{count}} more",
+      "andMore_other": "and {{count}} more",
+      "blockedHeading": "This can't be saved as is:",
+      "blockedOrganizerHint": "Adjust the change or contact Triboo if you really need it.",
+      "forceLabel": "Force (admin)",
+      "forceHint": "Save anyway. This is recorded in the audit log.",
+      "forceRequired": "Tick “Force (admin)” to continue.",
+      "notifyLabel_one": "Email the registrant",
+      "notifyLabel_other": "Email all {{count}} registrants",
+      "notifyHint": "They get what changed (before → now), their folio and the organizer's contact.",
+      "cancel": "Cancel",
+      "back": "Back to editing",
+      "confirm": "Confirm and save",
+      "confirmForced": "Force and save",
+      "previewFailed": "We couldn't compute the impact of this change.",
+      "notifiedToast_one": "We emailed {{count}} registrant.",
+      "notifiedToast_other": "We emailed {{count}} registrants.",
+      "blocks": {
+        "category_has_registrants": "“{{category}}” has {{count}} confirmed registrants: it can't be deleted or deactivated.",
+        "category_rules_exclude_registrants": "The new age/division rules for “{{category}}” would exclude {{count}} confirmed registrants.",
+        "category_price_has_sales": "“{{category}}” already has sales: its price can't change. Create a new stage with the new price.",
+        "event_start_in_past": "The start date can't be in the past.",
+        "event_start_before_registration_close": "The event can't start before registration closes ({{at}}).",
+        "event_start_before_category_close": "The event can't start before the “{{category}}” stage closes ({{at}}).",
+        "event_start_excludes_registrants": "With the new date, {{count}} registrants in “{{category}}” would fall outside the age range."
+      }
     }
   },
   "mobileNav": {
@@ -4034,7 +4139,17 @@
     "expandMap": "Expand",
     "viewOnMap": "View on map",
     "directionsGoogle": "Google Maps",
-    "directionsWaze": "Waze"
+    "directionsWaze": "Waze",
+    "distancePicker": {
+      "title": "Choose your distance",
+      "subtitle": "Pick the distance you'll run. You can review it again before paying.",
+      "notEligible": "Not available for your age or gender",
+      "confirmLabel": "I confirm my distance is {{distance}}",
+      "confirmHint": "Make sure it's the distance you want: changing it later requires a refund.",
+      "change": "Change",
+      "yourDistance": "Your distance",
+      "confirmRequired": "Confirm your distance to continue"
+    }
   },
   "groupRegistration": {
     "title": "Family / group registration",
@@ -4110,7 +4225,10 @@
     "orderSummary_one": "{{count}} registration",
     "orderSummary_other": "{{count}} registrations",
     "editYourself": "Edit your details",
-    "categorySoldOut": "{{category}} doesn't have enough spots left for everyone in your order. Pick another category or remove someone from it."
+    "categorySoldOut": "{{category}} doesn't have enough spots left for everyone in your order. Pick another category or remove someone from it.",
+    "distanceConfirm": {
+      "label": "I confirm each person's distance is correct"
+    }
   },
   "registrationWizard": {
     "title": "Event registration",

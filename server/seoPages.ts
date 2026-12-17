@@ -454,3 +454,27 @@ export async function renderEventOgPng(ev: SeoEventRow): Promise<Buffer> {
   const svg = await satori(tree as never, { width: 1200, height: 630, fonts: loadFonts() });
   return new Resvg(svg, { fitTo: { mode: "width", value: 1200 } }).render().asPng();
 }
+
+/**
+ * Meta for a page whose SEO lookup failed (DB timeout, etc.): the SPA still boots and
+ * loads its own data, so a transient backend error never surfaces as a raw JSON body.
+ */
+export function fallbackSeoMeta(pathname: string, lang: SeoLang): SeoMeta {
+  return {
+    path: pathname.replace(/\/+$/, "") || "/",
+    lang,
+    title: SEO_SITE_NAME,
+    description: STATIC_SEO_PAGES[0].copy[lang].description,
+  };
+}
+
+/** Last-resort HTML when even the SPA template can't be loaded — retries itself. */
+export function fallbackShellHtml(lang: SeoLang, opts: { autoRetry?: boolean } = {}): string {
+  const autoRetry = opts.autoRetry ?? true;
+  const es = lang === "es";
+  const msg = autoRetry
+    ? es ? "Estamos cargando Triboo…" : "Loading Triboo…"
+    : es ? "No pudimos abrir esta página." : "We couldn't open this page.";
+  const retry = es ? "Reintentar" : "Retry";
+  return `<!DOCTYPE html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${SEO_SITE_NAME}</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:system-ui,sans-serif;background:#0b0f1a;color:#e5e7eb}a{color:#fff;background:#2563eb;padding:10px 18px;border-radius:10px;text-decoration:none}</style>${autoRetry ? `<script>(function(){try{var k="triboo:shell-retry",n=Number(sessionStorage.getItem(k)||0);if(n>=3)return;sessionStorage.setItem(k,String(n+1));setTimeout(function(){location.reload()},4000)}catch(e){}})()</script>` : ""}</head><body><div style="text-align:center"><p>${msg}</p><p><a href="">${retry}</a></p></div></body></html>`;
+}

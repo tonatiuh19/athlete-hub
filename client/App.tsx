@@ -1,14 +1,14 @@
 import "./global.css";
 import "@/i18n";
 
-import { Suspense, lazy } from "react";
+import { Suspense, lazy, type ReactNode } from "react";
 import { HelmetProvider } from "react-helmet-async";
 import { Toaster } from "@/components/ui/toaster";
 import { createRoot } from "react-dom/client";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route, Navigate, useParams } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useParams, useLocation } from "react-router-dom";
 import { Provider } from "react-redux";
 import { store } from "@/store";
 import { isClerkEnabled } from "@/lib/api";
@@ -23,6 +23,10 @@ import RegistrationPaymentReturnHandler from "@/components/events/registration/R
 import EventSubdomainHostRedirect from "@/components/events/EventSubdomainHostRedirect";
 import StaffLayout from "@/components/layouts/StaffLayout";
 import ThemeProvider from "@/components/ThemeProvider";
+import AppErrorBoundary from "@/components/errors/AppErrorBoundary";
+import AthleteSessionExpiredDialog from "@/components/auth/AthleteSessionExpiredDialog";
+import ClerkAthleteSessionExpiredDialog from "@/components/auth/ClerkAthleteSessionExpiredDialog";
+import { installChunkReloadHandler } from "@/utils/chunkReload";
 import AthleteLayout from "@/components/layouts/AthleteLayout";
 import EventConsoleSectionGuard from "@/components/staff/event-console/EventConsoleSectionGuard";
 
@@ -145,9 +149,15 @@ function RouteFallback() {
   );
 }
 
+function RouteBoundary({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  return <AppErrorBoundary resetKey={pathname}>{children}</AppErrorBoundary>;
+}
+
 function AppRoutes() {
   const routes = (
     <>
+      <RouteBoundary>
       <Suspense fallback={<RouteFallback />}>
         <Routes>
           <Route element={<PublicSiteLayout />}>
@@ -302,6 +312,7 @@ function AppRoutes() {
           <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>
+      </RouteBoundary>
       <AppMobileTabBar />
     </>
   );
@@ -314,6 +325,7 @@ function AppRoutes() {
         <ClerkRouterProvider>
           <RegistrationPaymentReturnHandler />
           <EventSubdomainHostRedirect />
+          <ClerkAthleteSessionExpiredDialog />
           {routes}
         </ClerkRouterProvider>
       </BrowserRouter>
@@ -326,6 +338,7 @@ function AppRoutes() {
       <ScrollToTop />
       <RegistrationPaymentReturnHandler />
       <EventSubdomainHostRedirect />
+      <AthleteSessionExpiredDialog />
       {routes}
     </BrowserRouter>
   );
@@ -340,7 +353,9 @@ const App = () => (
             <Toaster />
             <Sonner />
             <I18nSync />
-            <AppRoutes />
+            <AppErrorBoundary>
+              <AppRoutes />
+            </AppErrorBoundary>
           </TooltipProvider>
         </ThemeProvider>
       </QueryClientProvider>
@@ -348,4 +363,5 @@ const App = () => (
   </HelmetProvider>
 );
 
+installChunkReloadHandler();
 createRoot(document.getElementById("root")!).render(<App />);

@@ -303,3 +303,35 @@ export function priceTierItemStatus<T extends PriceTierCategory>(
   if (!tier) return getCategoryWindowStatus(item.category, nowMs);
   return tier.status === "sold_out" ? "closed" : tier.status;
 }
+
+/**
+ * Distance a category sells: its price group, else the "<group> · <stage>" name prefix
+ * (organizers who never set price_group), else the name itself. Case-insensitive.
+ */
+export function categoryDistanceKey(category: Pick<PriceTierCategory, "name" | "price_group">): string {
+  return (
+    priceGroupKey(category.price_group) ??
+    priceGroupKey(suggestPriceGroup(category.name)) ??
+    String(category.name ?? "").trim().toLocaleLowerCase("es")
+  );
+}
+
+/** Distinct distances among the event's categories (price stages of one distance count once). */
+export function distinctDistanceCount(
+  categories: ReadonlyArray<Pick<PriceTierCategory, "name" | "price_group">>,
+): number {
+  return new Set(categories.map(categoryDistanceKey)).size;
+}
+
+/** Display distance for a category: "6K" for "6K · Preventa" (group or name prefix), else the name. */
+export function categoryDistanceLabel(category: Pick<PriceTierCategory, "name" | "price_group">): string {
+  return normalizePriceGroup(category.price_group) ?? suggestPriceGroup(category.name) ?? category.name;
+}
+
+/** Price stage part of the name ("Preventa"), or null for a plain category. */
+export function categoryStageLabel(category: Pick<PriceTierCategory, "name" | "price_group">): string | null {
+  const group = normalizePriceGroup(category.price_group) ?? suggestPriceGroup(category.name);
+  if (!group) return null;
+  const stage = priceTierLabel({ name: category.name, price_group: group });
+  return stage && stage !== category.name ? stage : null;
+}

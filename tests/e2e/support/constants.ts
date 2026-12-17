@@ -31,12 +31,17 @@ export interface E2EState {
     athleteAnswers?: string;
     organizer: string;
     admin: string | null;
+    /** Plain `admin` role (not super_admin), seeded e2e-admin-<run>@test.local. */
+    plainAdmin?: string;
     mirna: string | null;
   };
   adminId: number | null;
+  plainAdminId?: number;
   mirnaMemberId: number | null;
   /** Paid-checkout fixture (Stripe TEST mode); null when E2E_SKIP_PAID=1. */
   paid: E2EPaidState | null;
+  /** Free multi-/single-distance events for distance-selection specs (absent in older state files). */
+  distance?: E2EDistanceState;
   /** Set by global-setup (unix seconds, minus slack): lower bound for Stripe event cleanup. */
   startedAt?: number;
   webhookPingId?: string | null;
@@ -77,4 +82,21 @@ export interface E2EPaidState {
   stripeAccountId: string | null;
   payoutAccountId: number | null;
   athletes: Record<PaidAthleteKey, { id: number; email: string; token: string }>;
+}
+
+export interface E2EDistanceEvent {
+  eventId: number;
+  eventSlug: string;
+  eventTitle: string;
+  categoryIds: Record<string, number>;
+}
+
+type E2EDistanceAthlete = { id: number; email: string; token: string };
+
+/** Free distance-selection fixture (see seedDistance in seed.ts). */
+export interface E2EDistanceState {
+  multi: E2EDistanceEvent;
+  single: E2EDistanceEvent;
+  /** Per Playwright project: single-checkout athlete, group buyer, buyer's friend (account participant). */
+  athletes: Record<"desktop" | "mobile", Record<"single" | "buyer" | "friend", E2EDistanceAthlete>>;
 }

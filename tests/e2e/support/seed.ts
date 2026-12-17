@@ -26,6 +26,7 @@ import {
   E2E_USER_AGENT,
   PAID_ATHLETE_KEYS,
   REAL_EVENT,
+  type E2EDistanceState,
   type E2EPaidState,
   type E2EState,
   type PaidAthleteKey,
@@ -158,6 +159,13 @@ async function main() {
     const [[admin]] = await pool.query<RowDataPacket[]>(
       "SELECT id, email FROM admins WHERE email = 'alex@disruptinglabs.com' AND status = 'active' AND deleted_at IS NULL LIMIT 1",
     );
+    // Plain (non-super) admin: proves super-admin-only controls are refused. Torn down by email.
+    const plainAdminEmail = `e2e-admin-${runId}@test.local`;
+    const [plainAdmin] = await pool.query<ResultSetHeader>(
+      `INSERT INTO admins (public_uuid, email, first_name, last_name, role, status)
+       VALUES (?,?, 'E2E', 'Admin', 'admin', 'active')`,
+      [uuid(), plainAdminEmail],
+    );
     const [[mirna]] = await pool.query<RowDataPacket[]>(
       "SELECT id, email, organizer_id FROM organizer_members WHERE organizer_id = ? AND role = 'owner' AND deleted_at IS NULL LIMIT 1",
       [REAL_EVENT.organizerId],
@@ -183,13 +191,16 @@ async function main() {
         athleteAnswers: await createSession("athlete", athAns.insertId, athAnswersEmail, "127.0.0.1", E2E_USER_AGENT),
         organizer: await createSession("organizer", mem.insertId, orgEmail, "127.0.0.1", E2E_USER_AGENT, organizerId),
         admin: admin ? await createSession("admin", Number(admin.id), String(admin.email), "127.0.0.1", E2E_USER_AGENT) : null,
+        plainAdmin: await createSession("admin", plainAdmin.insertId, plainAdminEmail, "127.0.0.1", E2E_USER_AGENT),
         mirna: mirna
           ? await createSession("organizer", Number(mirna.id), String(mirna.email), "127.0.0.1", E2E_USER_AGENT, Number(mirna.organizer_id))
           : null,
       },
       adminId: admin ? Number(admin.id) : null,
+      plainAdminId: plainAdmin.insertId,
       mirnaMemberId: mirna ? Number(mirna.id) : null,
       paid: process.env.E2E_SKIP_PAID === "1" ? null : await seedPaid(pool, runId, now),
+      distance: await seedDistance(pool, runId, now, organizerId),
     };
     // stdout is a pipe (async on POSIX): wait for the flush, or process.exit() below truncates
     // the state line once it outgrows the 8 KB pipe buffer.
@@ -199,6 +210,106 @@ async function main() {
   } finally {
     await pool.end();
   }
+}
+
+/**
+ * Distance-selection fixture (tests/e2e/distance-selection.ui.e2e.ts): two FREE published
+ * "(Test Event)"s under the e2e organizer (no registration fields, no waiver):
+ *   multi:  21K (Preventa closed / Regular open) · 10K · 3K · 5K sold out (capacity = sold_count)
+ *           · 42K not open yet
+ *   single: 10K (Preventa closed / Regular open) — one distance, so no picker / confirmation
+ * Plus per-project athletes: single-checkout athlete, group buyer and the buyer's friend (account).
+ */
+async function seedDistance(
+  pool: mysql.Pool,
+  runId: string,
+  now: number,
+  organizerId: number,
+): Promise<E2EDistanceState> {
+  const windows = {
+    closed: [utc(now - 10 * DAY), utc(now - 2 * DAY)],
+    open: [utc(now - 2 * DAY + 1000), utc(now + 20 * DAY)],
+    upcoming: [utc(now + 20 * DAY + 1000), utc(now + 50 * DAY)],
+  } as const;
+  type Cat = { name: string; win: keyof typeof windows; km: number; group: string | null; soldOut?: boolean };
+  const insertEvent = async (kind: string, cats: Cat[]) => {
+    const title = `Distancias ${kind} E2E ${runId} (Test Event)`;
+    const slug = `distancias-${kind}-e2e-${runId}`;
+    const [ev] = await pool.query<ResultSetHeader>(
+      `INSERT INTO events (public_uuid, organizer_id, sport_type_id, slug, title, short_description, description,
+         status, visibility, start_date, registration_opens_at, registration_closes_at, timezone,
+         location_name, location_city, location_state, location_lat, location_lng, requires_waiver)
+       VALUES (?,?,1,?,?,?,?, 'published','public', ?,?,?, 'America/Cancun',
+         'Parque del Jaguar','Tulum','Quintana Roo',20.1875164,-87.4435747, 0)`,
+      [
+        uuid(), organizerId, slug, title, "E2E distance selection.", "<p>E2E distancias</p>",
+        utc(now + 60 * DAY), utc(now - 10 * DAY), utc(now + 50 * DAY),
+      ],
+    );
+    const categoryIds: Record<string, number> = {};
+    for (const [i, c] of cats.entries()) {
+      const [r] = await pool.query<ResultSetHeader>(
+        `INSERT INTO event_categories (public_uuid, event_id, name, distance_km, price_cents, gender_restriction,
+           min_age, sort_order, is_active, registration_opens_at, registration_closes_at, price_group,
+           capacity, sold_count)
+         VALUES (?,?,?,?,0, 'any', 14, ?, 1, ?, ?, ?, ?, ?)`,
+        [
+          uuid(), ev.insertId, c.name, c.km, i, windows[c.win][0], windows[c.win][1], c.group,
+          c.soldOut ? 1 : null, c.soldOut ? 1 : 0,
+        ],
+      );
+      categoryIds[c.name] = r.insertId;
+    }
+    return { eventId: ev.insertId, eventSlug: slug, eventTitle: title, categoryIds };
+  };
+  const multi = await insertEvent("multi", [
+    { name: "21K · Preventa", win: "closed", km: 21, group: "21K" },
+    { name: "21K · Regular", win: "open", km: 21, group: "21K" },
+    { name: "10K", win: "open", km: 10, group: null },
+    { name: "3K", win: "open", km: 3, group: null },
+    { name: "5K", win: "open", km: 5, group: null, soldOut: true },
+    { name: "42K", win: "upcoming", km: 42, group: null },
+  ]);
+  const single = await insertEvent("single", [
+    { name: "10K · Preventa", win: "closed", km: 10, group: "10K" },
+    { name: "10K · Regular", win: "open", km: 10, group: "10K" },
+  ]);
+  // Sold out = confirmed registrations reach capacity (sold_count is derived from registrations,
+  // see server/registrationCounts.ts), so a holder athlete takes the single 5K spot.
+  const holderEmail = `e2e-dist-holder-${runId}@test.local`;
+  const [holder] = await pool.query<ResultSetHeader>(
+    `INSERT INTO athletes (public_uuid, email, email_verified_at, first_name, last_name, date_of_birth, gender, country, status)
+     VALUES (?,?,NOW(),'E2E','Dist holder','1990-01-15','female','MX','active')`,
+    [uuid(), holderEmail],
+  );
+  await pool.query(
+    `INSERT INTO registrations (public_uuid, event_id, event_category_id, athlete_id, registration_number,
+       qr_code_token, status, price_cents, total_cents, source)
+     VALUES (?,?,?,?,?,?, 'confirmed', 0, 0, 'admin')`,
+    [
+      uuid(), multi.eventId, multi.categoryIds["5K"], holder.insertId, `E2E-${runId}-5K`.slice(0, 30),
+      crypto.randomBytes(16).toString("hex"),
+    ],
+  );
+  const athletes = {} as E2EDistanceState["athletes"];
+  for (const project of ["desktop", "mobile"] as const) {
+    const row = {} as E2EDistanceState["athletes"]["desktop"];
+    for (const key of ["single", "buyer", "friend"] as const) {
+      const email = `e2e-dist-${key}-${project}-${runId}@test.local`;
+      const [r] = await pool.query<ResultSetHeader>(
+        `INSERT INTO athletes (public_uuid, email, email_verified_at, first_name, last_name, date_of_birth, gender, country, status)
+         VALUES (?,?,NOW(),'E2E',?,'1990-01-15','female','MX','active')`,
+        [uuid(), email, `Dist ${key} ${project}`],
+      );
+      row[key] = {
+        id: r.insertId,
+        email,
+        token: await createSession("athlete", r.insertId, email, "127.0.0.1", E2E_USER_AGENT),
+      };
+    }
+    athletes[project] = row;
+  }
+  return { multi, single, athletes };
 }
 
 /** Paid organizer + event + one athlete per paid scenario (see E2EPaidState). */

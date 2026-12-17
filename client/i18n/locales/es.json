@@ -51,7 +51,15 @@
     "copied": "Copiado",
     "next": "Siguiente",
     "close": "Cerrar",
-    "refresh": "Actualizar"
+    "refresh": "Actualizar",
+    "openMenu": "Abrir menú",
+    "closeMenu": "Cerrar menú",
+    "appError": {
+      "title": "Algo salió mal",
+      "description": "Esta página tuvo un problema inesperado. Recargar normalmente lo soluciona; tus inscripciones y pagos están a salvo.",
+      "retry": "Recargar página",
+      "home": "Ir al inicio"
+    }
   },
   "auth": {
     "athlete": {
@@ -143,7 +151,8 @@
       "profileIncomplete": "Completa tu perfil (fecha de nacimiento y género) antes de inscribirte en esta categoría",
       "staffAccountNotFound": "No hay cuenta de staff con ese correo.",
       "organizerAccountNotFound": "No hay cuenta de organizador con ese correo.",
-      "generic": "Algo salió mal. Intenta de nuevo."
+      "generic": "Algo salió mal. Intenta de nuevo.",
+      "clerkEmailUnverified": "No pudimos obtener un correo verificado de esa cuenta. Entra con el código por correo."
     },
     "password": {
       "label": "Contraseña",
@@ -234,7 +243,23 @@
         "4": "Los campeones se construyen en los kilómetros silenciosos que nadie ve.",
         "5": "Hoy no solo inicias sesión — estás reclamando tu próximo reto.",
         "6": "Piernas fuertes, mente firme. Tu portal está casi listo."
-      }
+      },
+      "clerkUnavailable": "No pudimos cargar el inicio de sesión seguro (un bloqueador o una conexión lenta pueden causarlo). Entra con el código por correo."
+    },
+    "inAppBrowser": {
+      "title": "El acceso con Google no funciona dentro de esta app",
+      "useEmail": "Usa tu correo: te enviamos un código y funciona aquí mismo.",
+      "howIos": "O toca ••• (o el ícono de compartir) y elige “Abrir en Safari”.",
+      "howAndroid": "O toca ⋮ y elige “Abrir en Chrome” / “Abrir en el navegador”.",
+      "copyLink": "Copiar enlace para abrir en tu navegador",
+      "copied": "Enlace copiado: pégalo en Safari o Chrome"
+    },
+    "sessionExpired": {
+      "title": "Tu sesión expiró",
+      "description": "Por seguridad cerramos tu sesión. Vuelve a entrar y regresarás aquí mismo; no se pierde nada de lo que llenaste.",
+      "signIn": "Iniciar sesión de nuevo",
+      "later": "Ahora no",
+      "restored": "Sesión restaurada. Intenta de nuevo."
     }
   },
   "athletePortal": {
@@ -715,7 +740,14 @@
       "unassignedOrg": "Otro organizador",
       "eventAccess": "Acceso a eventos",
       "accessAllEvents": "Todos los eventos",
-      "accessSelectedEvents": "Solo eventos seleccionados"
+      "accessSelectedEvents": "Solo eventos seleccionados",
+      "publishedEdit": {
+        "title": "Puede editar eventos publicados",
+        "hint": "Permite al organizador guardar cambios en eventos ya publicados (con aviso de impacto a inscritos). Solo super admins.",
+        "enabled": "Edición de eventos publicados activada",
+        "disabled": "Edición de eventos publicados desactivada",
+        "superAdminOnly": "Solo un super admin puede cambiar este permiso."
+      }
     },
     "events": {
       "titleAdmin": "Todos los eventos",
@@ -1932,7 +1964,12 @@
       "batchCreateCta": "Generar {{count}} códigos",
       "batchSaveDates": "Guardar fechas",
       "batchCreated": "{{count}} códigos generados",
-      "batchDeleteConfirm": "¿Eliminar el lote \"{{name}}\" y todos sus códigos? No se puede deshacer."
+      "batchDeleteConfirm": "¿Eliminar el lote \"{{name}}\" y todos sus códigos? No se puede deshacer.",
+      "publishedLocked": {
+        "title": "Evento publicado — solo lectura",
+        "body": "Para proteger a los atletas inscritos, la edición de eventos publicados se habilita por organizador. Escríbenos y la activamos para tu organización."
+      },
+      "publishedLiveHint": "Evento publicado: los cambios se publican al instante."
     },
     "folioSegments": {
       "title": "Reglas de folio personalizado",
@@ -3118,6 +3155,74 @@
       "iva": "% IVA",
       "makeDefaultForNew": "Usar como predeterminado para eventos nuevos",
       "create": "Crear versión"
+    },
+    "changeImpact": {
+      "title": "Revisa el impacto antes de guardar",
+      "titleBlocked": "Este cambio afecta a inscritos",
+      "subtitle": "El evento está publicado: el cambio se verá al instante en la página y en los pases de los atletas.",
+      "empty": "Sin definir",
+      "free": "Gratis",
+      "active": "Disponible",
+      "inactive": "No disponible",
+      "gender": {
+        "any": "Mixta",
+        "male": "Varonil",
+        "female": "Femenil"
+      },
+      "fields": {
+        "title": "Nombre del evento",
+        "sport_type_id": "Deporte",
+        "start_date": "Inicio",
+        "end_date": "Término",
+        "location_name": "Lugar",
+        "location_city": "Ciudad",
+        "location_state": "Estado",
+        "location_coords": "Punto en el mapa",
+        "registration_opens_at": "Apertura de inscripciones",
+        "registration_closes_at": "Cierre de inscripciones",
+        "category_name": "Nombre",
+        "category_price_cents": "Precio",
+        "category_min_age": "Edad mínima",
+        "category_max_age": "Edad máxima",
+        "category_gender_restriction": "Rama",
+        "category_distance_km": "Distancia (km)",
+        "category_registration_opens_at": "Apertura de la etapa",
+        "category_registration_closes_at": "Cierre de la etapa",
+        "category_is_active": "Disponibilidad",
+        "category_deleted": "Eliminar tipo de boleto"
+      },
+      "confirmedCount_one": "{{count}} inscrito confirmado",
+      "confirmedCount_other": "{{count}} inscritos confirmados",
+      "pendingCount_one": "+{{count}} pago pendiente",
+      "pendingCount_other": "+{{count}} pagos pendientes",
+      "showNames": "Ver nombres",
+      "hideNames": "Ocultar nombres",
+      "andMore_one": "y {{count}} más",
+      "andMore_other": "y {{count}} más",
+      "blockedHeading": "No se puede guardar así:",
+      "blockedOrganizerHint": "Ajusta el cambio o contacta a Triboo si necesitas hacerlo de todas formas.",
+      "forceLabel": "Forzar (admin)",
+      "forceHint": "Guardar de todas formas. Quedará registrado en la auditoría.",
+      "forceRequired": "Confirma «Forzar (admin)» para continuar.",
+      "notifyLabel_one": "Avisar por correo al inscrito",
+      "notifyLabel_other": "Avisar por correo a los {{count}} inscritos",
+      "notifyHint": "Reciben qué cambió (antes → ahora), su folio y el contacto del organizador.",
+      "cancel": "Cancelar",
+      "back": "Volver a editar",
+      "confirm": "Confirmar y guardar",
+      "confirmForced": "Forzar y guardar",
+      "previewFailed": "No pudimos calcular el impacto del cambio.",
+      "notifiedToast_one": "Avisamos por correo a {{count}} inscrito.",
+      "notifiedToast_other": "Avisamos por correo a {{count}} inscritos.",
+      "blocks": {
+        "category_has_registrants": "«{{category}}» tiene {{count}} inscritos confirmados: no se puede eliminar ni desactivar.",
+        "category_rules_exclude_registrants": "Las nuevas reglas de edad/rama de «{{category}}» dejarían fuera a {{count}} inscritos confirmados.",
+        "category_price_has_sales": "«{{category}}» ya tiene ventas: su precio no puede cambiar. Crea una nueva etapa con el nuevo precio.",
+        "event_start_in_past": "La fecha de inicio no puede quedar en el pasado.",
+        "event_start_before_registration_close": "El evento no puede empezar antes del cierre de inscripciones ({{at}}).",
+        "event_start_before_category_close": "El evento no puede empezar antes de que cierre la etapa «{{category}}» ({{at}}).",
+        "event_start_excludes_registrants": "Con la nueva fecha, {{count}} inscritos de «{{category}}» quedarían fuera del rango de edad."
+      }
     }
   },
   "mobileNav": {
@@ -4034,7 +4139,17 @@
     "expandMap": "Ampliar",
     "viewOnMap": "Ver en el mapa",
     "directionsGoogle": "Google Maps",
-    "directionsWaze": "Waze"
+    "directionsWaze": "Waze",
+    "distancePicker": {
+      "title": "Elige tu distancia",
+      "subtitle": "Selecciona la distancia que vas a correr. Podrás revisarla otra vez antes de pagar.",
+      "notEligible": "No disponible para tu edad o género",
+      "confirmLabel": "Confirmo que mi distancia es {{distance}}",
+      "confirmHint": "Verifica que sea la distancia que quieres: cambiarla después requiere un reembolso.",
+      "change": "Cambiar",
+      "yourDistance": "Tu distancia",
+      "confirmRequired": "Confirma tu distancia para continuar"
+    }
   },
   "groupRegistration": {
     "title": "Inscripción familiar / grupal",
@@ -4110,7 +4225,10 @@
     "orderSummary_one": "{{count}} inscripción",
     "orderSummary_other": "{{count}} inscripciones",
     "editYourself": "Editar tus datos",
-    "categorySoldOut": "{{category}} ya no tiene lugares para todas las personas de tu pedido. Elige otra categoría o quita a alguien de esa categoría."
+    "categorySoldOut": "{{category}} ya no tiene lugares para todas las personas de tu pedido. Elige otra categoría o quita a alguien de esa categoría.",
+    "distanceConfirm": {
+      "label": "Confirmo que la distancia de cada persona es correcta"
+    }
   },
   "registrationWizard": {
     "title": "Inscripción al evento",

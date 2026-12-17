@@ -12,7 +12,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { useAppDispatch } from "@/store/hooks";
 import {
   exportEventRegistrationsCsv,
@@ -214,7 +213,7 @@ export default function StaffRegistrationExportDialog({
           {t("staffPortal.registrations.exportCsv")}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-2xl max-h-[min(90vh,720px)] flex flex-col gap-0 p-0 overflow-hidden">
+      <DialogContent className="max-w-2xl max-h-[min(90dvh,720px)] flex flex-col gap-0 p-0 overflow-hidden">
         <DialogHeader className="px-6 pt-6 pb-3 shrink-0">
           <DialogTitle>{t("staffPortal.registrations.export.title")}</DialogTitle>
           <DialogDescription>
@@ -246,7 +245,10 @@ export default function StaffRegistrationExportDialog({
           )}
         </div>
 
-        <ScrollArea className="flex-1 min-h-0 px-6 py-4">
+        <div
+          data-testid="registration-export-scroll"
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-6 py-4 [-webkit-overflow-scrolling:touch]"
+        >
           {loadingCatalog ? (
             <div className="flex items-center justify-center py-12 text-muted-foreground">
               <Loader2 className="w-5 h-5 animate-spin mr-2" />
@@ -330,7 +332,7 @@ export default function StaffRegistrationExportDialog({
               })}
             </div>
           ) : null}
-        </ScrollArea>
+        </div>
 
         <DialogFooter className="px-6 py-4 border-t border-border shrink-0 flex-col sm:flex-row gap-2 sm:items-center sm:justify-between">
           <p className="text-xs text-muted-foreground order-2 sm:order-1">
