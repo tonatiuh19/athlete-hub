@@ -6,6 +6,7 @@ import { render, screen } from "@testing-library/react";
 import EventConsoleHeaderFrame from "@/components/staff/event-console/EventConsoleHeaderFrame";
 import EventConsoleSectionHeader from "@/components/staff/event-console/EventConsoleSectionHeader";
 import { EventConsoleChromeProvider } from "@/components/staff/event-console/EventConsoleChromeContext";
+import { EventConsoleProvider } from "@/components/staff/event-console/EventConsoleContext";
 
 describe("EventConsoleSectionHeader", () => {
   it("renders inline outside the console chrome host", () => {
@@ -21,7 +22,8 @@ describe("EventConsoleSectionHeader", () => {
 
     expect(screen.getByRole("heading", { name: "Resumen" })).toBeTruthy();
     expect(screen.getByText("Draft")).toBeTruthy();
-    expect(screen.getByText("endgame.triboosport.com")).toBeTruthy();
+    // Subdomain chip is hidden for now.
+    expect(screen.queryByText("endgame.triboosport.com")).toBeNull();
     expect(screen.queryByRole("link")).toBeNull();
     expect(screen.getByRole("button", { name: "Publish" })).toBeTruthy();
   });
@@ -45,7 +47,7 @@ describe("EventConsoleSectionHeader", () => {
 });
 
 describe("EventConsoleHeaderFrame", () => {
-  it("links the subdomain when live", () => {
+  it("does not show the subdomain chip (hidden for now)", () => {
     render(
       <EventConsoleHeaderFrame
         title="Detalles"
@@ -54,7 +56,21 @@ describe("EventConsoleHeaderFrame", () => {
       />,
     );
 
-    const link = screen.getByRole("link");
-    expect(link.getAttribute("href")).toBe("https://endgame.triboosport.com");
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.queryByText(/triboosport\.com/)).toBeNull();
+  });
+
+  it("shows the event breadcrumb inside the console and hides the status on desktop", () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    render(
+      <EventConsoleProvider eventId={9} eventTitle="Raíces del Sol 2027">
+        <EventConsoleChromeProvider hostEl={host} mobileMenu={{ open: false, onToggle: () => undefined }}>
+          <EventConsoleSectionHeader title="Cobros y pagos" badge={<span>Publicado</span>} />
+        </EventConsoleChromeProvider>
+      </EventConsoleProvider>,
+    );
+    expect(screen.getByTestId("console-breadcrumb").textContent).toContain("Raíces del Sol 2027");
+    expect(screen.getByText("Publicado").parentElement?.className).toContain("lg:hidden");
   });
 });

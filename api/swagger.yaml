@@ -4589,7 +4589,13 @@ paths:
         (confirmed priced registrations with no successful payment). The organizer variant
         (`/organizer/events/{eventId}/summary`) omits `finance` unless the member role is
         owner, organizer or finance. `revenue_cents` (sum of confirmed registration prices) is kept
-        for compatibility.
+        for compatibility. `summary.daily_registrations` lists confirmed registrations per day
+        (`{ date: YYYY-MM-DD, count }`, days in the event's time zone, days without sales omitted).
+        `summary.community` aggregates confirmed runners (no personal data): gender counts, age groups
+        on race day and average_age, top_states / top_cities (from the form's City / State questions,
+        normalized), local_count / visitor_count vs the event location, teams (Club / Team question or
+        Triboo teams), group_orders and runners_in_groups. Each `categories[]` item also carries
+        registration_opens_at / registration_closes_at (ISO) for the stage milestones.
       security:
         - bearerAuth: []
       parameters:

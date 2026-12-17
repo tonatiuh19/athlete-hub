@@ -1,7 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { format } from "date-fns";
 import {
-  Link,
   Navigate,
   useLocation,
   useNavigate,
@@ -9,18 +8,13 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import {
-  Banknote,
   Calendar,
   MapPin,
-  Pencil,
-  TrendingUp,
-  Trophy,
   Users,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import MetaHelmet from "@/components/MetaHelmet";
 import PortalErrorAlert from "@/components/athlete/PortalErrorAlert";
-import { useEventConsole } from "@/components/staff/event-console/EventConsoleContext";
 import EventConsoleSectionHeader from "@/components/staff/event-console/EventConsoleSectionHeader";
 import { SectionShell } from "@/components/staff/event-edit/primitives";
 import StaffCheckInPanel from "@/components/staff/StaffCheckInPanel";
@@ -49,7 +43,7 @@ import {
   revokeWaitlistEntry,
 } from "@/store/slices/staffPortalSlice";
 import { useEnsureStaffEventDetail } from "@/hooks/useEnsureStaffEventDetail";
-import { getDateFnsLocale, getNumberLocale } from "@/utils/dateLocale";
+import { getDateFnsLocale } from "@/utils/dateLocale";
 import {
   canAccessEventConsoleSection,
   eventConsoleHref,
@@ -58,8 +52,7 @@ import { staffPayoutSetupPath } from "@/utils/staffNav";
 import { isStaffSimulationsEnabled } from "@/utils/staffFeatureFlags";
 import type { StaffRole } from "@shared/api";
 import { cn } from "@/lib/utils";
-import { formatMoneyCents } from "@/utils/eventFormat";
-import EventFinanceOverview from "@/components/staff/finance/EventFinanceOverview";
+import EventOverviewDashboard from "@/components/staff/event-console/EventOverviewDashboard";
 
 const simulationsEnabled = isStaffSimulationsEnabled();
 const OPS_TABS = new Set(["registrations", "waitlist", "checkin"]);
@@ -72,8 +65,6 @@ export default function StaffEventHub() {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const consoleCtx = useEventConsole();
-  const inConsole = Boolean(consoleCtx);
 
   const isOverviewRoute = /\/overview\/?$/.test(location.pathname);
   const isOpsRoute = /\/ops\/?$/.test(location.pathname);
@@ -117,7 +108,6 @@ export default function StaffEventHub() {
   };
 
   const dateLocale = getDateFnsLocale(i18n.language);
-  const numLocale = getNumberLocale(i18n.language);
 
   useEffect(() => {
     if (!Number.isFinite(eventId) || !role) return;
@@ -157,47 +147,6 @@ export default function StaffEventHub() {
     void dispatch(fetchEventHubSummary({ eventId, role: staffRole }));
   };
 
-  const quickLinks = [
-    canAccessEventConsoleSection("ops", accessCtx)
-      ? {
-          to: eventConsoleHref(eventId, "ops"),
-          label: t("staffPortal.eventConsole.nav.ops"),
-          icon: Users,
-        }
-      : null,
-    canAccessEventConsoleSection("edit", accessCtx)
-      ? {
-          to: eventConsoleHref(eventId, "edit"),
-          label: t("staffPortal.eventConsole.nav.edit"),
-          icon: Pencil,
-        }
-      : null,
-    canAccessEventConsoleSection("results", accessCtx)
-      ? {
-          to: eventConsoleHref(eventId, "results"),
-          label: t("staffPortal.eventConsole.nav.results"),
-          icon: Trophy,
-        }
-      : null,
-    canAccessEventConsoleSection("cobros", accessCtx)
-      ? {
-          to: eventConsoleHref(eventId, "cobros"),
-          label: t("staffPortal.eventConsole.nav.cobros"),
-          icon: Banknote,
-        }
-      : null,
-    canAccessEventConsoleSection("insights", accessCtx)
-      ? {
-          to: eventConsoleHref(eventId, "insights"),
-          label: t("staffPortal.eventConsole.nav.insights"),
-          icon: TrendingUp,
-        }
-      : null,
-  ].filter(Boolean) as {
-    to: string;
-    label: string;
-    icon: typeof Users;
-  }[];
 
   // Payment breakdown (net income) only for roles that can open the payments section.
   const showFinance = Boolean(
@@ -207,139 +156,17 @@ export default function StaffEventHub() {
   const overviewBody =
     loadingEventHubSummary && !summary ? (
       <StaffStatsCardsSkeleton />
-    ) : summary ? (
-      <>
-        <div
-          className={`grid gap-3 ${showFinance ? "grid-cols-3" : "grid-cols-2 lg:grid-cols-4"}`}
-        >
-          {[
-            {
-              label: t("staffPortal.eventHub.statConfirmed"),
-              value: summary.confirmed_count,
-              accent: "text-primary",
-            },
-            {
-              label: t("staffPortal.eventHub.statPending"),
-              value: summary.pending_count,
-              accent: "text-blue-electric",
-            },
-            {
-              label: t("staffPortal.eventHub.statCheckedIn"),
-              value: summary.checked_in_count,
-              accent: "text-success",
-            },
-            // Legacy tile only while the API has no payment-based breakdown.
-            ...(showFinance
-              ? []
-              : [
-                  {
-                    label: t("staffPortal.eventHub.statRevenue"),
-                    value: `$${formatMoneyCents(summary.revenue_cents, numLocale)}`,
-                    accent: "text-primary",
-                  },
-                ]),
-          ].map(({ label, value, accent }) => (
-            <div key={label} className="card-sport p-4">
-              <div className={`text-2xl font-bold ${accent}`}>{value}</div>
-              <div className="text-xs text-muted-foreground mt-1">{label}</div>
-            </div>
-          ))}
-        </div>
-
-        {showFinance && summary.finance ? (
-          <EventFinanceOverview
-            variant="compact"
-            finance={summary.finance}
-            detailHref={eventConsoleHref(eventId, "cobros")}
-          />
-        ) : null}
-
-        <div className="grid sm:grid-cols-2 gap-3">
-          <div className="card-sport p-4">
-            <div className="text-lg font-bold">{summary.cancelled_count}</div>
-            <div className="text-xs text-muted-foreground">
-              {t("staffPortal.eventHub.statCancelled")}
-            </div>
-          </div>
-          <div className="card-sport p-4">
-            <div className="text-lg font-bold">{summary.waitlist_count}</div>
-            <div className="text-xs text-muted-foreground">
-              {t("staffPortal.eventHub.statWaitlist")}
-            </div>
-          </div>
-        </div>
-
-        {summary.categories.length > 0 ? (
-          <SectionShell title={t("staffPortal.eventHub.categoriesTitle")}>
-            <div className="space-y-1.5">
-              {summary.categories.map((cat) => {
-                const pct =
-                  cat.capacity != null && cat.capacity > 0
-                    ? Math.min(
-                        100,
-                        Math.round((cat.sold_count / cat.capacity) * 100),
-                      )
-                    : null;
-                return (
-                  <div
-                    key={cat.id}
-                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-md border border-border/70 px-2.5 py-2"
-                  >
-                    <div>
-                      <p className="font-medium">{cat.name}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {cat.sold_count}
-                        {cat.capacity != null ? ` / ${cat.capacity}` : ""}{" "}
-                        {t("staffPortal.dashboard.registered")}
-                      </p>
-                    </div>
-                    {pct != null ? (
-                      <div className="w-full sm:w-32">
-                        <div className="h-2 bg-muted rounded-full overflow-hidden">
-                          <div
-                            className="h-full bg-cyan rounded-full transition-all"
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                      </div>
-                    ) : null}
-                  </div>
-                );
-              })}
-            </div>
-          </SectionShell>
-        ) : null}
-
-        {event?.max_registrations ? (
-          <p className="text-sm text-muted-foreground">
-            {t("staffPortal.eventHub.eventCapacity", {
-              current: event.registration_count,
-              max: event.max_registrations,
-            })}
-          </p>
-        ) : null}
-
-        {inConsole && quickLinks.length > 0 ? (
-          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-2 pt-1">
-            {quickLinks.map(({ to, label, icon: Icon }) => (
-              <Button
-                key={to}
-                asChild
-                type="button"
-                variant="outline"
-                className="h-auto justify-start gap-2 px-3 py-3"
-              >
-                <Link to={to}>
-                  <Icon className="w-4 h-4 shrink-0 text-primary" />
-                  <span className="text-left text-xs font-semibold leading-tight">
-                    {label}
-                  </span>
-                </Link>
-              </Button>
-            ))}
-          </div>
-        ) : null}
-      </>
+    ) : summary && event ? (
+      <EventOverviewDashboard
+        eventId={eventId}
+        event={event}
+        // Money stays hidden for roles without access to the payments section.
+        summary={showFinance ? summary : { ...summary, finance: undefined }}
+        priceGroups={Object.fromEntries(
+          (eventDetail?.categories ?? []).map((c) => [c.id, c.price_group]),
+        )}
+        accessCtx={accessCtx}
+      />
     ) : null;
 
   const waitlistBody = (
@@ -436,6 +263,8 @@ export default function StaffEventHub() {
       />
 
       <EventConsoleSectionHeader
+        // Resumen's hero already names the event.
+        showEventBreadcrumb={mode !== "overview"}
         title={
           mode === "ops"
             ? t("staffPortal.eventConsole.nav.ops")
@@ -458,7 +287,8 @@ export default function StaffEventHub() {
           event?.status === "published" || event?.status === "completed"
         }
       />
-      {event ? (
+      {/* Resumen's hero already shows sport / date / city. */}
+      {event && !(mode === "overview" && summary) ? (
         <p className="text-sm text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 -mt-2">
           {event.sport_name ? <span>{event.sport_name}</span> : null}
           <span className="inline-flex items-center gap-1">

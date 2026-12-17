@@ -3,8 +3,9 @@ import { Link, NavLink, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft, ChevronDown } from "lucide-react";
 import { useGuardedConsoleNavClick } from "@/hooks/use-guarded-console-nav-click";
-import EventConsoleVistaPreviaButton from "@/components/staff/event-console/EventConsoleVistaPreviaButton";
-import StaffStatusBadge from "@/components/staff/StaffStatusBadge";
+import EventConsoleIdentityCard, {
+  type ConsoleIdentityEvent,
+} from "@/components/staff/event-console/EventConsoleIdentityCard";
 import {
   Collapsible,
   CollapsibleContent,
@@ -23,6 +24,8 @@ type Props = {
   eventId: number;
   eventTitle?: string;
   eventStatus?: string;
+  /** Full event (cover, date, city, subdomain) for the identity card. */
+  event?: ConsoleIdentityEvent | null;
   isAdmin: boolean;
   organizerRole?: string;
   mobile?: boolean;
@@ -180,6 +183,7 @@ export default function EventConsoleSidebar({
   eventId,
   eventTitle,
   eventStatus,
+  event,
   isAdmin,
   organizerRole,
   mobile = false,
@@ -191,7 +195,7 @@ export default function EventConsoleSidebar({
 
   return (
     <div className={cn("flex h-full flex-col", mobile && "pb-6")}>
-      <div className="shrink-0 space-y-3 border-b border-sidebar-border p-4">
+      <div className="shrink-0 space-y-3 border-b border-sidebar-border p-3">
         <Link
           to="/staff/events"
           onClick={(e) => guardedNavClick("/staff/events", onNavigate)(e)}
@@ -200,19 +204,8 @@ export default function EventConsoleSidebar({
           <ArrowLeft className="w-3.5 h-3.5" />
           {t("staffPortal.eventConsole.backToEvents")}
         </Link>
-        <div className="min-w-0 space-y-1.5">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/50">
-            {t("staffPortal.eventConsole.shellLabel")}
-          </p>
-          <h2 className="text-sm font-bold leading-snug text-sidebar-foreground line-clamp-2">
-            {eventTitle ?? t("staffPortal.eventConsole.loadingTitle")}
-          </h2>
-          {eventStatus ? <StaffStatusBadge status={eventStatus} /> : null}
-        </div>
-        <EventConsoleVistaPreviaButton
-          variant="sidebar"
-          size="sm"
-          className="w-full justify-center"
+        <EventConsoleIdentityCard
+          event={event ?? (eventTitle || eventStatus ? { title: eventTitle, status: eventStatus } : null)}
         />
       </div>
 

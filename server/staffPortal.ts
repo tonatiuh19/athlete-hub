@@ -1,3 +1,9 @@
+import { bucketDailyRegistrations } from "../shared/dailyRegistrations.js";
+import {
+  buildEventCommunitySummary,
+  classifyCommunityField,
+  type CommunityRow,
+} from "../shared/eventCommunity.js";
 import {
   buildEventFinanceSummary,
   type EventFinanceSummary,
@@ -823,6 +829,65 @@ export async function fetchEventFinanceSummary(
   );
 }
 
+function toIsoOrNull(v: unknown): string | null {
+  if (v == null) return null;
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v.toISOString();
+  const d = new Date(`${String(v).replace(" ", "T")}Z`);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+function toDateOnly(v: unknown): string | null {
+  if (v == null) return null;
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v.toISOString().slice(0, 10);
+  const s = String(v).slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
+}
+
+/** Aggregated "who is running" stats for Resumen (gender, ages, origin, teams, groups). */
+export async function fetchEventCommunity(pool: Pool, eventId: number, eventMeta: RowDataPacket) {
+  const [fields] = await pool.query<RowDataPacket[]>(
+    `SELECT id, field_key, label FROM event_registration_fields WHERE event_id = ? AND is_active = 1`,
+    [eventId],
+  );
+  const ids = { city: [0], state: [0], age: [0], team: [0] } as Record<"city" | "state" | "age" | "team", number[]>;
+  for (const f of fields) {
+    const kind = classifyCommunityField({ field_key: String(f.field_key), label: String(f.label) });
+    if (kind) ids[kind].push(Number(f.id));
+  }
+  const pick = (list: number[]) =>
+    `(SELECT v.value_text FROM registration_field_values v
+      WHERE v.registration_id = r.id AND v.field_id IN (${list.map(() => "?").join(",")})
+        AND v.value_text IS NOT NULL AND TRIM(v.value_text) <> '' LIMIT 1)`;
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT r.order_id, a.gender, a.date_of_birth, a.city AS profile_city,
+            ${pick(ids.city)} AS form_city,
+            ${pick(ids.state)} AS form_state,
+            ${pick(ids.age)} AS age_text,
+            COALESCE(${pick(ids.team)},
+              (SELECT t.name FROM athlete_team_members m JOIN athlete_teams t ON t.id = m.team_id
+               WHERE m.athlete_id = r.athlete_id ORDER BY m.id LIMIT 1)) AS team
+     FROM registrations r
+     JOIN athletes a ON a.id = r.athlete_id
+     WHERE r.event_id = ? AND r.status = 'confirmed' AND r.deleted_at IS NULL`,
+    [...ids.city, ...ids.state, ...ids.age, ...ids.team, eventId],
+  );
+  const communityRows: CommunityRow[] = rows.map((r) => ({
+    gender: r.gender != null ? String(r.gender) : null,
+    date_of_birth: toDateOnly(r.date_of_birth),
+    age_text: r.age_text != null ? String(r.age_text) : null,
+    profile_city: r.profile_city != null ? String(r.profile_city) : null,
+    form_city: r.form_city != null ? String(r.form_city) : null,
+    form_state: r.form_state != null ? String(r.form_state) : null,
+    team: r.team != null ? String(r.team) : null,
+    order_id: r.order_id != null ? Number(r.order_id) : null,
+  }));
+  return buildEventCommunitySummary(communityRows, {
+    start_date: toDateOnly(eventMeta.start_date) ?? new Date().toISOString().slice(0, 10),
+    location_city: eventMeta.location_city ?? null,
+    location_state: eventMeta.location_state ?? null,
+  });
+}
+
 async function fetchEventHubSummary(
   pool: Pool,
   eventId: number,
@@ -848,7 +913,7 @@ async function fetchEventHubSummary(
   const finance = await fetchEventFinanceSummary(pool, eventId);
 
   const [categories] = await pool.query<RowDataPacket[]>(
-    `SELECT ec.id, ec.name, ec.capacity,
+    `SELECT ec.id, ec.name, ec.capacity, ec.registration_opens_at, ec.registration_closes_at,
             (SELECT COUNT(*) FROM registrations r
              WHERE r.event_category_id = ec.id AND r.status = 'confirmed' AND r.deleted_at IS NULL) AS sold_count
      FROM event_categories ec
@@ -858,8 +923,22 @@ async function fetchEventHubSummary(
   );
 
   const [[eventMeta]] = await pool.query<RowDataPacket[]>(
-    `SELECT status, organizer_id FROM events WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+    `SELECT status, organizer_id, timezone, start_date, location_city, location_state
+     FROM events WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
     [eventId],
+  );
+
+  // Confirmed registrations per hour (UTC), grouped into event-local days below.
+  const [hourly] = await pool.query<RowDataPacket[]>(
+    `SELECT DATE_FORMAT(created_at, '%Y-%m-%d %H:00:00') AS hour_utc, COUNT(*) AS count
+     FROM registrations
+     WHERE event_id = ? AND status = 'confirmed' AND deleted_at IS NULL
+     GROUP BY hour_utc`,
+    [eventId],
+  );
+  const daily_registrations = bucketDailyRegistrations(
+    hourly.map((r) => ({ hour_utc: String(r.hour_utc), count: Number(r.count ?? 0) })),
+    String(eventMeta?.timezone || "America/Mexico_City"),
   );
   const paymentAvailability = eventMeta
     ? await attachEventPaymentAvailability(
@@ -886,7 +965,11 @@ async function fetchEventHubSummary(
       name: row.name,
       capacity: row.capacity != null ? Number(row.capacity) : null,
       sold_count: Number(row.sold_count ?? 0),
+      registration_opens_at: toIsoOrNull(row.registration_opens_at),
+      registration_closes_at: toIsoOrNull(row.registration_closes_at),
     })),
+    daily_registrations,
+    community: eventMeta ? await fetchEventCommunity(pool, eventId, eventMeta) : undefined,
     ...paymentAvailability,
   };
 }

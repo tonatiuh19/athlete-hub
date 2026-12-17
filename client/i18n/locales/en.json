@@ -971,6 +971,11 @@
         "sponsorsTitle": "Sponsors",
         "sponsorsHint": "Manage sponsor logos and tiers in the event editor.",
         "openSponsors": "Edit sponsors"
+      },
+      "identity": {
+        "days_one": "{{count}} day",
+        "days_other": "{{count}} days",
+        "openPublic": "Open the public event page"
       }
     },
     "adminCreate": {
@@ -3247,6 +3252,124 @@
         "mercadopago": "Mercado Pago",
         "other": "Other",
         "manual": "Manual sale"
+      }
+    },
+    "eventOverview": {
+      "daysLeft": "days to race day",
+      "dayLeft": "day to race day",
+      "today": "Today",
+      "raceDay": "It's race day!",
+      "finished": "Event finished",
+      "copyLink": "Copy event link",
+      "linkCopied": "Link copied",
+      "linkCopyFailed": "Couldn't copy the link",
+      "quickLinks": "Quick links",
+      "links": {
+        "registrations": "Registrations",
+        "export": "Export CSV",
+        "checkin": "Check-in",
+        "notify": "Send notice",
+        "edit": "Edit event"
+      },
+      "kpi": {
+        "confirmed": "Confirmed",
+        "pendingHint_one": "{{count}} awaiting payment",
+        "pendingHint_other": "{{count}} awaiting payment",
+        "collected": "Collected",
+        "paymentsHint_one": "{{count}} payment",
+        "paymentsHint_other": "{{count}} payments",
+        "checkin": "Check-in",
+        "checkinHint": "Opens on race day",
+        "afterFees": "after {{amount}} in fees"
+      },
+      "byDistance": "Registrations by distance",
+      "manageTickets": "Tickets",
+      "noTickets": "No tickets yet.",
+      "barsCapacity": "Bars show each distance's capacity.",
+      "barsShare": "Bars: share of all registrations (no capacity set).",
+      "attentionTitle": "Needs your attention",
+      "allGood": "All good for now.",
+      "attention": {
+        "unpaid_one": "{{count}} confirmed registration without payment",
+        "unpaid_other": "{{count}} confirmed registrations without payment",
+        "pending_one": "{{count}} registration awaiting payment",
+        "pending_other": "{{count}} registrations awaiting payment",
+        "waitlist_one": "{{count}} person on the waitlist",
+        "waitlist_other": "{{count}} people on the waitlist",
+        "cancelled_one": "{{count}} cancelled / refunded",
+        "cancelled_other": "{{count}} cancelled / refunded"
+      },
+      "mini": {
+        "today": "Registered today",
+        "week": "Last 7 days",
+        "vsPrev": "{{count}} the week before",
+        "avgDay": "Daily average (7d)",
+        "avgTicket": "Average ticket",
+        "refunded": "Refunded",
+        "payments_one": "{{count}} payment",
+        "payments_other": "{{count}} payments",
+        "capacity": "Capacity used"
+      },
+      "trend": {
+        "title": "Registration pace",
+        "inRange_one": "confirmed in the last day",
+        "inRange_other": "confirmed in the last {{count}} days",
+        "best": "best day {{date}} ({{count}})",
+        "days_one": "{{count}} day",
+        "days_other": "{{count}} days"
+      },
+      "money": {
+        "title": "Event money",
+        "processing": "Payment processing",
+        "byMethod": "By payment method"
+      },
+      "share": {
+        "button": "Copy social post",
+        "copied": "Post copied, paste it on WhatsApp or Instagram",
+        "headline_one": "{{count}} runner already confirmed for {{title}}!",
+        "headline_other": "{{count}} runners already confirmed for {{title}}!",
+        "topDistance": "Favorite distance: {{distance}}.",
+        "stageEnds_one": "{{stage}} ends in {{count}} day, don't miss it!",
+        "stageEnds_other": "{{stage}} ends in {{count}} days, don't miss it!",
+        "cta": "Sign up here: {{url}}"
+      },
+      "milestones": {
+        "stageEnds_one": "{{stage}} ends in {{count}} day",
+        "stageEnds_other": "{{stage}} ends in {{count}} days",
+        "registrationCloses_one": "Registration closes in {{count}} day",
+        "registrationCloses_other": "Registration closes in {{count}} days",
+        "race_one": "Race in {{count}} day",
+        "race_other": "Race in {{count}} days"
+      },
+      "community": {
+        "title": "Community",
+        "empty": "No confirmed runners yet.",
+        "gender": "Gender",
+        "female": "Women",
+        "male": "Men",
+        "other": "Other",
+        "unknown": "Not set",
+        "ages": "Age on race day",
+        "avgAge": "average {{age}}",
+        "ageGroups": {
+          "u18": "<18",
+          "18_29": "18-29",
+          "30_39": "30-39",
+          "40_49": "40-49",
+          "50_59": "50-59",
+          "60_plus": "60+"
+        },
+        "origin": "Where they come from",
+        "local": "local",
+        "visitors": "visitors",
+        "topCities": "Cities",
+        "noOrigin": "Add City or State questions to the form to see where runners come from.",
+        "teams": "Teams & groups",
+        "groupOrders_one": "group purchase",
+        "groupOrders_other": "group purchases",
+        "runnersInGroups_one": "runner in a group",
+        "runnersInGroups_other": "runners in groups",
+        "noTeams": "Add a Club or Team question to the form to see teams."
       }
     }
   },

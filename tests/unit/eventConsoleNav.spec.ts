@@ -21,28 +21,28 @@ describe("eventConsoleNav", () => {
     expect(isStaffEventConsolePath("/staff/events/new")).toBe(false);
   });
 
-  it("defaults draft to edit and published to ops for editors", () => {
+  it("always lands on Resumen (overview), drafts included", () => {
     expect(
       defaultEventConsolePath({
         status: "draft",
         isAdmin: false,
         organizerRole: "owner",
       }),
-    ).toBe("edit");
+    ).toBe("overview");
     expect(
       defaultEventConsolePath({
         status: "pending_approval",
         isAdmin: false,
         organizerRole: "organizer",
       }),
-    ).toBe("edit");
+    ).toBe("overview");
     expect(
       defaultEventConsolePath({
         status: "published",
         isAdmin: false,
         organizerRole: "owner",
       }),
-    ).toBe("ops");
+    ).toBe("overview");
   });
 
   it("maps legacy hub ?tab= onto ops / insights", () => {
@@ -77,7 +77,7 @@ describe("eventConsoleNav", () => {
         isAdmin: false,
         organizerRole: "timing",
       }),
-    ).toBe("ops");
+    ).toBe("overview");
   });
 
   it("hides finance-only and editor-only branches by role", () => {

@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
-import { ExternalLink, Link2, Menu, X } from "lucide-react";
-import { useTranslation } from "react-i18next";
+import { ChevronRight, Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 export type EventConsoleHeaderFrameProps = {
   title: ReactNode;
+  /** Event name shown as a breadcrumb above the section title. */
+  eventTitle?: string | null;
   badge?: ReactNode;
   subdomain?: string | null;
   subdomainLive?: boolean;
@@ -28,6 +29,7 @@ export type EventConsoleHeaderFrameProps = {
  */
 export default function EventConsoleHeaderFrame({
   title,
+  eventTitle,
   badge,
   subdomain,
   subdomainLive = false,
@@ -37,11 +39,10 @@ export default function EventConsoleHeaderFrame({
   className,
   sticky = false,
 }: EventConsoleHeaderFrameProps) {
-  const { t } = useTranslation();
-  const host = subdomain ? `${subdomain}.triboosport.com` : null;
-  const hint = subdomainLive
-    ? t("staffPortal.eventSetup.subdomainLiveHint")
-    : t("staffPortal.eventSetup.subdomainDraftHint");
+  // Subdomain chip removed while vanity subdomains are unreliable (EVENT_SUBDOMAIN_LINKS_ENABLED);
+  // props are kept so callers don't change.
+  void subdomain;
+  void subdomainLive;
 
   return (
     <header
@@ -69,43 +70,23 @@ export default function EventConsoleHeaderFrame({
             )}
           </Button>
         ) : null}
-        <h1 className="text-lg md:text-xl font-bold tracking-tight truncate max-w-full">
-          {title}
-        </h1>
-        {badge}
-        {host ? (
-          subdomainLive ? (
-            <a
-              href={`https://${host}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              title={hint}
-              className={cn(
-                "inline-flex max-w-full items-center gap-1.5 rounded-md border border-border",
-                "bg-muted/40 px-2 py-1 text-[11px] font-mono text-muted-foreground",
-                "hover:border-primary/40 hover:text-foreground transition-colors",
-              )}
+        <div className="min-w-0 max-w-full">
+          {eventTitle ? (
+            <p
+              className="flex min-w-0 items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"
+              data-testid="console-breadcrumb"
             >
-              <Link2 className="h-3 w-3 shrink-0 opacity-70" />
-              <span className="truncate">{host}</span>
-              <ExternalLink className="h-3 w-3 shrink-0 opacity-70" />
-              <span className="sr-only">
-                {t("staffPortal.eventSetup.openSubdomain")}
+              <span className="truncate max-w-[16rem] sm:max-w-[28rem]" title={eventTitle}>
+                {eventTitle}
               </span>
-            </a>
-          ) : (
-            <span
-              title={hint}
-              className={cn(
-                "inline-flex max-w-full items-center gap-1.5 rounded-md border border-dashed border-border",
-                "bg-muted/30 px-2 py-1 text-[11px] font-mono text-muted-foreground",
-              )}
-            >
-              <Link2 className="h-3 w-3 shrink-0 opacity-70" />
-              <span className="truncate">{host}</span>
-            </span>
-          )
-        ) : null}
+              <ChevronRight className="h-3 w-3 shrink-0" aria-hidden />
+            </p>
+          ) : null}
+          <h1 className="text-lg md:text-xl font-bold tracking-tight truncate max-w-full leading-tight">
+            {title}
+          </h1>
+        </div>
+        {badge}
       </div>
 
       <div className="flex flex-wrap items-center gap-2 shrink-0 sm:justify-end">

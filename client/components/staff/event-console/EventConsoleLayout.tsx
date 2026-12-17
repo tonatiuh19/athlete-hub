@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { Navigate, Outlet, useParams } from "react-router-dom";
 import { X } from "lucide-react";
 import { EventConsoleChromeProvider } from "@/components/staff/event-console/EventConsoleChromeContext";
@@ -8,6 +8,8 @@ import EventConsoleSidebar from "@/components/staff/event-console/EventConsoleSi
 import { Button } from "@/components/ui/button";
 import { useEnsureStaffEventDetail } from "@/hooks/useEnsureStaffEventDetail";
 import { useAppSelector } from "@/store/hooks";
+import { StaffPageSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
+import { prefetchEventConsoleSections } from "@/routes/eventConsoleSections";
 
 export default function EventConsoleLayout() {
   const { eventId: eventIdParam } = useParams<{ eventId: string }>();
@@ -32,6 +34,11 @@ export default function EventConsoleLayout() {
     setMobileOpen(false);
   }, [eventId]);
 
+  // Warm every section's code so switching sections is instant.
+  useEffect(() => {
+    prefetchEventConsoleSections();
+  }, []);
+
   if (!Number.isFinite(eventId)) {
     return <Navigate to="/staff/events" replace />;
   }
@@ -41,7 +48,7 @@ export default function EventConsoleLayout() {
   }
 
   return (
-    <EventConsoleProvider eventId={eventId}>
+    <EventConsoleProvider eventId={eventId} eventTitle={event?.title}>
       <EventConsoleNavigationGuardProvider>
       <EventConsoleChromeProvider
         hostEl={chromeHostEl}
@@ -53,6 +60,7 @@ export default function EventConsoleLayout() {
               eventId={eventId}
               eventTitle={event?.title}
               eventStatus={event?.status}
+              event={event}
               isAdmin={isAdmin}
               organizerRole={organizerRole}
             />
@@ -80,6 +88,7 @@ export default function EventConsoleLayout() {
                   eventId={eventId}
                   eventTitle={event?.title}
                   eventStatus={event?.status}
+                  event={event}
                   isAdmin={isAdmin}
                   organizerRole={organizerRole}
                   mobile
@@ -89,7 +98,10 @@ export default function EventConsoleLayout() {
             ) : null}
 
             <div className="min-w-0 flex-1 px-4 py-4 md:px-6 md:py-5 max-w-[1600px] w-full mx-auto">
-              <Outlet />
+              {/* Own boundary: a section loading must never replace the sidebar / header. */}
+              <Suspense fallback={<StaffPageSkeleton variant="default" className="py-2" />}>
+                <Outlet />
+              </Suspense>
             </div>
           </div>
         </div>

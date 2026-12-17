@@ -269,3 +269,26 @@ Source URLs documented in `client/constants/tribooBrand.ts`.
   - `full` (Cobros y pagos): ledger rows Total cobrado → − Reembolsado → Cobrado → − Comisión Triboo → − Procesamiento → = Neto, then method chips (Tarjeta / OXXO / SPEI) and a one-line Stripe note.
 - Unpaid confirmed registrations show a `destructive` alert in both variants (ids only in `full`).
 - Only roles that can view all payments (owner, organizer, finance, admin) receive or see it; others keep the legacy registrations tile.
+
+## Event Resumen dashboard ("Centro de mando")
+
+`client/components/staff/event-console/EventOverviewDashboard.tsx`. Resumen is always the landing section of the event console (`defaultEventConsolePath` returns `overview`; legacy `?tab=` links still deep-link).
+
+- **Hero**: `bg-foreground text-background`. Shows the title, date and city, a "copy link" button for the public URL, and a countdown (`event-countdown`).
+- **Hero extras**: up to 2 milestone chips (`nextMilestones`: current price stage ends, registration closes, race) and a "Copiar mensaje para redes" button that copies a ready-to-post WhatsApp/Instagram text. Subdomain links (top-bar chip, sidebar open button, copy link, URL in the post) are hidden by `EVENT_SUBDOMAIN_LINKS_ENABLED` in `client/utils/eventPublicLinks.ts`.
+- **Comunidad** (`EventCommunityCard`, data from `summary.community` / `shared/eventCommunity.ts`): gender split, age groups on race day, where runners come from (local vs visitors, top states/cities), teams and group purchases. Shows a hint to add City/State/Club questions when the form lacks them.
+- **Quick links**: registrations, export, check-in, notify, edit. Each link shows only if `canAccessEventConsoleSection` allows the role.
+- **KPIs**: confirmed, collected and net (only with `summary.finance`, otherwise waitlist), and check-in. Net is highlighted with `success` (`accent` is red in this theme), never `destructive`.
+- **Secondary numbers**: today, last 7 days vs the week before, daily average, average ticket and refunded (finance only), waitlist, cancelled, capacity used (when the event has a cap).
+- **Registration pace**: `RegistrationsTrendChart` (14/30/90 days) from `summary.daily_registrations`.
+- **Event money**: collected → Triboo fee → processing → net, plus the split by payment method (finance only).
+- **By distance**: price tiers are merged by `price_group` (`summarizeDistances` in `client/utils/eventOverview.ts`). Bars show capacity when every tier has one, otherwise the share of the total.
+- **Needs attention**: unpaid, pending, waitlist, cancelled (`buildAttentionItems`), with an "all good" empty state.
+- **Money visibility**: the server strips `finance` for roles without payments access, and EventHub also hides it unless the role can open `cobros`. Without finance the layout stays the same, just with no money in it.
+
+## Event console chrome
+
+- **Sidebar identity card** (`EventConsoleIdentityCard`): the event cover photo under a `triboo-black` fade (or the brand gradient when there is no photo). It shows a live status dot (pulses when published), a countdown pill, the title (2 lines), "day date · city", plus Vista previa and an open-public-page button. It stays dark in dark mode, and so does the Resumen hero (`bg-triboo-black`).
+- **Breadcrumb**: `EventConsoleSectionHeader` shows the event name above the section title on every console page (the title comes from `EventConsoleProvider`). Resumen turns it off with `showEventBreadcrumb={false}`, because its hero names the event.
+- **Status badge**: inside the console it shows only below `lg`; on desktop the sidebar card shows the status.
+- **Persistent chrome**: `EventConsoleLayout` wraps its `<Outlet />` in its own `Suspense` (content skeleton only). The sidebar and header never unmount when switching sections, and `prefetchEventConsoleSections()` (`client/routes/eventConsoleSections.ts`) downloads every section's code while the browser is idle.

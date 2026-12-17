@@ -382,7 +382,7 @@ export function canAccessEventConsoleSection(
   }
 }
 
-/** Draft / pending → edit; published & others with ops access → ops; else overview. */
+/** Resumen (overview) is always the landing section; legacy hub `?tab=` links still deep-link. */
 export function defaultEventConsolePath(input: {
   status?: string | null;
   isAdmin: boolean;
@@ -394,8 +394,6 @@ export function defaultEventConsolePath(input: {
     isAdmin: input.isAdmin,
     organizerRole: input.organizerRole,
   };
-  const status = input.status ?? "draft";
-  const canEdit = editorsOnly(ctx);
   const canOps = regsOnly(ctx);
 
   if (input.legacyTab === "sponsor-analytics" && insightsOnly(ctx)) {
@@ -406,11 +404,6 @@ export function defaultEventConsolePath(input: {
     return tab === "registrations" ? "ops" : `ops?tab=${tab}`;
   }
 
-  if ((status === "draft" || status === "pending_approval") && canEdit) {
-    return "edit";
-  }
-  if (canOps) return "ops";
-  if (canEdit) return "edit";
   return "overview";
 }
 

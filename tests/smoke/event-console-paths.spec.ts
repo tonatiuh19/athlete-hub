@@ -28,19 +28,19 @@ describe("smoke: staff event console + edit paths", () => {
     );
   });
 
-  it("draft opens edit; published opens ops; legacy tab preserved", () => {
+  it("always opens Resumen; legacy tab preserved", () => {
     expect(
       defaultEventConsolePath({
         status: "draft",
         isAdmin: true,
       }),
-    ).toBe("edit");
+    ).toBe("overview");
     expect(
       defaultEventConsolePath({
         status: "published",
         isAdmin: true,
       }),
-    ).toBe("ops");
+    ).toBe("overview");
     expect(
       defaultEventConsolePath({
         status: "published",

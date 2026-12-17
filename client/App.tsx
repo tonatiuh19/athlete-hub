@@ -2,6 +2,7 @@ import "./global.css";
 import "@/i18n";
 
 import { Suspense, lazy, type ReactNode } from "react";
+import { eventConsoleSectionLoaders } from "@/routes/eventConsoleSections";
 import { HelmetProvider } from "react-helmet-async";
 import { Toaster } from "@/components/ui/toaster";
 import { createRoot } from "react-dom/client";
@@ -60,12 +61,12 @@ const StaffEvents = lazy(() => import("./pages/staff/Events"));
 const AdminCreateEvent = lazy(() => import("./pages/staff/AdminCreateEvent"));
 const StaffBlogPosts = lazy(() => import("./pages/staff/BlogPosts"));
 const StaffBlogEditor = lazy(() => import("./pages/staff/BlogEditor"));
-const StaffEventEdit = lazy(() => import("./pages/staff/EventEdit"));
+const StaffEventEdit = lazy(eventConsoleSectionLoaders.edit);
 const StaffEventCreateWizard = lazy(
   () => import("./pages/staff/EventCreateWizard"),
 );
-const StaffEventHub = lazy(() => import("./pages/staff/EventHub"));
-const StaffEventResults = lazy(() => import("./pages/staff/EventResults"));
+const StaffEventHub = lazy(eventConsoleSectionLoaders.hub);
+const StaffEventResults = lazy(eventConsoleSectionLoaders.results);
 const EventConsoleLayout = lazy(
   () => import("./components/staff/event-console/EventConsoleLayout"),
 );
@@ -73,18 +74,10 @@ const EventConsoleDefaultRedirect = lazy(
   () =>
     import("./components/staff/event-console/EventConsoleDefaultRedirect"),
 );
-const EventConsoleCobros = lazy(
-  () => import("./components/staff/event-console/EventConsoleCobros"),
-);
-const EventConsoleInsights = lazy(
-  () => import("./components/staff/event-console/EventConsoleInsights"),
-);
-const EventConsoleComunicacion = lazy(
-  () => import("./components/staff/event-console/EventConsoleComunicacion"),
-);
-const EventConsoleAdvanced = lazy(
-  () => import("./components/staff/event-console/EventConsoleAdvanced"),
-);
+const EventConsoleCobros = lazy(eventConsoleSectionLoaders.cobros);
+const EventConsoleInsights = lazy(eventConsoleSectionLoaders.insights);
+const EventConsoleComunicacion = lazy(eventConsoleSectionLoaders.comunicacion);
+const EventConsoleAdvanced = lazy(eventConsoleSectionLoaders.advanced);
 const StaffTeam = lazy(() => import("./pages/staff/Team"));
 const StaffAnalytics = lazy(() => import("./pages/staff/Analytics"));
 const StaffRegistrations = lazy(() => import("./pages/staff/Registrations"));

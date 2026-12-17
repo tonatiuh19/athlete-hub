@@ -1,12 +1,15 @@
 import {
   createContext,
   useContext,
+  useMemo,
   type ReactNode,
 } from "react";
 
 export type EventConsoleContextValue = {
   eventId: number;
   active: true;
+  /** Loaded event title (breadcrumb in the section header). */
+  eventTitle?: string | null;
 };
 
 const EventConsoleContext = createContext<EventConsoleContextValue | null>(
@@ -15,13 +18,19 @@ const EventConsoleContext = createContext<EventConsoleContextValue | null>(
 
 export function EventConsoleProvider({
   eventId,
+  eventTitle,
   children,
 }: {
   eventId: number;
+  eventTitle?: string | null;
   children: ReactNode;
 }) {
+  const value = useMemo(
+    () => ({ eventId, eventTitle: eventTitle ?? null, active: true as const }),
+    [eventId, eventTitle],
+  );
   return (
-    <EventConsoleContext.Provider value={{ eventId, active: true }}>
+    <EventConsoleContext.Provider value={value}>
       {children}
     </EventConsoleContext.Provider>
   );

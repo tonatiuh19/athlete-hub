@@ -971,6 +971,11 @@
         "sponsorsTitle": "Patrocinadores",
         "sponsorsHint": "Administra logos y niveles de patrocinadores en el editor del evento.",
         "openSponsors": "Editar patrocinadores"
+      },
+      "identity": {
+        "days_one": "{{count}} día",
+        "days_other": "{{count}} días",
+        "openPublic": "Abrir página pública del evento"
       }
     },
     "adminCreate": {
@@ -3247,6 +3252,124 @@
         "mercadopago": "Mercado Pago",
         "other": "Otro",
         "manual": "Venta manual"
+      }
+    },
+    "eventOverview": {
+      "daysLeft": "días para la carrera",
+      "dayLeft": "día para la carrera",
+      "today": "Hoy",
+      "raceDay": "¡Es día de carrera!",
+      "finished": "Evento realizado",
+      "copyLink": "Copiar link del evento",
+      "linkCopied": "Link copiado",
+      "linkCopyFailed": "No se pudo copiar el link",
+      "quickLinks": "Accesos rápidos",
+      "links": {
+        "registrations": "Inscripciones",
+        "export": "Exportar CSV",
+        "checkin": "Check-in",
+        "notify": "Enviar aviso",
+        "edit": "Editar evento"
+      },
+      "kpi": {
+        "confirmed": "Confirmadas",
+        "pendingHint_one": "{{count}} con pago pendiente",
+        "pendingHint_other": "{{count}} con pago pendiente",
+        "collected": "Cobrado",
+        "paymentsHint_one": "{{count}} pago",
+        "paymentsHint_other": "{{count}} pagos",
+        "checkin": "Check-in",
+        "checkinHint": "Se activa el día de la carrera",
+        "afterFees": "después de {{amount}} en comisiones"
+      },
+      "byDistance": "Inscritos por distancia",
+      "manageTickets": "Boletos",
+      "noTickets": "Aún no hay boletos.",
+      "barsCapacity": "Barras sobre el cupo de cada distancia.",
+      "barsShare": "Barras: proporción del total de inscritos (sin cupo definido).",
+      "attentionTitle": "Requiere tu atención",
+      "allGood": "Todo en orden por ahora.",
+      "attention": {
+        "unpaid_one": "{{count}} inscripción confirmada sin pago",
+        "unpaid_other": "{{count}} inscripciones confirmadas sin pago",
+        "pending_one": "{{count}} inscripción con pago pendiente",
+        "pending_other": "{{count}} inscripciones con pago pendiente",
+        "waitlist_one": "{{count}} persona en lista de espera",
+        "waitlist_other": "{{count}} personas en lista de espera",
+        "cancelled_one": "{{count}} cancelada / reembolsada",
+        "cancelled_other": "{{count}} canceladas / reembolsadas"
+      },
+      "mini": {
+        "today": "Inscritos hoy",
+        "week": "Últimos 7 días",
+        "vsPrev": "{{count}} la semana anterior",
+        "avgDay": "Promedio diario (7d)",
+        "avgTicket": "Ticket promedio",
+        "refunded": "Reembolsado",
+        "payments_one": "{{count}} pago",
+        "payments_other": "{{count}} pagos",
+        "capacity": "Ocupación"
+      },
+      "trend": {
+        "title": "Ritmo de inscripciones",
+        "inRange_one": "confirmadas en el último día",
+        "inRange_other": "confirmadas en los últimos {{count}} días",
+        "best": "mejor día {{date}} ({{count}})",
+        "days_one": "{{count}} día",
+        "days_other": "{{count}} días"
+      },
+      "money": {
+        "title": "Dinero del evento",
+        "processing": "Procesamiento de pago",
+        "byMethod": "Por método de pago"
+      },
+      "share": {
+        "button": "Copiar mensaje para redes",
+        "copied": "Mensaje copiado, pégalo en WhatsApp o Instagram",
+        "headline_one": "¡Ya hay {{count}} corredor confirmado para {{title}}!",
+        "headline_other": "¡Ya somos {{count}} corredores confirmados para {{title}}!",
+        "topDistance": "La distancia favorita: {{distance}}.",
+        "stageEnds_one": "{{stage}} termina en {{count}} día, ¡aprovecha!",
+        "stageEnds_other": "{{stage}} termina en {{count}} días, ¡aprovecha!",
+        "cta": "Inscríbete aquí: {{url}}"
+      },
+      "milestones": {
+        "stageEnds_one": "{{stage}} termina en {{count}} día",
+        "stageEnds_other": "{{stage}} termina en {{count}} días",
+        "registrationCloses_one": "Cierre de inscripciones en {{count}} día",
+        "registrationCloses_other": "Cierre de inscripciones en {{count}} días",
+        "race_one": "Carrera en {{count}} día",
+        "race_other": "Carrera en {{count}} días"
+      },
+      "community": {
+        "title": "Comunidad",
+        "empty": "Aún no hay corredores confirmados.",
+        "gender": "Género",
+        "female": "Mujeres",
+        "male": "Hombres",
+        "other": "Otro",
+        "unknown": "Sin dato",
+        "ages": "Edades el día de la carrera",
+        "avgAge": "promedio {{age}} años",
+        "ageGroups": {
+          "u18": "<18",
+          "18_29": "18-29",
+          "30_39": "30-39",
+          "40_49": "40-49",
+          "50_59": "50-59",
+          "60_plus": "60+"
+        },
+        "origin": "De dónde vienen",
+        "local": "locales",
+        "visitors": "visitantes",
+        "topCities": "Ciudades",
+        "noOrigin": "Agrega las preguntas Ciudad o Estado al formulario para ver de dónde vienen.",
+        "teams": "Equipos y grupos",
+        "groupOrders_one": "compra en grupo",
+        "groupOrders_other": "compras en grupo",
+        "runnersInGroups_one": "corredor en grupo",
+        "runnersInGroups_other": "corredores en grupo",
+        "noTeams": "Agrega la pregunta Club o Equipo al formulario para ver los equipos."
       }
     }
   },

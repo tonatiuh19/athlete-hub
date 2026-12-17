@@ -1,4 +1,6 @@
 import type { EventFinanceSummary } from "./eventFinance";
+import type { DailyRegistrationCount } from "./dailyRegistrations";
+import type { EventCommunitySummary } from "./eventCommunity";
 /**
  * Shared types between client and server
  */
@@ -1733,6 +1735,9 @@ export interface StaffEventCategorySummary {
   name: string;
   capacity: number | null;
   sold_count: number;
+  /** ISO instants; used for the "Preventa termina en X días" milestone. */
+  registration_opens_at?: string | null;
+  registration_closes_at?: string | null;
 }
 
 export interface StaffEventHubSummary {
@@ -1746,6 +1751,10 @@ export interface StaffEventHubSummary {
   categories: StaffEventCategorySummary[];
   /** Money overview from real payments (reconciles with Stripe). */
   finance?: EventFinanceSummary;
+  /** Confirmed registrations per event-local day (days without sales omitted). */
+  daily_registrations?: DailyRegistrationCount[];
+  /** Who is running: gender, age groups, origin, teams and group orders (aggregates only). */
+  community?: EventCommunitySummary;
   has_paid_categories?: boolean;
   payments_available?: boolean;
 }
