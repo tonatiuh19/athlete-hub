@@ -65,7 +65,7 @@ function ChecklistSection({
         {items.map((item) => (
           <li key={item.key} className="flex items-start gap-2 text-sm">
             {item.complete ? (
-              <CheckCircle2 className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+              <CheckCircle2 className="w-4 h-4 text-success shrink-0 mt-0.5" />
             ) : (
               <AlertTriangle className="w-4 h-4 text-muted-foreground shrink-0 mt-0.5" />
             )}
@@ -403,12 +403,12 @@ export default function StaffPayoutSetupWizard({
         className={cn(
           "rounded-xl border px-4 py-3 flex items-start gap-3",
           payoutReady
-            ? "border-accent/30 bg-accent/5"
+            ? "border-success/30 bg-success/5"
             : "border-primary/25 bg-primary/5",
         )}
       >
         {payoutReady ? (
-          <ShieldCheck className="w-5 h-5 text-accent shrink-0 mt-0.5" />
+          <ShieldCheck className="w-5 h-5 text-success shrink-0 mt-0.5" />
         ) : (
           <Banknote className="w-5 h-5 text-primary shrink-0 mt-0.5" />
         )}
@@ -435,7 +435,7 @@ export default function StaffPayoutSetupWizard({
             <ShieldCheck
               className={cn(
                 "w-3.5 h-3.5 shrink-0 mt-0.5",
-                payoutReady ? "text-accent" : "text-primary",
+                payoutReady ? "text-success" : "text-primary",
               )}
               aria-hidden
             />
@@ -638,7 +638,7 @@ export default function StaffPayoutSetupWizard({
                 <ul className="space-y-2">
                   <li className="flex items-start gap-2 text-sm">
                     {manualReady ? (
-                      <CheckCircle2 className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+                      <CheckCircle2 className="w-4 h-4 text-success shrink-0 mt-0.5" />
                     ) : (
                       <AlertTriangle className="w-4 h-4 text-muted-foreground shrink-0 mt-0.5" />
                     )}
@@ -675,7 +675,7 @@ export default function StaffPayoutSetupWizard({
                         <p className="text-sm font-medium truncate">
                           {acc.nickname} · ••••{acc.clabe_last4}
                           {acc.is_default ? (
-                            <span className="ml-2 text-[10px] uppercase tracking-wide text-accent">
+                            <span className="ml-2 text-[10px] uppercase tracking-wide text-primary">
                               {t("staffPortal.payoutAccounts.defaultBadge")}
                             </span>
                           ) : null}
@@ -729,8 +729,8 @@ export default function StaffPayoutSetupWizard({
               ) : null}
 
               {manualReady ? (
-                <div className="rounded-lg border border-accent/30 bg-accent/5 px-3 py-2 text-sm flex items-start gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+                <div className="rounded-lg border border-success/30 bg-success/5 px-3 py-2 text-sm flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-success shrink-0 mt-0.5" />
                   <span>{t("staffPortal.payoutAccounts.readyBanner")}</span>
                 </div>
               ) : null}
@@ -738,9 +738,9 @@ export default function StaffPayoutSetupWizard({
           ) : null}
 
           {mpReady && !stripeReady && selectedRail !== "manual" ? (
-            <div className="card-sport p-5 space-y-3 border-accent/30">
+            <div className="card-sport p-5 space-y-3 border-success/30">
               <div className="flex items-start gap-2">
-                <CheckCircle2 className="w-5 h-5 text-accent shrink-0 mt-0.5" />
+                <CheckCircle2 className="w-5 h-5 text-success shrink-0 mt-0.5" />
                 <div>
                   <p className="font-semibold">{t("staffPortal.payouts.mpConnected")}</p>
                   <p className="text-xs text-muted-foreground mt-1">

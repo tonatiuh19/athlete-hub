@@ -9,6 +9,7 @@ import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { fetchMarketplaceEvents } from "@/store/slices/athletePortalSlice";
 import { getNumberLocale } from "@/utils/dateLocale";
 import { formatMoneyCents } from "@/utils/eventFormat";
+import PageContainer from "@/components/layouts/PageContainer";
 
 export default function AthleteEvents() {
   const { t, i18n } = useTranslation();
@@ -23,7 +24,7 @@ export default function AthleteEvents() {
   }, [dispatch]);
 
   return (
-    <div className="max-w-6xl mx-auto w-full min-w-0 overflow-x-clip space-y-6">
+    <PageContainer width="wide" className="space-y-6">
       <MetaHelmet
         title={t("athletePortal.events.title")}
         description={t("athletePortal.events.subtitle")}
@@ -47,7 +48,7 @@ export default function AthleteEvents() {
           {t("athletePortal.events.subtitle")}
         </div>
       ) : (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-5">
           {upcomingEvents.map((ev) => (
             <Link
               key={ev.id}
@@ -94,6 +95,6 @@ export default function AthleteEvents() {
           ))}
         </div>
       )}
-    </div>
+    </PageContainer>
   );
 }

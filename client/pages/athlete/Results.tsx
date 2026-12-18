@@ -16,6 +16,7 @@ import {
 } from "@/store/slices/athletePortalSlice";
 import { formatPacePerKmMs, formatRaceTimeMs } from "@/utils/raceFormat";
 import { getDateFnsLocale } from "@/utils/dateLocale";
+import PageContainer from "@/components/layouts/PageContainer";
 
 export default function AthleteResults() {
   const { t, i18n } = useTranslation();
@@ -43,7 +44,7 @@ export default function AthleteResults() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto w-full min-w-0 overflow-x-clip space-y-6">
+    <PageContainer width="wide" className="space-y-6">
       <MetaHelmet
         title={t("athletePortal.results.title")}
         description={t("athletePortal.results.subtitle")}
@@ -249,6 +250,6 @@ export default function AthleteResults() {
           })}
         </div>
       )}
-    </div>
+    </PageContainer>
   );
 }

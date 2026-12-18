@@ -6,6 +6,8 @@ import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import { Button } from "@/components/ui/button";
 import { useAppSelector } from "@/store/hooks";
 import { dismissOrganizerOnboarding } from "@/utils/organizerOnboardingStorage";
+import { pageContainerClass } from "@/components/layouts/PageContainer";
+import { cn } from "@/lib/utils";
 
 export default function StaffOnboarding() {
   const { t } = useTranslation();
@@ -36,7 +38,7 @@ export default function StaffOnboarding() {
   };
 
   return (
-    <div className="max-w-2xl mx-auto px-4 py-8 md:py-12 animate-slide-up space-y-6">
+    <div className={cn(pageContainerClass("narrow"), "px-4 py-8 md:py-12 animate-slide-up space-y-6")}>
       <MetaHelmet
         title={t("organizerSignup.onboarding.metaTitle")}
         description={t("organizerSignup.onboarding.metaDescription")}

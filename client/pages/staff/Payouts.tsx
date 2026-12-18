@@ -8,11 +8,13 @@ import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import { StaffFormSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
 import { useToast } from "@/hooks/use-toast";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { cn } from "@/lib/utils";
 import { canAccessStaffPayouts } from "@/utils/staffNav";
 import {
   fetchOrganizerPayoutStatus,
   syncOrganizerPayouts,
 } from "@/store/slices/staffPortalSlice";
+import { pageContainerClass } from "@/components/layouts/PageContainer";
 
 export default function StaffPayouts() {
   const { t } = useTranslation();
@@ -57,7 +59,13 @@ export default function StaffPayouts() {
   }
 
   return (
-    <div className="max-w-3xl mx-auto w-full min-w-0 overflow-x-clip space-y-6">
+    <div
+      className={cn(
+        // Setup steps read best narrow; once ready the page becomes a payouts dashboard.
+        pageContainerClass(payoutStatus?.payoutReady ? "wide" : "narrow"),
+        "space-y-6",
+      )}
+    >
       <MetaHelmet
         title={t("staffPortal.payouts.title")}
         description={t("staffPortal.payouts.subtitle")}

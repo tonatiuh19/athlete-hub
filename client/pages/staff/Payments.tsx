@@ -21,6 +21,7 @@ import {
 } from "@/utils/staffNav";
 import { getNumberLocale } from "@/utils/dateLocale";
 import { formatMoneyCents } from "@/utils/eventFormat";
+import PageContainer from "@/components/layouts/PageContainer";
 
 export default function StaffPayments() {
   const { t, i18n } = useTranslation();
@@ -77,7 +78,7 @@ export default function StaffPayments() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto w-full min-w-0 overflow-x-clip space-y-6">
+    <PageContainer width="wide" className="space-y-6">
       <MetaHelmet
         title={t("staffPortal.finance.title")}
         description={t("staffPortal.finance.subtitle")}
@@ -209,6 +210,6 @@ export default function StaffPayments() {
           onOpenChange={setAthleteSheetOpen}
         />
       ) : null}
-    </div>
+    </PageContainer>
   );
 }

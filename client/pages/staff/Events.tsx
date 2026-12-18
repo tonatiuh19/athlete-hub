@@ -54,6 +54,7 @@ import {
 } from "@/utils/staffNav";
 import { isStaffSimulationsEnabled } from "@/utils/staffFeatureFlags";
 import { cn } from "@/lib/utils";
+import PageContainer from "@/components/layouts/PageContainer";
 
 const FILTER_OPTIONS_LIMIT = 100;
 const CALENDAR_LIMIT = 100;
@@ -354,7 +355,7 @@ export default function StaffEvents() {
   }, [t, isAdmin, dateLocale, numLocale]);
 
   return (
-    <div className="max-w-6xl mx-auto w-full min-w-0 overflow-x-clip space-y-6">
+    <PageContainer width="wide" className="space-y-6">
       <MetaHelmet
         title={isAdmin ? t("staffPortal.events.titleAdmin") : t("staffPortal.events.titleOrganizer")}
         description={t("staffPortal.events.subtitle")}
@@ -541,7 +542,7 @@ export default function StaffEvents() {
         )
       ) : viewMode === "cards" ? (
         loadingEvents && list.length === 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
             {Array.from({ length: 6 }).map((_, i) => (
               <Skeleton key={i} className="h-72 rounded-2xl" />
             ))}
@@ -692,7 +693,7 @@ export default function StaffEvents() {
           )}
         />
       )}
-    </div>
+    </PageContainer>
   );
 }
 

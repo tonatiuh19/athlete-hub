@@ -7,6 +7,7 @@ import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import StaffPlatformAdminsPanel from "@/components/staff/StaffPlatformAdminsPanel";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAppSelector } from "@/store/hooks";
+import PageContainer from "@/components/layouts/PageContainer";
 
 type StaffTab = "organizers" | "admins";
 
@@ -40,7 +41,7 @@ export default function StaffPeople() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto w-full min-w-0 overflow-x-clip space-y-6">
+    <PageContainer width="wide" className="space-y-6">
       <MetaHelmet
         title={t("staffPortal.staffManagement.title")}
         description={t("staffPortal.staffManagement.subtitle")}
@@ -74,6 +75,6 @@ export default function StaffPeople() {
           />
         </TabsContent>
       </Tabs>
-    </div>
+    </PageContainer>
   );
 }

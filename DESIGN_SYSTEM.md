@@ -301,13 +301,22 @@ Source URLs documented in `client/constants/tribooBrand.ts`.
 - **Progress**: large sends show a progress bar ("Enviando… X de Y") and keep going even if the organizer leaves. Scheduled notices can be cancelled from the history list.
 - **Race-day template**: warns when the race is more than 3 days away.
 
+## Page widths (`PageContainer`)
+
+`client/components/layouts/PageContainer.tsx` is the only place page widths are set for the staff console and athlete portal.
+- `width="wide"` (`max-w-[1600px]`, same as the event console): dashboards, lists, tables, calendars, card grids. Card grids add a column from `xl`/`2xl` so they don't stretch.
+- `width="narrow"` (`max-w-3xl`): single-column forms and settings (Profile, Settings, Site settings, Blog editor, Onboarding).
+- Use `pageContainerClass(width)` when the root needs `cn()` logic (e.g. Payouts: narrow during setup, wide once ready). Loading skeletons use `PAGE_WIDTH` so they match the page.
+- Never hard-code `max-w-2xl/4xl/6xl mx-auto` on a page root. Public marketing pages keep their own layouts.
+
 ## Deposit calendar (`PayoutDepositCalendar`)
 
 `client/components/staff/payouts/PayoutDepositCalendar.tsx`, shown on Configurar cobros above Stripe's payouts widget once the account is ready. Data: `fetchPayoutCalendar` → `GET /api/organizer/payouts/calendar`, shaped by `shared/payoutCalendar.ts`.
 
 - Totals row: next deposit in a `bg-triboo-black` tile, "Por depositar" and "Depositado (90 días)" (`text-success`).
 - Month grid (Monday first) with amounts on deposit days; tap a day for its event breakdown. Status styles: paid `success`, in transit `primary`, estimated dashed `primary/50`, failed `destructive`. Legend under the grid.
-- Mobile: the "Próximos depósitos" list comes first; the grid collapses behind "Ver calendario del mes". From `lg`, the grid and the list sit side by side.
+- Responsive: phones show the "Próximos depósitos" list first and collapse the grid behind "Ver calendario del mes" (cells show compact amounts, e.g. `$127.7 k`). From `md` the grid is always open with whole amounts; from `lg` grid and list sit side by side (`xl`: 3/2 split, taller cells, list scrolls at 560px). Dates are sentence case (`first-letter:uppercase`, never `capitalize`); amounts never wrap.
+- Page width: `/staff/payouts` is `PageContainer` narrow during setup and wide (1600px) once payouts are ready, so the calendar uses desktop space. Ready/complete states in the wizard use `success` (green), not `accent`.
 - Past deposits sit in a `<details>` block. Two explainers always show: how the schedule works (text depends on the schedule interval and delay) and the OXXO note.
 - Skeleton: `PayoutDepositCalendarSkeleton`. Error state has a retry button. `available=false` shows a single line explaining why.
 

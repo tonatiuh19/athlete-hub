@@ -35,6 +35,7 @@ import { getDateFnsLocale } from "@/utils/dateLocale";
 import { canOrganizerManageTeam } from "@/utils/staffNav";
 import { getFormikMissingItems } from "@/utils/staffFormMissing";
 import { StaffTableSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
+import PageContainer from "@/components/layouts/PageContainer";
 
 const inviteSchema = Yup.object({
   email: Yup.string().email("Invalid email").required("Required"),
@@ -169,7 +170,7 @@ export default function StaffTeam() {
   const eventOptions = events.map((e) => ({ id: e.id, title: e.title }));
 
   return (
-    <div className="max-w-4xl mx-auto w-full min-w-0 overflow-x-clip space-y-6">
+    <PageContainer width="wide" className="space-y-6">
       <MetaHelmet
         title={t("staffPortal.team.title")}
         description={t("staffPortal.team.subtitle")}
@@ -188,7 +189,7 @@ export default function StaffTeam() {
             <UserPlus className="w-5 h-5 text-primary" />
             {t("staffPortal.team.inviteTitle")}
           </h2>
-          <div className="grid sm:grid-cols-2 gap-4">
+          <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
             <div className="space-y-2">
               <Label htmlFor="email">{t("staffPortal.team.fieldEmail")}</Label>
               <Input id="email" type="email" {...formik.getFieldProps("email")} />
@@ -375,6 +376,6 @@ export default function StaffTeam() {
           </div>
         </div>
       )}
-    </div>
+    </PageContainer>
   );
 }

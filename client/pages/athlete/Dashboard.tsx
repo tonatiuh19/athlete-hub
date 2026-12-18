@@ -22,6 +22,7 @@ import {
   fetchMarketplaceEvents,
 } from "@/store/slices/athletePortalSlice";
 import { getDateFnsLocale } from "@/utils/dateLocale";
+import PageContainer from "@/components/layouts/PageContainer";
 
 export default function AthleteDashboard() {
   const { t, i18n } = useTranslation();
@@ -63,7 +64,7 @@ export default function AthleteDashboard() {
   const dashboardError = registrationsError || eventsError;
 
   return (
-    <div className="max-w-6xl mx-auto w-full min-w-0 overflow-x-clip space-y-8">
+    <PageContainer width="wide" className="space-y-8">
       <MetaHelmet
         title={t("athletePortal.nav.home")}
         description={t("athletePortal.dashboard.activeRegs", {
@@ -171,7 +172,7 @@ export default function AthleteDashboard() {
           </Link>
         </div>
         {eventsError ? null : (
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4">
             {upcomingEvents.slice(0, 3).map((ev) => (
               <Link
                 key={ev.id}
@@ -209,6 +210,6 @@ export default function AthleteDashboard() {
           {t("athletePortal.dashboard.loadingRegs")}
         </p>
       )}
-    </div>
+    </PageContainer>
   );
 }

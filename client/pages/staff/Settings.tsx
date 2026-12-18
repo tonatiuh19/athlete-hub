@@ -4,6 +4,7 @@ import MetaHelmet from "@/components/MetaHelmet";
 import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import { useAppSelector } from "@/store/hooks";
 import PreferenceControls from "@/components/PreferenceControls";
+import PageContainer from "@/components/layouts/PageContainer";
 
 export default function StaffSettings() {
   const { t } = useTranslation();
@@ -11,7 +12,7 @@ export default function StaffSettings() {
   const isAdmin = role === "admin";
 
   return (
-    <div className="max-w-lg mx-auto w-full min-w-0 overflow-x-clip space-y-6">
+    <PageContainer width="narrow" className="space-y-6">
       <MetaHelmet
         title={t("staffPortal.settings.title")}
         description={t("staffPortal.settings.subtitle")}
@@ -53,6 +54,6 @@ export default function StaffSettings() {
       <p className="text-xs text-muted-foreground text-center">
         {t("staffPortal.settings.accountNote")}
       </p>
-    </div>
+    </PageContainer>
   );
 }

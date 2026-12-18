@@ -29,6 +29,7 @@ import { getDateFnsLocale } from "@/utils/dateLocale";
 import { getBlogOrigin } from "@/utils/blogOrigin";
 import { cn } from "@/lib/utils";
 import type { BlogPostStaff } from "@shared/api";
+import PageContainer from "@/components/layouts/PageContainer";
 
 const STATUS_STYLES: Record<string, string> = {
   published: "bg-primary/15 text-primary border-primary/30",
@@ -56,7 +57,7 @@ export default function BlogPosts() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto w-full min-w-0 overflow-x-clip space-y-6">
+    <PageContainer width="wide" className="space-y-6">
       <MetaHelmet
         title={
           isAdmin ? t("staffPortal.blog.titleAdmin") : t("staffPortal.blog.titleOrganizer")
@@ -182,6 +183,6 @@ export default function BlogPosts() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </PageContainer>
   );
 }

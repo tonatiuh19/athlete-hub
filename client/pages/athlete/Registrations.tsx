@@ -25,6 +25,7 @@ import { getDateFnsLocale, getNumberLocale } from "@/utils/dateLocale";
 import type { RegistrationItem, WaitlistEntry } from "@shared/api";
 import { formatMoneyCents } from "@/utils/eventFormat";
 import { registrationEventPath } from "@/utils/registrationSessionStorage";
+import PageContainer from "@/components/layouts/PageContainer";
 
 export default function AthleteRegistrations() {
   const { t, i18n } = useTranslation();
@@ -160,7 +161,7 @@ export default function AthleteRegistrations() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto w-full min-w-0 overflow-x-clip space-y-6">
+    <PageContainer width="wide" className="space-y-6">
       <MetaHelmet
         title={t("athletePortal.registrations.title")}
         description={t("athletePortal.registrations.subtitle")}
@@ -413,6 +414,6 @@ export default function AthleteRegistrations() {
           if (!open) setResignRegistration(null);
         }}
       />
-    </div>
+    </PageContainer>
   );
 }

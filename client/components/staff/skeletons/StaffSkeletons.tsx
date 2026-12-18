@@ -1,5 +1,6 @@
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { pageContainerClass } from "@/components/layouts/PageContainer";
 
 /** Subtle staggered pulse for staff loading surfaces. */
 function Bone({
@@ -254,7 +255,8 @@ export function StaffPageSkeleton({
   return (
     <div
       className={cn(
-        "max-w-6xl mx-auto w-full min-w-0 overflow-x-clip space-y-8",
+        pageContainerClass("wide"),
+        "space-y-8",
         className,
       )}
       role="status"

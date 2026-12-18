@@ -23,6 +23,7 @@ import {
 } from "@/store/slices/siteAdminSlice";
 import type { ContactPageConfig, LegalEntityConfig, SitePublicProfile } from "@shared/siteLegal";
 import { DEFAULT_LEGAL_ENTITY } from "@shared/siteLegal";
+import PageContainer from "@/components/layouts/PageContainer";
 
 type SiteSettingsFormValues = {
   brandName: string;
@@ -223,7 +224,7 @@ export default function StaffSiteSettings() {
   }
 
   return (
-    <div className="max-w-3xl mx-auto w-full min-w-0 space-y-8">
+    <PageContainer width="narrow" className="space-y-8">
       <MetaHelmet
         title={t("staffPortal.siteSettings.title")}
         description={t("staffPortal.siteSettings.subtitle")}
@@ -546,6 +547,6 @@ export default function StaffSiteSettings() {
       )}
 
       <StaffFeePlansPanel />
-    </div>
+    </PageContainer>
   );
 }

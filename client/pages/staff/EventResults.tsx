@@ -24,6 +24,7 @@ import {
 import { formatRaceTimeMs } from "@/utils/formatRaceTime";
 import type { ResultSplitRow, StaffRole } from "@shared/api";
 import { cn } from "@/lib/utils";
+import { pageContainerClass } from "@/components/layouts/PageContainer";
 
 function parseCsvResults(text: string) {
   const lines = text
@@ -178,7 +179,7 @@ export default function StaffEventResults() {
     <div
       className={cn(
         "w-full min-w-0 overflow-x-clip space-y-6",
-        !inEventConsole && "max-w-5xl mx-auto",
+        !inEventConsole && pageContainerClass("wide"),
       )}
     >
       <MetaHelmet

@@ -20,6 +20,7 @@ import {
 } from "@/store/slices/gamificationSlice";
 import { format } from "date-fns";
 import { getDateFnsLocale } from "@/utils/dateLocale";
+import PageContainer from "@/components/layouts/PageContainer";
 
 const BADGE_ICONS: Record<string, typeof Trophy> = {
   registration: Trophy,
@@ -57,7 +58,7 @@ export default function AthleteAchievements() {
   const isLoading = loading && !profile;
 
   return (
-    <div className="max-w-3xl mx-auto w-full min-w-0 overflow-x-clip space-y-8">
+    <PageContainer width="wide" className="space-y-8">
       <MetaHelmet
         title={t("athletePortal.achievements.title")}
         description={t("athletePortal.achievements.subtitle")}
@@ -158,7 +159,7 @@ export default function AthleteAchievements() {
                 {t("athletePortal.achievements.empty")}
               </div>
             ) : (
-              <div className="grid sm:grid-cols-2 gap-4">
+              <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
                 {achievements.map((badge, i) => {
                   const Icon = BADGE_ICONS[badge.criteria_type] ?? Trophy;
                   return (
@@ -197,6 +198,6 @@ export default function AthleteAchievements() {
           </section>
         </>
       )}
-    </div>
+    </PageContainer>
   );
 }

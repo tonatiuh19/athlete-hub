@@ -31,6 +31,8 @@ import {
   updateStaffProfile,
 } from "@/store/slices/staffAuthSlice";
 import { getDateFnsLocale } from "@/utils/dateLocale";
+import PageContainer, { PAGE_WIDTH } from "@/components/layouts/PageContainer";
+import { cn } from "@/lib/utils";
 
 type ProfileFormValues = {
   firstName: string;
@@ -89,11 +91,11 @@ export default function StaffProfile() {
   });
 
   if (loading && !user) {
-    return <StaffPageSkeleton variant="form" className="max-w-2xl py-6" />;
+    return <StaffPageSkeleton variant="form" className={cn(PAGE_WIDTH.narrow, "py-6")} />;
   }
 
   return (
-    <div className="max-w-2xl mx-auto w-full min-w-0 overflow-x-clip space-y-6">
+    <PageContainer width="narrow" className="space-y-6">
       <MetaHelmet
         title={t("staffPortal.profile.title")}
         description={t("staffPortal.profile.subtitle")}
@@ -214,6 +216,6 @@ export default function StaffProfile() {
       </div>
 
       <p className="text-xs text-muted-foreground text-center">{t("staffPortal.profile.roleNote")}</p>
-    </div>
+    </PageContainer>
   );
 }

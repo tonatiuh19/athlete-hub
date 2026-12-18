@@ -54,6 +54,10 @@ export default function PayoutDepositCalendar() {
   const numLocale = getNumberLocale(i18n.language);
   const dateLocale = getDateFnsLocale(i18n.language);
   const money = (cents: number) => `$${formatMoneyCents(cents, numLocale)}`;
+  // Calendar cells are narrow on phones: "$127.7 k" instead of a truncated "$127,…".
+  const compactMoney = (cents: number) =>
+    `$${new Intl.NumberFormat(numLocale, { notation: "compact", maximumFractionDigits: 1 }).format(cents / 100)}`;
+  const wholeMoney = (cents: number) => `$${formatMoneyCents(cents, numLocale).replace(/\.\d+$/, "")}`;
 
   const [month, setMonth] = useState(() => startOfMonth(new Date()));
   const [selected, setSelected] = useState<string | null>(null);
@@ -129,11 +133,11 @@ export default function PayoutDepositCalendar() {
             <Icon className="h-4 w-4" />
           </span>
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-              <span className="font-semibold capitalize">
+            <div className="flex items-baseline justify-between gap-x-3">
+              <span className="min-w-0 font-semibold first-letter:uppercase">
                 {d.date ? dayLabel(d.date) : t("staffPortal.payouts.calendar.whenYouRequest")}
               </span>
-              <span className="text-base font-bold tabular-nums">{money(d.amount_cents)}</span>
+              <span className="shrink-0 whitespace-nowrap text-base font-bold tabular-nums">{money(d.amount_cents)}</span>
             </div>
             <div className="text-xs text-muted-foreground">{t(`staffPortal.payouts.calendar.status.${d.status}`)}</div>
             {d.events.length > 0 ? (
@@ -141,7 +145,7 @@ export default function PayoutDepositCalendar() {
                 {d.events.map((e) => (
                   <li key={e.event_id ?? "other"} className="flex justify-between gap-3 text-xs">
                     <span className="min-w-0 truncate">{e.title ?? t("staffPortal.payouts.calendar.otherMovements")}</span>
-                    <span className="tabular-nums text-muted-foreground">{money(e.amount_cents)}</span>
+                    <span className="shrink-0 whitespace-nowrap tabular-nums text-muted-foreground">{money(e.amount_cents)}</span>
                   </li>
                 ))}
               </ul>
@@ -166,7 +170,7 @@ export default function PayoutDepositCalendar() {
         <div className="rounded-xl bg-triboo-black p-4 text-white" data-testid="payout-next">
           <div className="text-xs opacity-70">{t("staffPortal.payouts.calendar.nextDeposit")}</div>
           <div className="mt-1 text-2xl font-bold tabular-nums">{nextDeposit ? money(nextDeposit.amount_cents) : "—"}</div>
-          <div className="text-xs capitalize opacity-80">
+          <div className="text-xs opacity-80 first-letter:uppercase">
             {nextDeposit ? dayLabel(nextDeposit.date) : t("staffPortal.payouts.calendar.nothingScheduled")}
           </div>
         </div>
@@ -182,34 +186,34 @@ export default function PayoutDepositCalendar() {
         </div>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        {/* Calendar grid: collapsible on mobile, always open from lg */}
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:gap-8">
+        {/* Calendar grid: collapsible on phones, always open from md */}
         <div className="order-2 lg:order-1">
           <button
             type="button"
-            className="flex w-full items-center justify-between rounded-xl border border-border px-3 py-2 text-sm font-semibold lg:hidden"
+            className="flex w-full items-center justify-between rounded-xl border border-border px-3 py-2 text-sm font-semibold md:hidden"
             onClick={() => setGridOpen((v) => !v)}
             aria-expanded={gridOpen}
           >
             {t("staffPortal.payouts.calendar.showMonth")}
             <ChevronDown className={cn("h-4 w-4 transition-transform", gridOpen && "rotate-180")} />
           </button>
-          <div className={cn("mt-3 lg:mt-0 lg:block", gridOpen ? "block" : "hidden")} data-testid="payout-grid">
+          <div className={cn("mt-3 md:mt-0 md:block", gridOpen ? "block" : "hidden")} data-testid="payout-grid">
             <div className="mb-3 flex items-center justify-between">
               <Button type="button" variant="ghost" size="icon" onClick={() => setMonth((m) => addMonths(m, -1))} aria-label={t("staffPortal.payouts.calendar.prevMonth")}>
                 <ChevronLeft className="h-4 w-4" />
               </Button>
-              <div className="text-sm font-bold capitalize">{format(month, "MMMM yyyy", { locale: dateLocale })}</div>
+              <div className="text-sm font-bold first-letter:uppercase xl:text-base">{format(month, "MMMM yyyy", { locale: dateLocale })}</div>
               <Button type="button" variant="ghost" size="icon" onClick={() => setMonth((m) => addMonths(m, 1))} aria-label={t("staffPortal.payouts.calendar.nextMonth")}>
                 <ChevronRight className="h-4 w-4" />
               </Button>
             </div>
-            <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold uppercase text-muted-foreground">
+            <div className="grid grid-cols-7 gap-1 text-center text-[11px] xl:gap-1.5 xl:text-xs font-semibold uppercase text-muted-foreground">
               {weekdayLabels.map((w, i) => (
                 <div key={i}>{w}</div>
               ))}
             </div>
-            <div className="mt-1 grid grid-cols-7 gap-1">
+            <div className="mt-1 grid grid-cols-7 gap-1 xl:gap-1.5">
               {weeks.map((d) => {
                 const key = keyOf(d);
                 const entries = byDate.get(key) ?? [];
@@ -225,7 +229,7 @@ export default function PayoutDepositCalendar() {
                     onClick={() => setSelected(selected === key ? null : key)}
                     data-testid={entries.length ? `payout-day-${key}` : undefined}
                     className={cn(
-                      "flex min-h-[52px] flex-col items-center justify-start rounded-lg border p-1 text-xs transition-all",
+                      "flex min-h-[52px] flex-col items-center justify-start rounded-lg border p-1 text-xs transition-all sm:min-h-[64px] xl:min-h-[88px] xl:items-start xl:p-2 xl:text-sm",
                       inMonth ? "" : "opacity-40",
                       entries.length ? cn(STATUS_STYLE[status!].chip, "hover:scale-[1.03]") : "border-transparent",
                       selected === key && "ring-2 ring-ring",
@@ -234,9 +238,14 @@ export default function PayoutDepositCalendar() {
                   >
                     <span className={cn("font-semibold", isToday && "underline underline-offset-2")}>{format(d, "d")}</span>
                     {entries.length ? (
-                      <span className="mt-0.5 w-full truncate text-[10px] font-bold tabular-nums">
-                        ${formatMoneyCents(total, numLocale).replace(/\.\d+$/, "")}
-                      </span>
+                      <>
+                        <span className="mt-0.5 w-full truncate text-[10px] font-bold tabular-nums sm:hidden">
+                          {compactMoney(total)}
+                        </span>
+                        <span className="mt-0.5 hidden w-full truncate text-[11px] font-bold tabular-nums sm:block xl:mt-auto xl:text-xs">
+                          {wholeMoney(total)}
+                        </span>
+                      </>
                     ) : null}
                   </button>
                 );
@@ -267,7 +276,7 @@ export default function PayoutDepositCalendar() {
             {upcoming.length === 0 ? (
               <p className="rounded-xl bg-muted/40 p-3 text-sm text-muted-foreground">{t("staffPortal.payouts.calendar.upcomingEmpty")}</p>
             ) : (
-              <ul className="space-y-2" data-testid="payout-upcoming">
+              <ul className="space-y-2 lg:max-h-[560px] lg:overflow-y-auto lg:pr-1" data-testid="payout-upcoming">
                 {upcoming.slice(0, 8).map((d) => (
                   <DepositRow key={`${d.date}-${d.status}`} d={d} />
                 ))}

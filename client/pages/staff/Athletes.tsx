@@ -7,6 +7,7 @@ import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import StaffGlobalRegistrationsPanel from "@/components/staff/StaffGlobalRegistrationsPanel";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAppSelector } from "@/store/hooks";
+import PageContainer from "@/components/layouts/PageContainer";
 
 type PeopleTab = "accounts" | "registrations";
 
@@ -32,7 +33,7 @@ export default function StaffAthletes() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto w-full min-w-0 overflow-x-clip space-y-6">
+    <PageContainer width="wide" className="space-y-6">
       <MetaHelmet
         title={t("staffPortal.athletes.title")}
         description={t("staffPortal.people.subtitle")}
@@ -63,6 +64,6 @@ export default function StaffAthletes() {
           <StaffGlobalRegistrationsPanel role="admin" active={tab === "registrations"} />
         </TabsContent>
       </Tabs>
-    </div>
+    </PageContainer>
   );
 }

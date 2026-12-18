@@ -5,6 +5,7 @@ import MetaHelmet from "@/components/MetaHelmet";
 import StaffGlobalRegistrationsPanel from "@/components/staff/StaffGlobalRegistrationsPanel";
 import StaffPageHeader from "@/components/staff/StaffPageHeader";
 import { useAppSelector } from "@/store/hooks";
+import PageContainer from "@/components/layouts/PageContainer";
 
 /** Organizer-only registrations page. Admins use /staff/athletes?tab=registrations */
 export default function StaffRegistrations() {
@@ -20,7 +21,7 @@ export default function StaffRegistrations() {
   }
 
   return (
-    <div className="max-w-6xl mx-auto w-full min-w-0 overflow-x-clip space-y-6">
+    <PageContainer width="wide" className="space-y-6">
       <MetaHelmet
         title={t("staffPortal.registrations.title")}
         description={t("staffPortal.registrations.subtitle")}
@@ -32,6 +33,6 @@ export default function StaffRegistrations() {
       />
 
       <StaffGlobalRegistrationsPanel role="organizer" />
-    </div>
+    </PageContainer>
   );
 }

@@ -57,6 +57,7 @@ import { normalizeBlogSlug, resolveBlogSlug, slugify } from "@shared/slugify";
 import { normalizeBlogLocale } from "@/utils/blogOrigin";
 import type { BlogPostStaff, BlogPostStatus, BlogUpsertRequest } from "@shared/api";
 import { cn } from "@/lib/utils";
+import { PAGE_WIDTH, pageContainerClass } from "@/components/layouts/PageContainer";
 
 const EMPTY_FORM: BlogEditorFormValues = {
   title: "",
@@ -472,7 +473,7 @@ export default function BlogEditor() {
 
   if (invalidId) {
     return (
-      <div className="max-w-4xl mx-auto py-16 px-4">
+      <div className={cn(pageContainerClass("narrow"), "py-16 px-4")}>
         <PortalErrorAlert error={t("staffPortal.blog.invalidPostId")} />
         <Button variant="outline" asChild className="mt-4">
           <Link to="/staff/blog">{t("staffPortal.blog.backToList")}</Link>
@@ -482,7 +483,7 @@ export default function BlogEditor() {
   }
 
   if (!isNew && staffPostLoading) {
-    return <StaffPageSkeleton variant="form" className="max-w-4xl py-6" />;
+    return <StaffPageSkeleton variant="form" className={cn(PAGE_WIDTH.narrow, "py-6")} />;
   }
 
   const slugError = formik.touched.slug && formik.errors.slug;
@@ -506,7 +507,7 @@ export default function BlogEditor() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto w-full min-w-0 space-y-6 pb-10">
+    <div className={cn(pageContainerClass("narrow"), "space-y-6 pb-10")}>
       <MetaHelmet title={pageTitle} description={t("staffPortal.blog.subtitle")} noindex />
 
       <BlogPublishPreviewDialog

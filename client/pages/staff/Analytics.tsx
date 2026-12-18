@@ -19,6 +19,7 @@ import {
 } from "@/components/staff/skeletons/StaffSkeletons";
 import { canOrganizerViewAnalytics } from "@/utils/staffNav";
 import { formatMoneyCents } from "@/utils/eventFormat";
+import PageContainer from "@/components/layouts/PageContainer";
 
 export default function StaffAnalytics() {
   const { t, i18n } = useTranslation();
@@ -118,7 +119,7 @@ export default function StaffAnalytics() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto w-full min-w-0 overflow-x-clip space-y-8">
+    <PageContainer width="wide" className="space-y-8">
       <MetaHelmet
         title={t("staffPortal.analytics.title")}
         description={t("staffPortal.analytics.subtitle")}
@@ -215,6 +216,6 @@ export default function StaffAnalytics() {
           ) : null}
         </>
       )}
-    </div>
+    </PageContainer>
   );
 }

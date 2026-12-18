@@ -46,6 +46,7 @@ import {
   type SelectableAthleteGender,
 } from "@shared/api";
 import { athleteGenderSchema } from "@/validation/athleteOnboardingSchema";
+import PageContainer from "@/components/layouts/PageContainer";
 
 type ProfileFormValues = {
   firstName: string;
@@ -173,7 +174,7 @@ export default function AthleteProfile() {
   }
 
   return (
-    <div className="max-w-2xl mx-auto w-full min-w-0 overflow-x-clip space-y-6">
+    <PageContainer width="narrow" className="space-y-6">
       <MetaHelmet
         title={t("athletePortal.profile.title")}
         description={t("athletePortal.profile.subtitle")}
@@ -448,6 +449,6 @@ export default function AthleteProfile() {
         </div>
         <ChevronRight className="w-4 h-4 text-muted-foreground group-hover:text-primary shrink-0" />
       </Link>
-    </div>
+    </PageContainer>
   );
 }

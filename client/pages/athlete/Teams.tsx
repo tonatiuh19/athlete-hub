@@ -24,6 +24,7 @@ import {
   joinTeam,
 } from "@/store/slices/athleteTeamsSlice";
 import { toast } from "sonner";
+import PageContainer from "@/components/layouts/PageContainer";
 
 export default function AthleteTeams() {
   const { t } = useTranslation();
@@ -90,7 +91,7 @@ export default function AthleteTeams() {
     team.my_role === "owner" || team.owner_athlete_id === user?.id;
 
   return (
-    <div className="max-w-3xl mx-auto w-full min-w-0 overflow-x-clip space-y-8">
+    <PageContainer width="wide" className="space-y-8">
       <MetaHelmet
         title={t("athletePortal.teams.title")}
         description={t("athletePortal.teams.subtitle")}
@@ -116,7 +117,7 @@ export default function AthleteTeams() {
 
       <PortalErrorAlert error={error} onRetry={() => dispatch(fetchMyTeams())} />
 
-      <div className="grid md:grid-cols-2 gap-4">
+      <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
         <div className="card-sport p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-bold flex items-center gap-2">
@@ -215,7 +216,7 @@ export default function AthleteTeams() {
             {t("athletePortal.teams.empty")}
           </div>
         ) : (
-          <div className="grid sm:grid-cols-2 gap-4">
+          <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
             {teams.map((team, i) => (
               <motion.div
                 key={team.id}
@@ -267,6 +268,6 @@ export default function AthleteTeams() {
           </div>
         )}
       </section>
-    </div>
+    </PageContainer>
   );
 }

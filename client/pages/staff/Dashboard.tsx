@@ -20,6 +20,7 @@ import {
   StaffStatsCardsSkeleton,
 } from "@/components/staff/skeletons/StaffSkeletons";
 import { formatMoneyCents } from "@/utils/eventFormat";
+import PageContainer from "@/components/layouts/PageContainer";
 
 export default function StaffDashboard() {
   const { t, i18n } = useTranslation();
@@ -49,7 +50,7 @@ export default function StaffDashboard() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto w-full min-w-0 overflow-x-clip space-y-8">
+    <PageContainer width="wide" className="space-y-8">
       <MetaHelmet
         title={
           isAdmin
@@ -242,6 +243,6 @@ export default function StaffDashboard() {
           ) : null}
         </div>
       )}
-    </div>
+    </PageContainer>
   );
 }
