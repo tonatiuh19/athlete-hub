@@ -247,6 +247,8 @@ function header(insertId = 0, affectedRows = 1): ResultSetHeader {
 
 export class RegistrationScenarioDb {
   readonly payments: PaymentRow[] = [];
+  /** Succeeded payment_refunds rows (payment_id + amount). */
+  readonly paymentRefunds: Array<{ payment_id: number; amount_cents: number }> = [];
   readonly registrations: RegistrationRow[] = [];
   readonly registrationExtras: RowDataPacket[] = [];
   readonly registrationExtraFieldValues: RowDataPacket[] = [];
@@ -1293,7 +1295,21 @@ export class RegistrationScenarioDb {
       const pay = this.payments.find((p) => p.id === Number(params[0]));
       return [pay ? [{ status: pay.status }] : [], []];
     }
-    if (q.startsWith("insert into payment_refunds") || q.startsWith("insert into registration_status_history")) {
+    if (q.startsWith("select id, status, amount_cents, currency from payments where id = ?") && q.endsWith("for update")) {
+      const pay = this.payments.find((p) => p.id === Number(params[0]));
+      return [pay ? [{ ...pay }] : [], []];
+    }
+    if (q.startsWith("select coalesce(sum(amount_cents), 0) as refunded_cents from payment_refunds where payment_id = ?")) {
+      const refunded = this.paymentRefunds
+        .filter((r) => r.payment_id === Number(params[0]))
+        .reduce((sum, r) => sum + r.amount_cents, 0);
+      return [[{ refunded_cents: refunded }], []];
+    }
+    if (q.startsWith("insert into payment_refunds")) {
+      this.paymentRefunds.push({ payment_id: Number(params[0]), amount_cents: Number(params[1]) || 0 });
+      return [header(0, 1), []];
+    }
+    if (q.startsWith("insert into registration_status_history")) {
       return [header(0, 1), []];
     }
     if (q.startsWith("update payments set status = 'refunded' where id = ?")) {

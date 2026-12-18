@@ -301,6 +301,14 @@ Source URLs documented in `client/constants/tribooBrand.ts`.
 - **Progress**: large sends show a progress bar ("Enviando… X de Y") and keep going even if the organizer leaves. Scheduled notices can be cancelled from the history list.
 - **Race-day template**: warns when the race is more than 3 days away.
 
+## Registration money columns (`RegistrationMoney`)
+
+`client/components/staff/registrations/RegistrationMoney.tsx`, used by the event console and global Inscripciones tables.
+- **Pagado** (`RegistrationPaidCell`): what the athlete was really charged. Group charges are split between runners to the cent (never sum `registrations.total_cents`). Refunded rows are struck through with a `destructive` hint.
+- **Neto para ti** (`RegistrationNetCell`): `success` (or `destructive` when negative after a refund), tooltip with the breakdown: paid, refunded, Triboo fee, processing fee.
+- **Totals bar** (`RegistrationMoneyTotalsBar`) under the table sums every row matching the filter (all pages), from `money_totals`. It matches the event finance summary and the deposit calendar.
+- Logic: `shared/registrationMoney.ts` (pure) + `server/registrationMoney.ts` (DB). CSV exports include paid, refunded, fees and net.
+
 ## Page widths (`PageContainer`)
 
 `client/components/layouts/PageContainer.tsx` is the only place page widths are set for the staff console and athlete portal.

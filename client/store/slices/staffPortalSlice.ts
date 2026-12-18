@@ -102,6 +102,7 @@ import type {
   ResultSplitRow,
   SponsorAnalyticsResponse,
 } from "@shared/api";
+import type { RegistrationMoneyTotals } from "@shared/registrationMoney";
 
 interface StaffPortalState {
   dashboardStats: StaffDashboardStats | null;
@@ -114,10 +115,12 @@ interface StaffPortalState {
   athletesPagination: PaginationInfo | null;
   registrations: OrganizerRegistrationRow[];
   registrationsPagination: PaginationInfo | null;
+  registrationsMoneyTotals: RegistrationMoneyTotals | null;
   eventDetail: StaffEventDetailResponse | null;
   eventHubSummary: StaffEventHubSummary | null;
   eventHubRegistrations: OrganizerRegistrationRow[];
   eventHubRegistrationsPagination: PaginationInfo | null;
+  eventHubRegistrationsMoneyTotals: RegistrationMoneyTotals | null;
   eventSponsors: EventSponsor[];
   registrationFields: EventRegistrationFieldRow[];
   eventWaivers: EventWaiverRow[];
@@ -314,10 +317,12 @@ const initialState: StaffPortalState = {
   athletesPagination: null,
   registrations: [],
   registrationsPagination: null,
+  registrationsMoneyTotals: null,
   eventDetail: null,
   eventHubSummary: null,
   eventHubRegistrations: [],
   eventHubRegistrationsPagination: null,
+  eventHubRegistrationsMoneyTotals: null,
   eventSponsors: [],
   registrationFields: [],
   eventWaivers: [],
@@ -2885,6 +2890,7 @@ const slice = createSlice({
       state.eventHubSummary = null;
       state.eventHubRegistrations = [];
       state.eventHubRegistrationsPagination = null;
+      state.eventHubRegistrationsMoneyTotals = null;
       state.eventHubSummaryError = null;
       state.eventHubRegistrationsError = null;
       state.lookupRegistration = null;
@@ -3067,6 +3073,7 @@ const slice = createSlice({
       s.loadingEventHubRegistrations = false;
       s.eventHubRegistrations = a.payload.registrations;
       s.eventHubRegistrationsPagination = a.payload.pagination;
+      s.eventHubRegistrationsMoneyTotals = a.payload.money_totals ?? null;
     });
     b.addCase(fetchEventHubRegistrations.rejected, (s, a) => {
       s.loadingEventHubRegistrations = false;
@@ -3252,6 +3259,7 @@ const slice = createSlice({
       s.loadingRegistrations = false;
       s.registrations = a.payload.registrations;
       s.registrationsPagination = a.payload.pagination;
+      s.registrationsMoneyTotals = a.payload.money_totals ?? null;
     });
     b.addCase(fetchOrganizerRegistrations.rejected, (s, a) => {
       s.loadingRegistrations = false;

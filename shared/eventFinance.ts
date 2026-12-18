@@ -3,10 +3,11 @@
  * Stripe dashboard of the organizer's connected account:
  *   gross (Stripe "lifetime volume") = collected + refunded
  *   net  (Stripe "total balance")    = collected − Triboo fee − processing fees
+ * Partially refunded charges split: the kept part is collected, the returned part refunded.
  * Processing fees count on refunded charges too: Stripe does not return them on a refund.
  */
 export interface EventFinanceTotalsRow {
-  /** Charges that went through and stayed (status succeeded). */
+  /** Charges that went through and stayed (succeeded, plus the kept part of partial refunds). */
   collected_cents: number;
   collected_count: number;
   refunded_cents: number;

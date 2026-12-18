@@ -2549,7 +2549,12 @@
           "purchaser_email": "Correo del comprador",
           "managed": "Participante administrado",
           "claim_pending": "Reclamo pendiente",
-          "created_at": "Fecha de registro"
+          "created_at": "Fecha de registro",
+          "paid_mxn": "Pagado (MXN)",
+          "refunded_mxn": "Reembolsado (MXN)",
+          "triboo_fee_mxn": "Comisión Triboo (MXN)",
+          "processor_fee_mxn": "Comisión de procesamiento (MXN)",
+          "net_mxn": "Neto para ti (MXN)"
         }
       },
       "bulkBibTitle": "Importar dorsales masivo",
@@ -2635,7 +2640,24 @@
       "athleteEmailShort": "Correo",
       "category": "Categoría",
       "selectEvent": "Selecciona un evento",
-      "waiverWaived": "Exentar firma de responsiva"
+      "waiverWaived": "Exentar firma de responsiva",
+      "money": {
+        "paid": "Pagado",
+        "net": "Neto para ti",
+        "refunded": "Reembolsado",
+        "fees": "Comisiones",
+        "tribooFee": "Comisión Triboo",
+        "processorFee": "Comisión de procesamiento",
+        "free": "Gratis",
+        "unpaid": "Sin pago",
+        "state": {
+          "refunded": "Reembolsado",
+          "partially_refunded": "Reembolso parcial"
+        },
+        "breakdownHint": "Las comisiones de procesamiento no se devuelven en reembolsos. En pedidos grupales el cobro se reparte entre los corredores.",
+        "totalsLabel_one": "Total de {{count}} inscripción con este filtro",
+        "totalsLabel_other": "Total de {{count}} inscripciones con este filtro"
+      }
     },
     "finance": {
       "title": "Pagos",

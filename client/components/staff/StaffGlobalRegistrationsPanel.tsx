@@ -28,6 +28,12 @@ import { downloadCsv } from "@/utils/exportCsv";
 import { canRefundStaffPayments, canStaffManageRegistrations, canOrganizerEditEvents, canOrganizerRecordManualSale } from "@/utils/staffNav";
 import type { OrganizerRegistrationRow, StaffRole } from "@shared/api";
 import { formatMoneyCents } from "@/utils/eventFormat";
+import { registrationMoneyCsvCells } from "@shared/registrationMoney";
+import {
+  RegistrationMoneyTotalsBar,
+  RegistrationNetCell,
+  RegistrationPaidCell,
+} from "@/components/staff/registrations/RegistrationMoney";
 
 interface StaffGlobalRegistrationsPanelProps {
   role: StaffRole;
@@ -44,6 +50,7 @@ export default function StaffGlobalRegistrationsPanel({
   const {
     registrations,
     registrationsPagination,
+    registrationsMoneyTotals,
     events,
     eventDetail,
     loadingRegistrations,
@@ -122,7 +129,10 @@ export default function StaffGlobalRegistrationsPanel({
   const handleExport = () => {
     downloadCsv(
       "registrations.csv",
-      ["folio", "bib", "athlete", "email", "event", "category", "status", "total_mxn", "checked_in"],
+      [
+        "folio", "bib", "athlete", "email", "event", "category", "status",
+        "paid_mxn", "refunded_mxn", "triboo_fee_mxn", "processor_fee_mxn", "net_mxn", "checked_in",
+      ],
       registrations.map((r) => [
         r.registration_number,
         r.bib_number ?? "",
@@ -131,7 +141,7 @@ export default function StaffGlobalRegistrationsPanel({
         r.event_title,
         r.category_name,
         r.status,
-        String(r.total_cents / 100),
+        ...registrationMoneyCsvCells(r.money, r.total_cents),
         r.checked_in_at ? "yes" : "no",
       ]),
     );
@@ -246,14 +256,16 @@ export default function StaffGlobalRegistrationsPanel({
       },
       {
         key: "total_cents",
-        label: t("staffPortal.people.colTotal"),
+        label: t("staffPortal.registrations.money.paid"),
         sortable: true,
         shrink: true,
-        render: (r) => (
-          <span className="font-semibold text-primary">
-            ${formatMoneyCents(r.total_cents, numLocale)}
-          </span>
-        ),
+        render: (r) => <RegistrationPaidCell money={r.money} fallbackCents={r.total_cents} />,
+      },
+      {
+        key: "net",
+        label: t("staffPortal.registrations.money.net"),
+        shrink: true,
+        render: (r) => <RegistrationNetCell money={r.money} />,
       },
       {
         key: "created_at",
@@ -475,9 +487,14 @@ export default function StaffGlobalRegistrationsPanel({
                 </div>
                 <StaffStatusBadge status={r.status} />
               </div>
+              <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-1.5 text-xs">
+                <RegistrationPaidCell money={r.money} fallbackCents={r.total_cents} />
+                <RegistrationNetCell money={r.money} />
+              </div>
             </div>
           )}
         />
+        <RegistrationMoneyTotalsBar totals={registrationsMoneyTotals} />
       </div>
 
       {selectedRegistrationEventId != null ? (

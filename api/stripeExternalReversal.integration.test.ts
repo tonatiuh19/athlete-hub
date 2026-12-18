@@ -23,6 +23,7 @@ const send = (event: Record<string, unknown>) =>
 const pay = () => db.payments.find((p) => p.stripe_payment_intent_id === "pi_ext")!;
 const reg = () => db.registrations.find((r) => r.athlete_id === SCENARIO.athleteId)!;
 const sold = () => db.registrations.filter((r) => r.event_category_id === SCENARIO.categoryId && r.status === "confirmed").length;
+const refunded = () => db.paymentRefunds.filter((r) => r.payment_id === pay().id).reduce((sum, r) => sum + r.amount_cents, 0);
 
 beforeEach(async () => {
   stripe = createMockStripeClient();
@@ -86,6 +87,36 @@ describe("Stripe dashboard refunds and disputes", () => {
     expect(res.status).toBe(200);
     expect(pay().status).toBe("partially_refunded");
     expect(reg().status).toBe("confirmed");
+    expect(refunded()).toBe(1000);
+  });
+
+  it("partial refunds record only the new amount; a repeat webhook never double counts", async () => {
+    const evt = (id: string, amountRefunded: number) => ({
+      id,
+      type: "charge.refunded",
+      data: { object: { id: "ch_ext", payment_intent: "pi_ext", amount: pay().amount_cents, amount_refunded: amountRefunded, refunded: false, refunds: { data: [] } } },
+    });
+    await send(evt("evt_p1", 1000));
+    await send(evt("evt_p1_retry", 1000));
+    expect(refunded()).toBe(1000);
+    await send(evt("evt_p2", 2500));
+    expect(refunded()).toBe(2500);
+  });
+
+  it("a full refund after a partial one only records the rest", async () => {
+    const amount = pay().amount_cents;
+    await send({
+      id: "evt_part_then_full_1",
+      type: "charge.refunded",
+      data: { object: { id: "ch_ext", payment_intent: "pi_ext", amount, amount_refunded: 1000, refunded: false, refunds: { data: [] } } },
+    });
+    await send({
+      id: "evt_part_then_full_2",
+      type: "charge.refunded",
+      data: { object: { id: "ch_ext", payment_intent: "pi_ext", amount, amount_refunded: amount, refunded: true, refunds: { data: [{ id: "re_2" }] } } },
+    });
+    expect(pay().status).toBe("refunded");
+    expect(refunded()).toBe(amount);
   });
 
   it("dispute opened keeps the runner; lost dispute refunds and frees the spot", async () => {

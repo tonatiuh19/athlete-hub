@@ -31,6 +31,7 @@ export type {
   LegalEntityConfig,
   ContactPageConfig,
 } from "./siteLegal.js";
+import type { RegistrationMoney, RegistrationMoneyTotals } from "./registrationMoney";
 
 export interface SitePublicProfileResponse {
   profile: import("./siteLegal.js").SitePublicProfile;
@@ -1290,6 +1291,8 @@ export interface OrganizerRegistrationRow {
   /** Minor or force-managed — no claim; purchaser holds QR */
   is_managed_participant?: boolean;
   order_sibling_count?: number;
+  /** Real paid / fees / net for this registration (group charges split between runners). */
+  money?: RegistrationMoney;
 }
 
 export interface PaginationInfo {
@@ -1302,6 +1305,8 @@ export interface PaginationInfo {
 export interface PaginatedRegistrationsResponse {
   registrations: OrganizerRegistrationRow[];
   pagination: PaginationInfo;
+  /** Paid / fees / net summed over every registration matching the filters (all pages). */
+  money_totals?: RegistrationMoneyTotals;
 }
 
 export interface StaffRegistrationPayment {

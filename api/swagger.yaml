@@ -4085,7 +4085,30 @@ paths:
             type: string
       responses:
         "200":
-          description: Registration rows with athlete info
+          description: >
+            Registration rows with athlete info. Each row has `money` (real paid amount — group
+            charges split between runners to the cent — fees and organizer net). `money_totals`
+            sums every row matching the filters, not just the page. Same shape on
+            GET /organizer/events/{eventId}/registrations and GET /admin/registrations.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  registrations:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        registration_number: { type: string }
+                        total_cents: { type: integer, description: "Registration's own total (per-runner, may include fee rounding on groups)" }
+                        money:
+                          $ref: "#/components/schemas/RegistrationMoney"
+                  pagination:
+                    type: object
+                  money_totals:
+                    $ref: "#/components/schemas/RegistrationMoneyTotals"
 
   /organizer/preferences:
     patch:
@@ -6524,6 +6547,27 @@ components:
       scheme: bearer
       bearerFormat: JWT
   schemas:
+    RegistrationMoney:
+      type: object
+      description: >
+        net = paid − refunded − Triboo fee − processing fee. Processing fees are not returned on
+        refunds, so a fully refunded registration nets −processing fee.
+      properties:
+        state: { type: string, enum: [paid, refunded, partially_refunded, unpaid, free] }
+        paid_cents: { type: integer }
+        refunded_cents: { type: integer }
+        triboo_fee_cents: { type: integer, description: Incl. IVA }
+        processor_fee_cents: { type: integer, description: Incl. IVA }
+        net_cents: { type: integer }
+    RegistrationMoneyTotals:
+      type: object
+      properties:
+        count: { type: integer }
+        paid_cents: { type: integer }
+        refunded_cents: { type: integer }
+        triboo_fee_cents: { type: integer }
+        processor_fee_cents: { type: integer }
+        net_cents: { type: integer }
     AppLocale:
       type: string
       enum: [es, en]

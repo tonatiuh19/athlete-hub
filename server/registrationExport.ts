@@ -22,6 +22,16 @@ import {
   type RegistrationExportStatus,
 } from "../shared/registrationExport.js";
 import { normalizeApiDateOnly } from "../shared/api.js";
+import type { RegistrationMoney } from "../shared/registrationMoney.js";
+import { fetchRegistrationMoney } from "./registrationMoney.js";
+
+const MONEY_COLUMN_IDS = new Set([
+  "core.paid_mxn",
+  "core.refunded_mxn",
+  "core.triboo_fee_mxn",
+  "core.processor_fee_mxn",
+  "core.net_mxn",
+]);
 import { storedUtcToEventWall } from "../shared/checkInWindow.js";
 
 export type RegistrationExportLocale = "es" | "en";
@@ -41,6 +51,11 @@ const CORE_LABELS_ES: Record<string, string> = {
   total_mxn: "Total (MXN)",
   price_mxn: "Inscripción (MXN)",
   fee_mxn: "Comisión (MXN)",
+  paid_mxn: "Pagado (MXN)",
+  refunded_mxn: "Reembolsado (MXN)",
+  triboo_fee_mxn: "Comisión Triboo (MXN)",
+  processor_fee_mxn: "Comisión de procesamiento (MXN)",
+  net_mxn: "Neto para ti (MXN)",
   source: "Origen",
   waiver: "Responsiva firmada",
   checked_in: "Check-in",
@@ -88,6 +103,11 @@ const CORE_LABELS_EN: Record<string, string> = {
   total_mxn: "Total (MXN)",
   price_mxn: "Registration (MXN)",
   fee_mxn: "Service fee (MXN)",
+  paid_mxn: "Paid (MXN)",
+  refunded_mxn: "Refunded (MXN)",
+  triboo_fee_mxn: "Triboo fee (MXN)",
+  processor_fee_mxn: "Processing fee (MXN)",
+  net_mxn: "Net to you (MXN)",
   source: "Source",
   waiver: "Waiver signed",
   checked_in: "Checked in",
@@ -143,6 +163,22 @@ function coreCell(key: string, row: RowDataPacket, locale: RegistrationExportLoc
       return formatCentsAsMxn(Number(row.price_cents));
     case "fee_mxn":
       return formatCentsAsMxn(Number(row.service_fee_cents));
+    case "paid_mxn":
+    case "refunded_mxn":
+    case "triboo_fee_mxn":
+    case "processor_fee_mxn":
+    case "net_mxn": {
+      const money = row.__money as RegistrationMoney | undefined;
+      if (!money) return "";
+      const cents = {
+        paid_mxn: money.paid_cents,
+        refunded_mxn: money.refunded_cents,
+        triboo_fee_mxn: money.triboo_fee_cents,
+        processor_fee_mxn: money.processor_fee_cents,
+        net_mxn: money.net_cents,
+      }[key];
+      return cents < 0 ? `-${formatCentsAsMxn(-cents)}` : formatCentsAsMxn(cents);
+    }
     case "source":
       return row.source != null ? String(row.source) : "";
     case "waiver":
@@ -439,6 +475,10 @@ export async function buildRegistrationExport(
   );
 
   const regIds = regRows.map((r) => Number(r.id));
+  if (columnIds.some((id) => MONEY_COLUMN_IDS.has(id)) && regIds.length > 0) {
+    const money = await fetchRegistrationMoney(pool, regIds);
+    for (const row of regRows) row.__money = money.get(Number(row.id));
+  }
   const shirtFieldId = catalog.shirt_size_field_id ?? null;
   const needsFields =
     columnIds.some((id) => id.startsWith("field.")) ||

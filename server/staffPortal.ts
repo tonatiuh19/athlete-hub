@@ -165,6 +165,7 @@ import {
   type PaymentMethodKey,
 } from "../shared/feePlans.js";
 import { checkPublicOrganizerRateLimit } from "./authRateLimit.js";
+import { attachRegistrationMoney, registrationMoneyTotals } from "./registrationMoney.js";
 import {
   RESEND_CONFIRMATION_WINDOW_SECONDS,
   secondsUntilNotificationAllowed,
@@ -775,26 +776,42 @@ export async function fetchEventFinanceSummary(
   pool: Pool,
   eventId: number,
 ): Promise<EventFinanceSummary> {
+  // Partially refunded charges: the kept part counts as collected, the returned part as refunded;
+  // the charge still pays both fees (the runner stays registered).
   const [[totals]] = await pool.query<RowDataPacket[]>(
     `SELECT
-       COALESCE(SUM(CASE WHEN p.status = 'succeeded' THEN p.amount_cents ELSE 0 END), 0) AS collected_cents,
-       COALESCE(SUM(p.status = 'succeeded'), 0) AS collected_count,
-       COALESCE(SUM(CASE WHEN p.status = 'refunded' THEN p.amount_cents ELSE 0 END), 0) AS refunded_cents,
+       COALESCE(SUM(CASE WHEN p.status = 'succeeded' THEN p.amount_cents
+                         WHEN p.status = 'partially_refunded' THEN GREATEST(p.amount_cents - COALESCE(pr.refunded_cents, 0), 0)
+                         ELSE 0 END), 0) AS collected_cents,
+       COALESCE(SUM(p.status IN ('succeeded', 'partially_refunded')), 0) AS collected_count,
+       COALESCE(SUM(CASE WHEN p.status = 'refunded' THEN p.amount_cents
+                         WHEN p.status = 'partially_refunded' THEN LEAST(COALESCE(pr.refunded_cents, 0), p.amount_cents)
+                         ELSE 0 END), 0) AS refunded_cents,
        COALESCE(SUM(p.status = 'refunded'), 0) AS refunded_count,
-       COALESCE(SUM(CASE WHEN p.status = 'succeeded'
+       COALESCE(SUM(CASE WHEN p.status IN ('succeeded', 'partially_refunded')
          THEN COALESCE(p.triboo_fee_cents, 0) + COALESCE(p.triboo_fee_iva_cents, 0) ELSE 0 END), 0) AS triboo_fee_cents,
-       COALESCE(SUM(CASE WHEN p.status IN ('succeeded', 'refunded')
+       COALESCE(SUM(CASE WHEN p.status IN ('succeeded', 'partially_refunded', 'refunded')
          THEN ${PROCESSOR_FEE_SQL} ELSE 0 END), 0) AS processor_fee_cents
      FROM payments p
+     LEFT JOIN (
+       SELECT payment_id, SUM(amount_cents) AS refunded_cents
+       FROM payment_refunds WHERE status = 'succeeded' GROUP BY payment_id
+     ) pr ON pr.payment_id = p.id
      WHERE p.event_id = ? AND COALESCE(p.is_simulation, 0) = 0`,
     [eventId],
   );
   const [methods] = await pool.query<RowDataPacket[]>(
     `SELECT CASE WHEN p.provider IN ('mercadopago', 'manual') THEN p.provider
                  ELSE COALESCE(p.payment_method_type, 'card') END AS method,
-            COUNT(*) AS count, COALESCE(SUM(p.amount_cents), 0) AS amount_cents
+            COUNT(*) AS count,
+            COALESCE(SUM(GREATEST(p.amount_cents - COALESCE(pr.refunded_cents, 0), 0)), 0) AS amount_cents
      FROM payments p
-     WHERE p.event_id = ? AND p.status = 'succeeded' AND COALESCE(p.is_simulation, 0) = 0
+     LEFT JOIN (
+       SELECT payment_id, SUM(amount_cents) AS refunded_cents
+       FROM payment_refunds WHERE status = 'succeeded' GROUP BY payment_id
+     ) pr ON pr.payment_id = p.id
+     WHERE p.event_id = ? AND p.status IN ('succeeded', 'partially_refunded')
+       AND COALESCE(p.is_simulation, 0) = 0
        AND p.amount_cents > 0
      GROUP BY 1`,
     [eventId],
@@ -1069,10 +1086,19 @@ async function listEventHubRegistrations(
     rows,
     Boolean(eventRow?.requires_waiver),
   );
+  // Totals cover every registration matching the search, not only this page.
+  const [idRows] = await pool.query<RowDataPacket[]>(
+    `SELECT r.id
+     FROM registrations r
+     JOIN athletes a ON a.id = r.athlete_id AND a.deleted_at IS NULL
+     WHERE r.event_id = ? AND r.deleted_at IS NULL${searchFilter}`,
+    params,
+  );
 
   return {
-    registrations: enriched,
+    registrations: await attachRegistrationMoney(pool, enriched as Array<RowDataPacket & { id: number }>),
     pagination: buildPagination(page, limit, total),
+    money_totals: await registrationMoneyTotals(pool, idRows.map((row) => Number(row.id))),
   };
 }
 
@@ -1782,8 +1808,21 @@ export async function listStaffRegistrations(
   );
 
   const registrations = rows.map((row) => enrichRegistrationPartyFlags(row));
+  // Totals cover every registration matching the filters, not only this page.
+  const [idRows] = await pool.query<RowDataPacket[]>(
+    `SELECT r.id
+     FROM registrations r
+     JOIN events e ON e.id = r.event_id
+     JOIN athletes a ON a.id = r.athlete_id AND a.deleted_at IS NULL
+     ${filters}`,
+    params,
+  );
 
-  return { registrations, pagination: buildPagination(page, limit, total) };
+  return {
+    registrations: await attachRegistrationMoney(pool, registrations as Array<(typeof registrations)[number] & { id: number }>),
+    pagination: buildPagination(page, limit, total),
+    money_totals: await registrationMoneyTotals(pool, idRows.map((row) => Number(row.id))),
+  };
 }
 
 async function assertRegistrationInEvent(

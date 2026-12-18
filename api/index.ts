@@ -3950,6 +3950,67 @@ async function processPaymentRefund(opts: {
  * Idempotent and race-safe: the payment row is locked and an already-refunded payment is left
  * alone, so an in-app refund and its own webhook never free the same spots twice.
  */
+/** Money already returned on a payment (succeeded refund rows). */
+async function sumSucceededRefunds(
+  conn: Pick<PoolConnection, "query">,
+  paymentId: number,
+): Promise<number> {
+  const [[row]] = await conn.query<RowDataPacket[]>(
+    `SELECT COALESCE(SUM(amount_cents), 0) AS refunded_cents
+     FROM payment_refunds WHERE payment_id = ? AND status = 'succeeded'`,
+    [paymentId],
+  );
+  return Number(row?.refunded_cents ?? 0) || 0;
+}
+
+/**
+ * Partial refund made outside Triboo (Stripe dashboard). Records how much went back so the
+ * finance summary and the registrations' net stay right; the runner keeps the spot.
+ * Stripe sends the charge's cumulative `amount_refunded`, so only the difference with what is
+ * already recorded is inserted (locked: repeated or out-of-order webhooks never double count).
+ */
+async function applyExternalPartialRefund(opts: {
+  paymentId: number;
+  amountRefundedTotal: number;
+  stripeRefundId: string | null;
+  reason: string;
+}): Promise<void> {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [[pay]] = await conn.query<RowDataPacket[]>(
+      `SELECT id, status, amount_cents, currency FROM payments WHERE id = ? LIMIT 1 FOR UPDATE`,
+      [opts.paymentId],
+    );
+    if (!pay || !["succeeded", "partially_refunded"].includes(String(pay.status))) {
+      await conn.rollback();
+      return;
+    }
+    const recorded = await sumSucceededRefunds(conn, opts.paymentId);
+    const target = Math.min(Number(pay.amount_cents) || 0, Math.max(0, Math.round(opts.amountRefundedTotal)));
+    const delta = target - recorded;
+    if (delta > 0) {
+      await conn.query<ResultSetHeader>(
+        `INSERT INTO payment_refunds (
+           payment_id, amount_cents, currency, reason, status, provider, stripe_refund_id,
+           mercadopago_refund_id, requested_by_type, requested_by_id, processed_at
+         ) VALUES (?,?,?,?,'succeeded','stripe',?,NULL,'system',NULL,NOW())`,
+        [opts.paymentId, delta, pay.currency || "MXN", opts.reason.slice(0, 500), opts.stripeRefundId],
+      );
+    }
+    await conn.query<ResultSetHeader>(
+      "UPDATE payments SET status = 'partially_refunded' WHERE id = ? AND status = 'succeeded'",
+      [opts.paymentId],
+    );
+    await conn.commit();
+  } catch (e) {
+    await conn.rollback().catch(() => {});
+    throw e;
+  } finally {
+    conn.release();
+  }
+}
+
 async function applyExternalPaymentReversal(opts: {
   paymentId: number;
   provider: "stripe" | "mercadopago";
@@ -3975,6 +4036,8 @@ async function applyExternalPaymentReversal(opts: {
       await conn.rollback();
       return false;
     }
+    // After a partial refund only the rest is new money back, so the refunds never exceed the charge.
+    const alreadyRefunded = await sumSucceededRefunds(conn, opts.paymentId);
     await conn.query<ResultSetHeader>(
       `INSERT INTO payment_refunds (
          payment_id, amount_cents, currency, reason, status, provider, stripe_refund_id,
@@ -3982,7 +4045,7 @@ async function applyExternalPaymentReversal(opts: {
        ) VALUES (?,?,?,?,'succeeded',?,?,NULL,'system',NULL,NOW())`,
       [
         opts.paymentId,
-        Number(pay.amount_cents) || 0,
+        Math.max(0, (Number(pay.amount_cents) || 0) - alreadyRefunded),
         pay.currency || "MXN",
         opts.refundReason.slice(0, 500),
         opts.provider,
@@ -14573,10 +14636,12 @@ async function handleStripeChargeRefunded(charge: Stripe.Charge): Promise<void> 
     });
     if (applied) console.error("[stripe:webhook] external full refund mirrored", { paymentId: pay.id, chargeId: charge.id });
   } else if (charge.amount_refunded > 0) {
-    await pool.query<ResultSetHeader>(
-      "UPDATE payments SET status = 'partially_refunded' WHERE id = ? AND status = 'succeeded'",
-      [pay.id],
-    );
+    await applyExternalPartialRefund({
+      paymentId: pay.id,
+      amountRefundedTotal: charge.amount_refunded,
+      stripeRefundId: charge.refunds?.data?.[0]?.id ?? null,
+      reason: `stripe_webhook:charge.refunded:${charge.id}`,
+    });
   }
 }
 

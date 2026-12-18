@@ -2549,7 +2549,12 @@
           "purchaser_email": "Purchaser email",
           "managed": "Managed participant",
           "claim_pending": "Claim pending",
-          "created_at": "Registered at"
+          "created_at": "Registered at",
+          "paid_mxn": "Paid (MXN)",
+          "refunded_mxn": "Refunded (MXN)",
+          "triboo_fee_mxn": "Triboo fee (MXN)",
+          "processor_fee_mxn": "Processing fee (MXN)",
+          "net_mxn": "Net to you (MXN)"
         }
       },
       "bulkBibTitle": "Bulk bib import",
@@ -2635,7 +2640,24 @@
       "athleteEmailShort": "Email",
       "category": "Category",
       "selectEvent": "Select an event",
-      "waiverWaived": "Waive waiver signature"
+      "waiverWaived": "Waive waiver signature",
+      "money": {
+        "paid": "Paid",
+        "net": "Net to you",
+        "refunded": "Refunded",
+        "fees": "Fees",
+        "tribooFee": "Triboo fee",
+        "processorFee": "Processing fee",
+        "free": "Free",
+        "unpaid": "Not paid",
+        "state": {
+          "refunded": "Refunded",
+          "partially_refunded": "Partially refunded"
+        },
+        "breakdownHint": "Processing fees are not returned on refunds. Group orders split the single charge between runners.",
+        "totalsLabel_one": "Total for {{count}} registration in this filter",
+        "totalsLabel_other": "Total for {{count}} registrations in this filter"
+      }
     },
     "finance": {
       "title": "Payments",
