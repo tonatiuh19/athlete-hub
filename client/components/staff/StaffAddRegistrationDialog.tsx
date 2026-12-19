@@ -27,6 +27,7 @@ import { formatPriceMxn } from "@/utils/eventFormat";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { createStaffRegistration, fetchStaffEventDetail } from "@/store/slices/staffPortalSlice";
 import {
+  normalizeApiDateOnly,
   SELECTABLE_ATHLETE_GENDERS,
   type SelectableAthleteGender,
   type StaffEventCategory,
@@ -34,6 +35,7 @@ import {
   type StaffRole,
 } from "@shared/api";
 import { canOrganizerEditEvents, canOrganizerRecordManualSale } from "@/utils/staffNav";
+import { isMinorOnReferenceDate } from "@shared/groupCheckout";
 
 
 interface StaffAddRegistrationDialogProps {
@@ -91,6 +93,13 @@ export default function StaffAddRegistrationDialog({
     }
   }, [open]);
 
+  const eventStartDate =
+    eventDetail?.event && (resolvedEventId == null || Number(eventDetail.event.id) === resolvedEventId)
+      ? normalizeApiDateOnly(eventDetail.event.start_date)
+      : null;
+  const guestIsMinorOn = (dob: string) =>
+    Boolean(dob && eventStartDate) && isMinorOnReferenceDate(dob, eventStartDate ?? "");
+
   const formik = useFormik({
     initialValues: {
       athlete_email: "",
@@ -108,9 +117,14 @@ export default function StaffAddRegistrationDialog({
       bib_number: "",
     },
     validationSchema: Yup.object({
+      // Runners managed by the buyer (minor or ticked) don't need an email of their own.
       athlete_email: Yup.string()
         .email(t("common.invalidEmail"))
-        .required(t("common.required")),
+        .test("required-unless-managed", t("common.required"), function (value) {
+          const v = this.parent as { create_guest: boolean; managed_by_purchaser: boolean; guest_date_of_birth: string };
+          if (value?.trim()) return true;
+          return v.create_guest && (v.managed_by_purchaser || guestIsMinorOn(v.guest_date_of_birth));
+        }),
       event_category_id: Yup.string().required(t("common.required")),
       // New guests need M/F like every registration (categories, awards, shirt cuts).
       guest_gender: Yup.string().when("create_guest", {
@@ -126,7 +140,7 @@ export default function StaffAddRegistrationDialog({
           eventId: resolvedEventId,
           role,
           body: {
-            athlete_email: values.athlete_email.trim(),
+            athlete_email: values.athlete_email.trim() || undefined,
             event_category_id: Number(values.event_category_id),
             comp: values.manual_sale || manualSaleOnly ? false : values.comp,
             manual_sale: values.manual_sale || manualSaleOnly || undefined,
@@ -150,11 +164,21 @@ export default function StaffAddRegistrationDialog({
     },
   });
 
+  const guestIsMinor = formik.values.create_guest && guestIsMinorOn(formik.values.guest_date_of_birth);
+  const guestManaged = formik.values.create_guest && (formik.values.managed_by_purchaser || guestIsMinor);
+  // Buyer's own email can't identify another runner (server enforces; warn here first).
+  const runnerEmailIsBuyer =
+    formik.values.create_guest &&
+    !guestManaged &&
+    Boolean(formik.values.athlete_email.trim()) &&
+    formik.values.athlete_email.trim().toLowerCase() ===
+      formik.values.purchaser_email.trim().toLowerCase();
   const activeCategories = resolvedCategories.filter((c) => c.is_active);
   const canSubmit =
     resolvedEventId != null &&
     activeCategories.length > 0 &&
     !creatingStaffRegistration &&
+    !runnerEmailIsBuyer &&
     (!eventDetail?.event?.requires_waiver ||
       eventDetail.event.requires_waiver === 0 ||
       formik.values.waiver_waived);
@@ -197,15 +221,33 @@ export default function StaffAddRegistrationDialog({
             </div>
           ) : null}
           <div className="space-y-2">
-            <Label htmlFor="athlete_email">{t("staffPortal.team.fieldEmail")}</Label>
+            <Label htmlFor="athlete_email">
+              {guestManaged
+                ? t("staffPortal.registrations.runnerEmailOptional")
+                : t("staffPortal.team.fieldEmail")}
+            </Label>
             <Input
               id="athlete_email"
               type="email"
-              aria-invalid={Boolean(formik.touched.athlete_email && formik.errors.athlete_email) || undefined}
+              aria-invalid={
+                Boolean(formik.touched.athlete_email && formik.errors.athlete_email) ||
+                runnerEmailIsBuyer ||
+                undefined
+              }
               {...formik.getFieldProps("athlete_email")}
             />
             {formik.touched.athlete_email && formik.errors.athlete_email ? (
               <p className="text-xs text-destructive">{formik.errors.athlete_email}</p>
+            ) : runnerEmailIsBuyer ? (
+              <p role="alert" className="text-xs text-destructive">
+                {t("staffPortal.registrations.runnerEmailIsBuyer")}
+              </p>
+            ) : formik.values.create_guest ? (
+              <p className="text-xs text-muted-foreground">
+                {guestManaged
+                  ? t("staffPortal.registrations.runnerEmailManagedHint")
+                  : t("staffPortal.registrations.runnerEmailOwnHint")}
+              </p>
             ) : null}
           </div>
           <div className="flex items-center gap-2 text-sm">
@@ -248,12 +290,18 @@ export default function StaffAddRegistrationDialog({
               <div className="flex items-start gap-2 text-sm sm:col-span-2">
                 <Checkbox
                   id="manual-guest-managed"
-                  checked={formik.values.managed_by_purchaser}
+                  checked={guestManaged}
+                  disabled={guestIsMinor}
                   onCheckedChange={(v) => formik.setFieldValue("managed_by_purchaser", Boolean(v))}
                   className="mt-0.5"
                 />
                 <Label htmlFor="manual-guest-managed" className="font-normal leading-snug">
                   {t("staffPortal.registrations.managedByPurchaser")}
+                  <span className="mt-0.5 block text-xs text-muted-foreground">
+                    {guestIsMinor
+                      ? t("staffPortal.registrations.managedMinorHint")
+                      : t("staffPortal.registrations.managedByPurchaserHint")}
+                  </span>
                 </Label>
               </div>
               <div className="space-y-2 sm:col-span-2">

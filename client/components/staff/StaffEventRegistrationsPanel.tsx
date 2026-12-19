@@ -29,6 +29,7 @@ import {
   RegistrationNetCell,
   RegistrationPaidCell,
 } from "@/components/staff/registrations/RegistrationMoney";
+import { displayAthleteEmail } from "@/utils/athleteEmailDisplay";
 
 interface StaffEventRegistrationsPanelProps {
   eventId: number;
@@ -159,7 +160,7 @@ export default function StaffEventRegistrationsPanel({
             <div className="font-medium">
               {r.athlete_first_name} {r.athlete_last_name}
             </div>
-            <div className="text-xs text-muted-foreground">{r.athlete_email || "—"}</div>
+            <div className="text-xs text-muted-foreground">{displayAthleteEmail(r.athlete_email, t)}</div>
           </div>
         ),
       },

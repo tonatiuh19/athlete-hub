@@ -3,6 +3,7 @@ import { SectionShell } from "@/components/staff/event-edit/primitives";
 import { StaffTableSkeleton } from "@/components/staff/skeletons/StaffSkeletons";
 import { Button } from "@/components/ui/button";
 import type { StaffWaitlistEntry } from "@shared/api";
+import { displayAthleteEmail } from "@/utils/athleteEmailDisplay";
 
 export type EventEditWaitlistTranslate = (
   key: string,
@@ -52,7 +53,7 @@ export default function EventEditWaitlistSection({
                 <p className="text-sm font-medium leading-tight">
                   {entry.athlete_first_name} {entry.athlete_last_name}
                 </p>
-                <p className="text-[11px] text-muted-foreground">{entry.athlete_email}</p>
+                <p className="text-[11px] text-muted-foreground">{displayAthleteEmail(entry.athlete_email, t, "")}</p>
                 <p className="text-[11px] text-muted-foreground mt-0.5">
                   {entry.category_name} · #{entry.position} ·{" "}
                   {t(`staffPortal.eventEdit.waitlistStatus.${entry.status}`, {

@@ -43,6 +43,7 @@ import { getDateFnsLocale, getNumberLocale } from "@/utils/dateLocale";
 import { isStaffPaymentRefundable } from "@/utils/staffNav";
 import type { StaffRole } from "@shared/api";
 import { formatMoneyCents } from "@/utils/eventFormat";
+import { displayAthleteEmail } from "@/utils/athleteEmailDisplay";
 
 interface StaffRegistrationDetailSheetProps {
   eventId: number;
@@ -195,7 +196,7 @@ export default function StaffRegistrationDetailSheet({
     if (resendRegistrationConfirmation.fulfilled.match(result)) {
       toast({
         title: t("staffPortal.registrations.resendSuccess", {
-          email: result.payload.email ?? reg.athlete_email ?? "",
+          email: displayAthleteEmail(result.payload.email ?? reg.athlete_email, t, ""),
         }),
       });
       return;
@@ -240,7 +241,7 @@ export default function StaffRegistrationDetailSheet({
                 <h3 className="text-lg font-semibold">
                   {reg.athlete_first_name} {reg.athlete_last_name}
                 </h3>
-                <p className="text-sm text-muted-foreground">{reg.athlete_email}</p>
+                <p className="text-sm text-muted-foreground">{displayAthleteEmail(reg.athlete_email, t, "")}</p>
                 {reg.athlete_phone ? (
                   <p className="text-xs text-muted-foreground mt-0.5">{reg.athlete_phone}</p>
                 ) : null}

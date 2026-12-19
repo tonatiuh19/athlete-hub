@@ -87,7 +87,8 @@ export interface GroupRegistrationConfirmRegistration {
   total_cents: number;
   category_name: string;
   participant_label: string;
-  participant_email: string;
+  /** null for runners managed by the buyer (no inbox of their own). */
+  participant_email: string | null;
   guest_claim_token?: string | null;
   /** Purchaser should keep QR (minor / managed / unclaimed guest) */
   wallet_held_by_purchaser?: boolean;

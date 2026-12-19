@@ -2608,7 +2608,7 @@
       "guestFirstName": "First name",
       "guestLastName": "Last name",
       "guestDob": "Date of birth",
-      "managedByPurchaser": "Managed participant (minor / no claim)",
+      "managedByPurchaser": "Buyer manages this registration",
       "modeComp": "Comp / free entry",
       "modePaid": "Paid manual sale",
       "athleteEmail": "Athlete email",
@@ -2657,6 +2657,22 @@
         "breakdownHint": "Processing fees are not returned on refunds. Group orders split the single charge between runners.",
         "totalsLabel_one": "Total for {{count}} registration in this filter",
         "totalsLabel_other": "Total for {{count}} registrations in this filter"
+      },
+      "managedByPurchaserHint": "For minors or people without their own email. The buyer gets their QR.",
+      "managedMinorHint": "They’re a minor: the buyer manages their registration.",
+      "managedByBuyerEmail": "Managed by the buyer",
+      "runnerEmailOptional": "Runner’s email (optional)",
+      "runnerEmailOwnHint": "Must be the runner’s own email. If they already have an account with the same name and birth date, that account is used.",
+      "runnerEmailManagedHint": "The buyer will get their QR. Add the runner’s email only if it’s theirs.",
+      "runnerEmailIsBuyer": "That’s the buyer’s email. Use the runner’s email or choose \"Buyer manages this registration\".",
+      "errors": {
+        "guestEmailIsPurchaser": "That email is the buyer’s. Use the runner’s email or choose \"Buyer manages this registration\".",
+        "guestEmailBelongsToOtherPerson": "That email belongs to another person’s account (different name or birth date). Use the runner’s email or choose \"Buyer manages this registration\".",
+        "guestEmailUnavailable": "That email belongs to a suspended or removed account. Use another email or choose \"Buyer manages this registration\".",
+        "guestEmailRequired": "Runner email missing, or choose \"Buyer manages this registration\".",
+        "purchaserRequired": "Enter the buyer’s email (with a Triboo account) for managed or minor registrations.",
+        "participantAlreadyRegistered": "This runner is already registered for the event.",
+        "athleteNotFound": "No account with that email. Tick \"Create guest athlete\" to register them."
       }
     },
     "finance": {
@@ -4510,8 +4526,8 @@
     "resultSuccessTitle": "Group registration confirmed!",
     "resultSuccessHint": "Confirmation emails were sent to each participant. Your receipt was sent to {{email}}.",
     "resultFailedTitle": "Payment could not be completed",
-    "managedByPurchaser": "Managed by me (no claim email — use for kids or dependents)",
-    "managedByPurchaserHint": "They enter with your QR wallet. No Triboo account required.",
+    "managedByPurchaser": "I manage this registration",
+    "managedByPurchaserHint": "For minors or people without their own email. You get their QR and notices; they don’t need a Triboo account.",
     "resultWalletTitle": "Pass wallet",
     "resultWalletHint": "Keep these QRs for anyone who will not claim their own account.",
     "stepAccount": "Account",
@@ -4547,6 +4563,20 @@
     "categorySoldOut": "{{category}} doesn't have enough spots left for everyone in your order. Pick another category or remove someone from it.",
     "distanceConfirm": {
       "label": "I confirm each person's distance is correct"
+    },
+    "managedMinorHint": "They’re a minor: you manage their registration and get their QR.",
+    "guestEmail": "Runner’s email",
+    "guestEmailOptional": "Runner’s email (optional)",
+    "guestEmailOwnHint": "Must be the runner’s own email: they’ll get their QR there and can claim the registration.",
+    "guestEmailManagedHint": "You’ll get their QR. Add the runner’s own email if they have one.",
+    "guestEmailIsYours": "This is your email. Use the runner’s email or choose \"I manage this registration\".",
+    "errors": {
+      "guestEmailIsPurchaser": "{{name}}: that email is yours. Use the runner’s email or choose \"I manage this registration\".",
+      "guestEmailBelongsToOtherPerson": "{{name}}: that email belongs to another person’s account. Use the runner’s email or choose \"I manage this registration\".",
+      "guestEmailUnavailable": "{{name}}: that email can’t be used. Use another email or choose \"I manage this registration\".",
+      "guestEmailRequired": "{{name}}: email missing. Add it or choose \"I manage this registration\".",
+      "participantAlreadyRegistered": "{{name}} is already registered for this event.",
+      "fixParticipant": "Fix {{name}}’s details"
     }
   },
   "registrationWizard": {

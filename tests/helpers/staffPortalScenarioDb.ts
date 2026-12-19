@@ -807,7 +807,8 @@ export class StaffPortalScenarioDb {
       return [this.categories.filter((c) => c.event_id === Number(params[0])), []];
     }
     if (q.includes("/* event_change:registrants */")) {
-      const eventId = Number(params[0]);
+      // Last param (the first ones are the managed-runner email patterns).
+      const eventId = Number(params[params.length - 1]);
       return [
         this.changeRegistrants
           .filter((r) => r.event_id === eventId)

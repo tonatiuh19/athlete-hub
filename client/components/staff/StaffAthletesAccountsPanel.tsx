@@ -12,6 +12,7 @@ import { fetchAdminAthleteDetail, fetchAdminAthletes } from "@/store/slices/staf
 import { useGridListState } from "@/hooks/useGridListState";
 import { getDateFnsLocale } from "@/utils/dateLocale";
 import type { AdminAthleteRow } from "@shared/api";
+import { displayAthleteEmail } from "@/utils/athleteEmailDisplay";
 
 export default function StaffAthletesAccountsPanel() {
   const { t, i18n } = useTranslation();
@@ -62,7 +63,7 @@ export default function StaffAthletesAccountsPanel() {
         sortable: true,
         render: (a) => (
           <div className="text-muted-foreground">
-            <div>{a.email || "—"}</div>
+            <div>{displayAthleteEmail(a.email, t)}</div>
             {a.phone ? <div className="text-xs">{a.phone}</div> : null}
           </div>
         ),

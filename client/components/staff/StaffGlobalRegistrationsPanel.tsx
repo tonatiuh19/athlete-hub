@@ -34,6 +34,7 @@ import {
   RegistrationNetCell,
   RegistrationPaidCell,
 } from "@/components/staff/registrations/RegistrationMoney";
+import { displayAthleteEmail } from "@/utils/athleteEmailDisplay";
 
 interface StaffGlobalRegistrationsPanelProps {
   role: StaffRole;
@@ -137,7 +138,7 @@ export default function StaffGlobalRegistrationsPanel({
         r.registration_number,
         r.bib_number ?? "",
         `${r.athlete_first_name} ${r.athlete_last_name}`,
-        r.athlete_email ?? "",
+        displayAthleteEmail(r.athlete_email, t, ""),
         r.event_title,
         r.category_name,
         r.status,
@@ -207,7 +208,7 @@ export default function StaffGlobalRegistrationsPanel({
             <div className="font-medium">
               {r.athlete_first_name} {r.athlete_last_name}
             </div>
-            <div className="text-xs text-muted-foreground">{r.athlete_email || "—"}</div>
+            <div className="text-xs text-muted-foreground">{displayAthleteEmail(r.athlete_email, t)}</div>
             {r.is_managed_participant || r.guest_claim_pending ? (
               <div className="flex flex-wrap gap-1 mt-1">
                 {r.is_managed_participant ? (

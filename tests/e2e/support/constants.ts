@@ -99,4 +99,11 @@ export interface E2EDistanceState {
   single: E2EDistanceEvent;
   /** Per Playwright project: single-checkout athlete, group buyer, buyer's friend (account participant). */
   athletes: Record<"desktop" | "mobile", Record<"single" | "buyer" | "friend", E2EDistanceAthlete>>;
+  /**
+   * Runner identity specs (group-guest-identity.e2e.ts): per project, a group buyer and an existing
+   * account of ANOTHER person ("Otra Persona", 1985-07-20) whose email a buyer might type for a runner.
+   * Managed runners get internal `runner+…@managed.triboosport.invalid` profiles: their last name
+   * carries `E2E<runId>` so teardown can sweep them.
+   */
+  identity?: Record<"desktop" | "mobile", Record<"buyer" | "other", E2EDistanceAthlete>>;
 }

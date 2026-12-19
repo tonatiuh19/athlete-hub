@@ -1,5 +1,5 @@
 import type { FeeContext } from "@shared/feePlans";
-import { ChevronRight, Mail, UserRound } from "lucide-react";
+import { AlertTriangle, ChevronRight, Mail, UserRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   isSelectableAthleteGender,
@@ -9,7 +9,11 @@ import {
   type FeePresentation,
   type GroupGuestParticipant,
 } from "@shared/api";
-import { isPlausibleEmail } from "@shared/groupCheckout";
+import {
+  isMinorOnReferenceDate,
+  isPlausibleEmail,
+  normalizeParticipantEmail,
+} from "@shared/groupCheckout";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import DatePickerField from "@/components/ui/date-picker-field";
@@ -82,14 +86,29 @@ export default function GroupParticipantProfileStep({
     : { eligible: true as const };
   const ineligibleReason = "reason" in eligibility ? eligibility.reason : null;
 
+  // Minors are always managed by the buyer; adults when the buyer ticks "I manage this registration".
+  const guestIsMinor =
+    p.participantType === "guest" &&
+    Boolean(guest.dateOfBirth) &&
+    isMinorOnReferenceDate(guest.dateOfBirth, eventStartDate);
+  const guestManaged = guestIsMinor || Boolean(p.managedByPurchaser);
   const guestEmailInvalid = Boolean(guest.email.trim()) && !isPlausibleEmail(guest.email);
+  // The buyer's own email can't identify another runner (their ticket would land on the buyer's
+  // account). The server enforces this too; here we warn before they move on.
+  const guestEmailIsBuyer =
+    p.participantType === "guest" &&
+    !guestManaged &&
+    Boolean(guest.email.trim()) &&
+    Boolean(user?.email) &&
+    normalizeParticipantEmail(guest.email) === normalizeParticipantEmail(user?.email ?? "");
   const accountEmailInvalid =
     Boolean(p.accountEmail?.trim()) && !isPlausibleEmail(p.accountEmail ?? "");
   const guestComplete =
     p.participantType !== "guest" ||
     (Boolean(guest.firstName.trim()) &&
       Boolean(guest.lastName.trim()) &&
-      isPlausibleEmail(guest.email) &&
+      (guestManaged ? !guestEmailInvalid : isPlausibleEmail(guest.email)) &&
+      !guestEmailIsBuyer &&
       Boolean(guest.dateOfBirth) &&
       isSelectableAthleteGender(guest.gender));
   const accountComplete =
@@ -176,7 +195,9 @@ export default function GroupParticipantProfileStep({
                 </div>
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor={id("email")}>{t("common.email")}</Label>
+                <Label htmlFor={id("email")}>
+                  {guestManaged ? t("groupRegistration.guestEmailOptional") : t("groupRegistration.guestEmail")}
+                </Label>
                 <Input
                   id={id("email")}
                   type="email"
@@ -184,14 +205,35 @@ export default function GroupParticipantProfileStep({
                   className="h-11"
                   value={guest.email}
                   onChange={(e) => setGuest({ email: e.target.value })}
-                  aria-invalid={guestEmailInvalid || undefined}
-                  aria-describedby={guestEmailInvalid ? id("email-error") : undefined}
+                  aria-invalid={guestEmailInvalid || guestEmailIsBuyer || undefined}
+                  aria-describedby={
+                    guestEmailInvalid
+                      ? id("email-error")
+                      : guestEmailIsBuyer
+                        ? id("email-is-buyer")
+                        : id("email-hint")
+                  }
                 />
                 {guestEmailInvalid ? (
                   <p id={id("email-error")} className="text-xs text-destructive">
                     {t("common.invalidEmail")}
                   </p>
-                ) : null}
+                ) : guestEmailIsBuyer ? (
+                  <p
+                    id={id("email-is-buyer")}
+                    role="alert"
+                    className="flex items-start gap-1.5 text-xs text-destructive"
+                  >
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <span>{t("groupRegistration.guestEmailIsYours")}</span>
+                  </p>
+                ) : (
+                  <p id={id("email-hint")} className="text-xs text-muted-foreground">
+                    {guestManaged
+                      ? t("groupRegistration.guestEmailManagedHint")
+                      : t("groupRegistration.guestEmailOwnHint")}
+                  </p>
+                )}
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
@@ -230,7 +272,8 @@ export default function GroupParticipantProfileStep({
               <div className="flex items-start gap-3 rounded-xl border border-border bg-card/60 p-3">
                 <Checkbox
                   id={id("managed")}
-                  checked={Boolean(p.managedByPurchaser)}
+                  checked={guestManaged}
+                  disabled={guestIsMinor}
                   onCheckedChange={(v) => onChange({ managedByPurchaser: v === true })}
                   className="mt-0.5"
                 />
@@ -239,7 +282,9 @@ export default function GroupParticipantProfileStep({
                     {t("groupRegistration.managedByPurchaser")}
                   </span>
                   <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
-                    {t("groupRegistration.managedByPurchaserHint")}
+                    {guestIsMinor
+                      ? t("groupRegistration.managedMinorHint")
+                      : t("groupRegistration.managedByPurchaserHint")}
                   </span>
                 </Label>
               </div>

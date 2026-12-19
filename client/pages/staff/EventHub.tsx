@@ -51,6 +51,7 @@ import type { StaffRole } from "@shared/api";
 import { cn } from "@/lib/utils";
 import EventOverviewDashboard from "@/components/staff/event-console/EventOverviewDashboard";
 import EventOverviewSkeleton from "@/components/staff/event-console/EventOverviewSkeleton";
+import { displayAthleteEmail } from "@/utils/athleteEmailDisplay";
 
 const simulationsEnabled = isStaffSimulationsEnabled();
 const OPS_TABS = new Set(["registrations", "waitlist", "checkin"]);
@@ -192,7 +193,7 @@ export default function StaffEventHub() {
                   {entry.athlete_first_name} {entry.athlete_last_name}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {entry.athlete_email}
+                  {displayAthleteEmail(entry.athlete_email, t, "")}
                 </p>
                 <p className="text-xs text-muted-foreground mt-1">
                   {entry.category_name} · #{entry.position} ·{" "}

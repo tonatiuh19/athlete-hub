@@ -309,7 +309,28 @@ async function seedDistance(
     }
     athletes[project] = row;
   }
-  return { multi, single, athletes };
+  const identity = {} as NonNullable<E2EDistanceState["identity"]>;
+  for (const project of ["desktop", "mobile"] as const) {
+    const row = {} as NonNullable<E2EDistanceState["identity"]>["desktop"];
+    for (const [key, first, last, dob] of [
+      ["buyer", "E2E", `Comprador ${project}`, "1980-03-10"],
+      ["other", "Otra", `Persona ${project}`, "1985-07-20"],
+    ] as const) {
+      const email = `e2e-ident-${key}-${project}-${runId}@test.local`;
+      const [r] = await pool.query<ResultSetHeader>(
+        `INSERT INTO athletes (public_uuid, email, email_verified_at, first_name, last_name, date_of_birth, gender, country, status)
+         VALUES (?,?,NOW(),?,?,?,'female','MX','active')`,
+        [uuid(), email, first, last, dob],
+      );
+      row[key] = {
+        id: r.insertId,
+        email,
+        token: await createSession("athlete", r.insertId, email, "127.0.0.1", E2E_USER_AGENT),
+      };
+    }
+    identity[project] = row;
+  }
+  return { multi, single, athletes, identity };
 }
 
 /** Paid organizer + event + one athlete per paid scenario (see E2EPaidState). */

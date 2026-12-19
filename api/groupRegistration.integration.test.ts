@@ -3,6 +3,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import request from "supertest";
 import { seeds } from "../tests/helpers/scenarioDb";
+import { getCapturedTestEmails } from "./testHooks";
 import {
   mountRegistrationScenario,
   setRegistrationScenarioAuth,
@@ -591,5 +592,151 @@ describe("HTTP smoke: group registration checkout & claim", () => {
     expect(guest.guest_claim_token).toBeFalsy();
     expect(guest.is_managed_participant).toBe(true);
     expect(guest.wallet_held_by_purchaser).toBe(true);
+  });
+  describe("runner identity (buyer's / another person's email)", () => {
+    const misael = {
+      lineId: "misael",
+      participantType: "guest" as const,
+      categoryId: SCENARIO.categoryId,
+      fieldValues: {},
+      guest: {
+        firstName: "MISAEL",
+        lastName: "SANTIZ LOPEZ",
+        email: "athlete@test.local", // the buyer's own email (REG-2626267-00021)
+        dateOfBirth: "1968-12-02",
+        gender: "male",
+      },
+    };
+    const checkout = (app: unknown, authHeader: string, key: string, lineItems: unknown[]) =>
+      request(app as Parameters<typeof request>[0])
+        .post(`/api/events/${SCENARIO.slug}/register/checkout`)
+        .set("Authorization", authHeader)
+        .send({ idempotencyKey: key, lineItems });
+
+    it("blocks the buyer's own email for another runner (409 + code + lineId), creates nothing", async () => {
+      const { app, db, authHeader } = await mountRegistrationScenario(seeds.groupFreeOpen());
+      const before = db.extraAthletes.size;
+      const res = await checkout(app, authHeader, "ident-buyer-email", [misael]);
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe("guest_email_is_purchaser");
+      expect(res.body.lineId).toBe("misael");
+      expect(res.body.participant).toBe("MISAEL SANTIZ LOPEZ");
+      expect(db.extraAthletes.size).toBe(before);
+      expect(db.registrations).toHaveLength(0);
+    });
+
+    it("buyer's email + 'I manage this registration' → separate managed runner, buyer holds QR, no mail to the internal address", async () => {
+      const { app, db, authHeader } = await mountRegistrationScenario(seeds.groupFreeOpen());
+      const res = await checkout(app, authHeader, "ident-buyer-managed", [
+        { ...misael, managedByPurchaser: true },
+      ]);
+      expect(res.status).toBe(200);
+      const confirm = await request(app)
+        .post(`/api/events/${SCENARIO.slug}/register/confirm`)
+        .set("Authorization", authHeader)
+        .send({ paymentPublicUuid: res.body.paymentPublicUuid });
+      expect(confirm.status).toBe(200);
+      const [reg] = db.registrations;
+      expect(reg.athlete_id).not.toBe(SCENARIO.athleteId);
+      expect(reg.guest_claim_token ?? null).toBeNull();
+      const runner = db.extraAthletes.get(reg.athlete_id)!;
+      expect(runner.email).toMatch(/^runner\+[0-9a-f-]+@managed\.triboosport\.invalid$/);
+      expect(runner.first_name).toBe("MISAEL");
+      const out = confirm.body.order.registrations[0];
+      expect(out.is_managed_participant).toBe(true);
+      expect(out.wallet_held_by_purchaser).toBe(true);
+      expect(getCapturedTestEmails().some((e) => /managed\.triboosport\.invalid/.test(e.to))).toBe(false);
+    });
+
+    it("blocks an email that belongs to another person's account", async () => {
+      const seed = seeds.groupFreeOpen();
+      seed.extraAthletes = [
+        ...(seed.extraAthletes ?? []),
+        { id: 9001, email: "claudia@test.local", first_name: "Claudia", last_name: "Ruiz" },
+      ];
+      const { app, authHeader } = await mountRegistrationScenario(seed);
+      const res = await checkout(app, authHeader, "ident-other", [
+        { ...misael, guest: { ...misael.guest, email: "claudia@test.local" } },
+      ]);
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe("guest_email_belongs_to_other_person");
+      expect(res.body.lineId).toBe("misael");
+    });
+
+    it("links the runner's own existing account (same name + birth date)", async () => {
+      const seed = seeds.groupFreeOpen();
+      seed.extraAthletes = [
+        ...(seed.extraAthletes ?? []),
+        { id: 9002, email: "misael@test.local", first_name: "Misael santiz Lopez", last_name: "Santiz" },
+      ];
+      const { app, db, authHeader } = await mountRegistrationScenario(seed);
+      db.athleteProfiles.set(9002, { date_of_birth: "1968-12-02", gender: "male" });
+      const res = await checkout(app, authHeader, "ident-own", [
+        { ...misael, guest: { ...misael.guest, email: "misael@test.local" } },
+      ]);
+      expect(res.status).toBe(200);
+      const confirm = await request(app)
+        .post(`/api/events/${SCENARIO.slug}/register/confirm`)
+        .set("Authorization", authHeader)
+        .send({ paymentPublicUuid: res.body.paymentPublicUuid });
+      expect(confirm.status).toBe(200);
+      expect(db.registrations[0].athlete_id).toBe(9002);
+    });
+
+    it("a runner with no email needs 'I manage this registration'; minors don't", async () => {
+      const { app, authHeader } = await mountRegistrationScenario(seeds.groupFreeOpen());
+      const noEmail = { ...misael, guest: { ...misael.guest, email: "" } };
+      const blocked = await checkout(app, authHeader, "ident-no-email", [noEmail]);
+      expect(blocked.status).toBe(400);
+      expect(blocked.body.code).toBe("guest_email_required");
+
+      const kid = await checkout(app, authHeader, "ident-kid-no-email", [
+        {
+          ...noEmail,
+          lineId: "kid",
+          guest: { ...noEmail.guest, firstName: "Kid", lastName: "Runner", dateOfBirth: "2015-01-15" },
+          guardianRelationship: "Parent",
+        },
+      ]);
+      expect(kid.status).toBe(200);
+    });
+
+    it("a minor typed with the parent's (buyer's) email gets their own managed profile", async () => {
+      const { app, db, authHeader } = await mountRegistrationScenario(seeds.groupFreeOpen());
+      const res = await checkout(app, authHeader, "ident-kid-parent-email", [
+        { lineId: "self", participantType: "self", categoryId: SCENARIO.categoryId, fieldValues: {} },
+        {
+          ...misael,
+          lineId: "kid",
+          guest: { ...misael.guest, firstName: "Kid", lastName: "Runner", dateOfBirth: "2015-01-15" },
+          guardianRelationship: "Parent",
+        },
+      ]);
+      expect(res.status).toBe(200);
+      const confirm = await request(app)
+        .post(`/api/events/${SCENARIO.slug}/register/confirm`)
+        .set("Authorization", authHeader)
+        .send({ paymentPublicUuid: res.body.paymentPublicUuid });
+      expect(confirm.status).toBe(200);
+      const ids = db.registrations.map((r) => r.athlete_id);
+      expect(ids).toContain(SCENARIO.athleteId);
+      expect(new Set(ids).size).toBe(2);
+      expect(db.registrations.every((r) => !r.guest_claim_token)).toBe(true);
+    });
+
+    it("the same typed email on two runners is reported as a duplicate", async () => {
+      const { app, authHeader } = await mountRegistrationScenario(seeds.groupFreeOpen());
+      const res = await checkout(app, authHeader, "ident-dup", [
+        { ...misael, lineId: "a", guest: { ...misael.guest, email: "same@test.local" } },
+        {
+          ...misael,
+          lineId: "b",
+          guest: { ...misael.guest, firstName: "Ana", email: "SAME@test.local " },
+        },
+      ]);
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe("duplicate_participant");
+      expect(res.body.lineId).toBe("b");
+    });
   });
 });

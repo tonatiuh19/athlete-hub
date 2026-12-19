@@ -33,6 +33,7 @@ const MONEY_COLUMN_IDS = new Set([
   "core.net_mxn",
 ]);
 import { storedUtcToEventWall } from "../shared/checkInWindow.js";
+import { isManagedParticipantEmail } from "../shared/participantIdentity.js";
 
 export type RegistrationExportLocale = "es" | "en";
 
@@ -143,7 +144,10 @@ function coreCell(key: string, row: RowDataPacket, locale: RegistrationExportLoc
     case "last_name":
       return String(row.athlete_last_name ?? "");
     case "email":
-      return row.athlete_email != null ? String(row.athlete_email) : "";
+      // Runners managed by the buyer have an internal address — the buyer's email column applies.
+      return row.athlete_email != null && !isManagedParticipantEmail(String(row.athlete_email))
+        ? String(row.athlete_email)
+        : "";
     case "phone":
       return row.athlete_phone != null ? String(row.athlete_phone) : "";
     case "date_of_birth":

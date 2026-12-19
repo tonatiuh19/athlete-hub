@@ -2608,7 +2608,7 @@
       "guestFirstName": "Nombre",
       "guestLastName": "Apellido",
       "guestDob": "Fecha de nacimiento",
-      "managedByPurchaser": "Participante gestionado (menor / sin reclamar)",
+      "managedByPurchaser": "El comprador administra su inscripción",
       "modeComp": "Cortesía / entrada gratis",
       "modePaid": "Venta manual pagada",
       "athleteEmail": "Email del atleta",
@@ -2657,6 +2657,22 @@
         "breakdownHint": "Las comisiones de procesamiento no se devuelven en reembolsos. En pedidos grupales el cobro se reparte entre los corredores.",
         "totalsLabel_one": "Total de {{count}} inscripción con este filtro",
         "totalsLabel_other": "Total de {{count}} inscripciones con este filtro"
+      },
+      "managedByPurchaserHint": "Para menores o personas sin correo propio. El comprador recibe su QR.",
+      "managedMinorHint": "Es menor de edad: el comprador administra su inscripción.",
+      "managedByBuyerEmail": "Administrado por el comprador",
+      "runnerEmailOptional": "Correo del corredor (opcional)",
+      "runnerEmailOwnHint": "Debe ser el correo propio del corredor. Si ya tiene cuenta con el mismo nombre y fecha de nacimiento, se usa esa cuenta.",
+      "runnerEmailManagedHint": "El comprador recibirá su QR. Agrega el correo del corredor solo si es suyo.",
+      "runnerEmailIsBuyer": "Es el correo del comprador. Usa el correo del corredor o marca \"El comprador administra su inscripción\".",
+      "errors": {
+        "guestEmailIsPurchaser": "Ese correo es del comprador. Usa el correo del corredor o marca \"El comprador administra su inscripción\".",
+        "guestEmailBelongsToOtherPerson": "Ese correo pertenece a la cuenta de otra persona (nombre o fecha de nacimiento distintos). Usa el correo del corredor o marca \"El comprador administra su inscripción\".",
+        "guestEmailUnavailable": "Ese correo pertenece a una cuenta suspendida o eliminada. Usa otro correo o marca \"El comprador administra su inscripción\".",
+        "guestEmailRequired": "Falta el correo del corredor, o marca \"El comprador administra su inscripción\".",
+        "purchaserRequired": "Indica el correo del comprador (con cuenta Triboo) para inscripciones administradas o de menores.",
+        "participantAlreadyRegistered": "Este corredor ya está inscrito en el evento.",
+        "athleteNotFound": "No hay una cuenta con ese correo. Marca \"Crear atleta invitado\" para registrarlo."
       }
     },
     "finance": {
@@ -4510,8 +4526,8 @@
     "resultSuccessTitle": "¡Inscripción grupal confirmada!",
     "resultSuccessHint": "Se enviaron correos de confirmación a cada participante. Tu recibo se envió a {{email}}.",
     "resultFailedTitle": "No se pudo completar el pago",
-    "managedByPurchaser": "Gestionado por mí (sin correo de reclamo — para niños o dependientes)",
-    "managedByPurchaserHint": "Entran con tu billetera de QR. No necesitan cuenta Triboo.",
+    "managedByPurchaser": "Yo administro su inscripción",
+    "managedByPurchaserHint": "Para menores o personas sin correo propio. Tú recibes su QR y los avisos; no necesita cuenta Triboo.",
     "resultWalletTitle": "Billetera de pases",
     "resultWalletHint": "Conserva estos QR para quien no reclame su propia cuenta.",
     "stepAccount": "Cuenta",
@@ -4547,6 +4563,20 @@
     "categorySoldOut": "{{category}} ya no tiene lugares para todas las personas de tu pedido. Elige otra categoría o quita a alguien de esa categoría.",
     "distanceConfirm": {
       "label": "Confirmo que la distancia de cada persona es correcta"
+    },
+    "managedMinorHint": "Es menor de edad: tú administras su inscripción y recibes su QR.",
+    "guestEmail": "Correo del corredor",
+    "guestEmailOptional": "Correo del corredor (opcional)",
+    "guestEmailOwnHint": "Debe ser el correo propio del corredor: ahí recibirá su QR y podrá reclamar su inscripción.",
+    "guestEmailManagedHint": "Tú recibirás su QR. Si el corredor tiene correo propio, puedes agregarlo.",
+    "guestEmailIsYours": "Este correo es tuyo. Usa el correo del corredor o marca \"Yo administro su inscripción\".",
+    "errors": {
+      "guestEmailIsPurchaser": "{{name}}: ese correo es tuyo. Usa el correo del corredor o marca \"Yo administro su inscripción\".",
+      "guestEmailBelongsToOtherPerson": "{{name}}: ese correo pertenece a la cuenta de otra persona. Usa el correo del corredor o marca \"Yo administro su inscripción\".",
+      "guestEmailUnavailable": "{{name}}: ese correo no se puede usar. Usa otro correo o marca \"Yo administro su inscripción\".",
+      "guestEmailRequired": "{{name}}: falta el correo. Escríbelo o marca \"Yo administro su inscripción\".",
+      "participantAlreadyRegistered": "{{name}} ya está inscrito en este evento.",
+      "fixParticipant": "Corregir datos de {{name}}"
     }
   },
   "registrationWizard": {

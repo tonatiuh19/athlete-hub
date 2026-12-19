@@ -131,6 +131,7 @@ export default function GroupRegistrationWizard() {
     paymentFailed,
     failureMessage,
     error,
+    errorLineId,
   } = useAppSelector((s) => s.groupRegistration);
   const appliedDiscountCode = useAppSelector(selectGroupAppliedDiscountCode);
   const athleteProfileReady = useEnsureAthleteProfile(open);
@@ -365,6 +366,10 @@ export default function GroupRegistrationWizard() {
     setDistancesConfirmed(false);
   }, [distanceSignature]);
   const distanceBlocked = needsDistanceConfirm && !distancesConfirmed;
+
+  const errorLineIndex = errorLineId
+    ? participants.findIndex((p) => p.lineId === errorLineId)
+    : -1;
 
   const handleStartCheckout = () => {
     if (!eventSlug || distanceBlocked) return;
@@ -670,7 +675,30 @@ export default function GroupRegistrationWizard() {
                   disabled={loadingCheckout}
                 />
               ) : null}
-              {error && <p className="text-sm text-destructive">{error}</p>}
+              {error && errorLineIndex >= 0 ? (
+                <div
+                  role="alert"
+                  className="space-y-2 rounded-xl border border-destructive/40 bg-destructive/5 p-3"
+                >
+                  <p className="text-sm text-destructive">{error}</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setSubStep("profile");
+                      dispatch(setCurrentParticipantIndex(errorLineIndex));
+                      dispatch(setGroupWizardStep("participant"));
+                    }}
+                  >
+                    {t("groupRegistration.errors.fixParticipant", {
+                      name: participantDisplayName(participants[errorLineIndex], errorLineIndex, t),
+                    })}
+                  </Button>
+                </div>
+              ) : error ? (
+                <p className="text-sm text-destructive">{error}</p>
+              ) : null}
               <WizardStickyFooter>
                 <WizardBackButton
                   onClick={() => {

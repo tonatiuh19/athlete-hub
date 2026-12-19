@@ -30,6 +30,9 @@ import {
   assertMemberCanAccessEvent,
   getOrganizerMemberRole,
 } from "./staffPortal.js";
+import { MANAGED_PARTICIPANT_EMAIL_DOMAIN } from "../shared/participantIdentity.js";
+
+const MANAGED_EMAIL_LIKE = `%@${MANAGED_PARTICIPANT_EMAIL_DOMAIN}`;
 
 /**
  * Event notices ("Comunicación"): an organizer writes one message to every confirmed
@@ -209,13 +212,17 @@ function unsubscribeUrl(deps: EventBroadcastDeps, organizerId: number, email: st
 
 async function loadAudience(pool: Pool, eventId: number, organizerId: number) {
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT a.email, a.first_name
+    // Runners managed by the buyer have an internal address (no inbox): the buyer gets the notice
+    // (once — the audience is deduped by email).
+    `SELECT CASE WHEN a.email LIKE ? THEN pa.email ELSE a.email END AS email,
+            CASE WHEN a.email LIKE ? THEN pa.first_name ELSE a.first_name END AS first_name
      FROM registrations r
      JOIN athletes a ON a.id = r.athlete_id AND a.deleted_at IS NULL
+     LEFT JOIN athletes pa ON pa.id = r.purchaser_athlete_id AND pa.deleted_at IS NULL
      WHERE r.event_id = ? AND r.status = 'confirmed' AND r.deleted_at IS NULL
        AND a.email IS NOT NULL AND TRIM(a.email) <> ''
      ORDER BY r.id ASC`,
-    [eventId],
+    [MANAGED_EMAIL_LIKE, MANAGED_EMAIL_LIKE, eventId],
   );
   const [unsubs] = await pool.query<RowDataPacket[]>(
     `SELECT email FROM event_broadcast_unsubscribes WHERE organizer_id = ?`,

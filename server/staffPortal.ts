@@ -76,7 +76,8 @@ import {
   eventEndWallTime,
   parseIncomingEventDateTime,
 } from "../shared/checkInWindow.js";
-import { isMinorOnReferenceDate } from "../shared/groupCheckout.js";
+import { isMinorOnReferenceDate, isPlausibleEmail } from "../shared/groupCheckout.js";
+import { decideGuestIdentity, managedParticipantEmail } from "../shared/participantIdentity.js";
 import {
   categoryWindowOrderError,
   parseCategoryWindowBound,
@@ -257,7 +258,7 @@ export interface StaffPortalDeps {
   deliverRegistrationConfirmedEmail?: (
     registrationId: number,
     opts?: { force?: boolean },
-  ) => Promise<{ sent: boolean; skipped?: boolean; error?: string }>;
+  ) => Promise<{ sent: boolean; skipped?: boolean; error?: string; to?: string }>;
 }
 
 function slugify(text: string): string {
@@ -1891,7 +1892,7 @@ function mountEventHubRoutes(
     deliverRegistrationConfirmedEmail?: (
       registrationId: number,
       opts?: { force?: boolean },
-    ) => Promise<{ sent: boolean; skipped?: boolean; error?: string }>;
+    ) => Promise<{ sent: boolean; skipped?: boolean; error?: string; to?: string }>;
   },
   canMutate?: (
     req: AuthedRequest,
@@ -2343,11 +2344,8 @@ function mountEventHubRoutes(
           code: "email_send_failed",
         });
       }
-      const [[athlete]] = await pool.query<RowDataPacket[]>(
-        `SELECT a.email FROM registrations r JOIN athletes a ON a.id = r.athlete_id WHERE r.id = ? LIMIT 1`,
-        [registrationId],
-      );
-      res.json({ ok: true, sent: true, email: athlete?.email ? String(athlete.email) : null });
+      // The actual recipient: the buyer when the runner is managed (no inbox of their own).
+      res.json({ ok: true, sent: true, email: result.to ?? null });
     },
   );
 
@@ -2649,58 +2647,104 @@ function mountEventHubRoutes(
           : null;
       const managedByPurchaser = Boolean(req.body?.managed_by_purchaser);
 
-      if (!athleteId && athleteEmail) {
-        const [athRows] = await pool.query<RowDataPacket[]>(
-          "SELECT id FROM athletes WHERE email = ? AND deleted_at IS NULL LIMIT 1",
-          [athleteEmail],
+      if (!athleteId && createGuest) {
+        const firstName = String(req.body?.guest_first_name ?? "").trim();
+        const lastName = String(req.body?.guest_last_name ?? "").trim();
+        const dob = String(req.body?.guest_date_of_birth ?? "").trim();
+        const gender = String(req.body?.guest_gender ?? "").trim();
+        if (!firstName || !lastName || !/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
+          return res.status(400).json({
+            error:
+              "guest_first_name, guest_last_name, and guest_date_of_birth (YYYY-MM-DD) required",
+          });
+        }
+        // Same rule as online checkout: categories, awards and shirt cuts need M/F.
+        if (!isSelectableAthleteGender(gender)) {
+          return res.status(400).json({
+            error: "guest_gender must be male or female",
+            code: "guest_gender_required",
+          });
+        }
+        if (athleteEmail && !isPlausibleEmail(athleteEmail)) {
+          return res.status(400).json({ error: "Invalid email", code: "invalid_participant_email" });
+        }
+        const [eventRowForAge] = await pool.query<RowDataPacket[]>(
+          "SELECT start_date FROM events WHERE id = ? LIMIT 1",
+          [eventId],
         );
-        if (athRows.length === 0) {
-          if (!createGuest) {
-            return res.status(404).json({ error: "Athlete not found" });
-          }
-          const firstName = String(req.body?.guest_first_name ?? "").trim();
-          const lastName = String(req.body?.guest_last_name ?? "").trim();
-          const dob = String(req.body?.guest_date_of_birth ?? "").trim();
-          const gender = String(req.body?.guest_gender ?? "").trim();
-          if (!firstName || !lastName || !/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
-            return res.status(400).json({
-              error:
-                "guest_first_name, guest_last_name, and guest_date_of_birth (YYYY-MM-DD) required",
-            });
-          }
-          // Same rule as online checkout: categories, awards and shirt cuts need M/F.
-          if (!isSelectableAthleteGender(gender)) {
-            return res.status(400).json({
-              error: "guest_gender must be male or female",
-              code: "guest_gender_required",
-            });
-          }
-          const [eventRowForAge] = await pool.query<RowDataPacket[]>(
-            "SELECT start_date FROM events WHERE id = ? LIMIT 1",
-            [eventId],
+        const eventStart =
+          normalizeApiDateOnly(eventRowForAge[0]?.start_date) ??
+          new Date().toISOString().slice(0, 10);
+        const isMinor = isMinorOnReferenceDate(dob, eventStart);
+        const isManaged = managedByPurchaser || isMinor;
+        let purchaserEmail: string | null = null;
+        if (purchaserAthleteId == null && req.body?.purchaser_email) {
+          const typedPurchaserEmail = String(req.body.purchaser_email)
+            .trim()
+            .toLowerCase();
+          const [pRows] = await pool.query<RowDataPacket[]>(
+            "SELECT id, email FROM athletes WHERE email = ? AND deleted_at IS NULL LIMIT 1",
+            [typedPurchaserEmail],
           );
-          const eventStart =
-            normalizeApiDateOnly(eventRowForAge[0]?.start_date) ??
-            new Date().toISOString().slice(0, 10);
-          const isMinor = isMinorOnReferenceDate(dob, eventStart);
-          const isManaged = managedByPurchaser || isMinor;
-          if (purchaserAthleteId == null && req.body?.purchaser_email) {
-            const purchaserEmail = String(req.body.purchaser_email)
-              .trim()
-              .toLowerCase();
-            const [pRows] = await pool.query<RowDataPacket[]>(
-              "SELECT id FROM athletes WHERE email = ? AND deleted_at IS NULL LIMIT 1",
-              [purchaserEmail],
-            );
-            if (pRows.length) purchaserAthleteId = Number(pRows[0].id);
+          if (pRows.length) {
+            purchaserAthleteId = Number(pRows[0].id);
+            purchaserEmail = String(pRows[0].email);
           }
-          if (isManaged && purchaserAthleteId == null) {
-            return res.status(400).json({
-              error:
-                "purchaser_email or purchaser_athlete_id required for managed / minor guests",
-              code: "purchaser_required",
-            });
-          }
+        } else if (purchaserAthleteId != null && Number.isFinite(purchaserAthleteId)) {
+          const [pRows] = await pool.query<RowDataPacket[]>(
+            "SELECT email FROM athletes WHERE id = ? AND deleted_at IS NULL LIMIT 1",
+            [purchaserAthleteId],
+          );
+          if (pRows.length) purchaserEmail = String(pRows[0].email);
+        }
+        if (isManaged && purchaserAthleteId == null) {
+          return res.status(400).json({
+            error:
+              "purchaser_email or purchaser_athlete_id required for managed / minor guests",
+            code: "purchaser_required",
+          });
+        }
+
+        const [existingRows] = athleteEmail
+          ? await pool.query<RowDataPacket[]>(
+              `SELECT id, email, first_name, last_name, date_of_birth, status, deleted_at
+               FROM athletes WHERE email = ? LIMIT 1`,
+              [athleteEmail],
+            )
+          : [[] as RowDataPacket[]];
+        const existing = existingRows[0] ?? null;
+        const decision = decideGuestIdentity({
+          typed: { firstName, lastName, dateOfBirth: dob },
+          email: athleteEmail,
+          managed: isManaged,
+          purchaserAthleteId,
+          purchaserEmail,
+          existing: existing
+            ? {
+                id: Number(existing.id),
+                first_name: existing.first_name as string | null,
+                last_name: existing.last_name as string | null,
+                date_of_birth: existing.date_of_birth as string | Date | null,
+                usable: existing.status === "active" && existing.deleted_at == null,
+              }
+            : null,
+        });
+        if (decision.kind === "error") {
+          return res.status(decision.code === "guest_email_required" ? 400 : 409).json({
+            error:
+              decision.code === "guest_email_is_purchaser"
+                ? "That email is the buyer's. Use the runner's own email or mark the registration as managed by the buyer."
+                : decision.code === "guest_email_belongs_to_other_person"
+                  ? "That email belongs to another person's account. Use the runner's own email or mark the registration as managed by the buyer."
+                  : decision.code === "guest_email_unavailable"
+                    ? "That email can't be used. Use another email or mark the registration as managed by the buyer."
+                    : "Email required unless the registration is managed by the buyer.",
+            code: decision.code,
+          });
+        }
+        if (decision.kind === "link") {
+          athleteId = decision.athleteId;
+        } else {
           let guestLocale = normalizeAppLocale(
             req.body?.locale ??
               (typeof req.headers["accept-language"] === "string"
@@ -2718,13 +2762,17 @@ function mountEventHubRoutes(
               );
             }
           }
+          const guestEmail =
+            decision.kind === "create_managed"
+              ? managedParticipantEmail(hubHelpers.newPublicUuid())
+              : decision.email;
           const [ins] = await pool.query<ResultSetHeader>(
             `INSERT INTO athletes (
              public_uuid, email, first_name, last_name, date_of_birth, gender, preferred_language, status
            ) VALUES (?,?,?,?,?,?,?, 'active')`,
             [
               hubHelpers.newPublicUuid(),
-              athleteEmail,
+              guestEmail,
               firstName,
               lastName,
               dob,
@@ -2733,12 +2781,19 @@ function mountEventHubRoutes(
             ],
           );
           athleteId = ins.insertId;
-          if (!isManaged) {
+          if (!isManaged && decision.kind === "create") {
             guestClaimToken = crypto.randomUUID();
           }
-        } else {
-          athleteId = Number(athRows[0].id);
         }
+      } else if (!athleteId && athleteEmail) {
+        const [athRows] = await pool.query<RowDataPacket[]>(
+          "SELECT id FROM athletes WHERE email = ? AND deleted_at IS NULL LIMIT 1",
+          [athleteEmail],
+        );
+        if (athRows.length === 0) {
+          return res.status(404).json({ error: "Athlete not found", code: "athlete_not_found" });
+        }
+        athleteId = Number(athRows[0].id);
       }
       if (!athleteId || !Number.isFinite(athleteId)) {
         return res
@@ -2787,7 +2842,7 @@ function mountEventHubRoutes(
       if (dupReg.length > 0) {
         return res
           .status(409)
-          .json({ error: "Athlete already registered for this event" });
+          .json({ error: "Athlete already registered for this event", code: "participant_already_registered" });
       }
 
       if (

@@ -17,6 +17,7 @@ import { buildRegistrationFieldsYupSchema } from "@/utils/registrationFieldsForm
 import { cn } from "@/lib/utils";
 import type { NormalizedRegistrationField } from "@shared/registrationFields";
 import type { StaffRegistrationDetailResponse, StaffRole } from "@shared/api";
+import { displayAthleteEmail } from "@/utils/athleteEmailDisplay";
 
 interface StaffRegistrationAnswersPanelProps {
   eventId: number;
@@ -114,7 +115,7 @@ export default function StaffRegistrationAnswersPanel({
             changed_keys.length === 0
               ? undefined
               : email_sent
-                ? t("staffPortal.registrations.answersEmailSent", { email: reg.athlete_email ?? "" })
+                ? t("staffPortal.registrations.answersEmailSent", { email: displayAthleteEmail(reg.athlete_email, t, "") })
                 : email_error
                   ? t("staffPortal.registrations.answersEmailFailed")
                   : undefined,
@@ -165,7 +166,7 @@ export default function StaffRegistrationAnswersPanel({
           />
           <AthleteOwnedField
             label={t("staffPortal.registrations.athleteEmailShort")}
-            value={reg.athlete_email ?? ""}
+            value={displayAthleteEmail(reg.athlete_email, t, "")}
             testId="athlete-owned-email"
           />
           <AthleteOwnedField label={t("athletePortal.profile.genderLabel")} value={genderLabel} testId="athlete-owned-gender" />

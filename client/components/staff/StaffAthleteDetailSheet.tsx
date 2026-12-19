@@ -21,6 +21,7 @@ import {
 } from "@/store/slices/staffPortalSlice";
 import { getDateFnsLocale, getNumberLocale } from "@/utils/dateLocale";
 import { formatMoneyCents } from "@/utils/eventFormat";
+import { displayAthleteEmail } from "@/utils/athleteEmailDisplay";
 
 interface StaffAthleteDetailSheetProps {
   athleteId: number | null;
@@ -90,7 +91,7 @@ export default function StaffAthleteDetailSheet({
                   <h3 className="text-lg font-semibold">
                     {athlete.first_name} {athlete.last_name}
                   </h3>
-                  <p className="text-sm text-muted-foreground">{athlete.email || "—"}</p>
+                  <p className="text-sm text-muted-foreground">{displayAthleteEmail(athlete.email, t)}</p>
                 </div>
                 <StaffStatusBadge status={athlete.status} />
               </div>

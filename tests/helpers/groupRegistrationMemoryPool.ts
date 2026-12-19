@@ -193,9 +193,21 @@ export class GroupRegistrationMemoryPool {
       ];
     }
 
+    // Runner identity: any status (athletes.email is unique across suspended / removed rows).
+    if (q.includes("status, deleted_at from athletes where email = ?")) {
+      const key = String(params[0] ?? "").trim().toLowerCase();
+      const hit = [...this.athletes.values()].find((a) => a.email.toLowerCase() === key);
+      return [hit ? [{ ...hit }] : [], []];
+    }
+
     if (q.includes("from athletes where email = ?")) {
       const hit = this.athleteByEmail(String(params[0] ?? ""));
       return [hit ? [{ ...hit }] : [], []];
+    }
+
+    if (q === "select email from athletes where id = ? limit 1") {
+      const hit = this.athletes.get(Number(params[0]));
+      return [hit ? [{ email: hit.email }] : [], []];
     }
 
     if (

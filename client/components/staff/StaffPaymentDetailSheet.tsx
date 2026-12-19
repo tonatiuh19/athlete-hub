@@ -24,6 +24,7 @@ import { isStaffPaymentRefundable } from "@/utils/staffNav";
 import { eventConsoleOpsPath } from "@/utils/eventConsoleNav";
 import type { StaffRole } from "@shared/api";
 import { formatMoneyCents } from "@/utils/eventFormat";
+import { displayAthleteEmail } from "@/utils/athleteEmailDisplay";
 
 interface StaffPaymentDetailSheetProps {
   paymentId: number | null;
@@ -109,7 +110,7 @@ export default function StaffPaymentDetailSheet({
                 <p className="font-medium">
                   {payment.athlete_first_name} {payment.athlete_last_name}
                 </p>
-                <p className="text-sm text-muted-foreground">{payment.athlete_email || "—"}</p>
+                <p className="text-sm text-muted-foreground">{displayAthleteEmail(payment.athlete_email, t)}</p>
               </div>
               {role === "admin" && onViewAthlete && payment.athlete_id ? (
                 <Button

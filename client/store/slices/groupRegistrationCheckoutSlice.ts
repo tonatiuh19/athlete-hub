@@ -49,6 +49,8 @@ interface GroupRegistrationCheckoutState {
   loadingCheckout: boolean;
   loadingConfirm: boolean;
   error: string | null;
+  /** Runner the last checkout error is about (server `lineId`) — review offers to fix it. */
+  errorLineId: string | null;
   pending3dsClientSecret: string | null;
 }
 
@@ -73,6 +75,7 @@ const initialState: GroupRegistrationCheckoutState = {
   loadingCheckout: false,
   loadingConfirm: false,
   error: null,
+  errorLineId: null,
   pending3dsClientSecret: null,
 };
 
@@ -101,6 +104,15 @@ export const validateGroupDiscountCode = createAsyncThunk<
   }
 });
 
+/** Runner-level checkout errors (server `code` → i18n key with `{{name}}`). */
+const GROUP_PARTICIPANT_ERROR_KEYS: Record<string, string> = {
+  guest_email_is_purchaser: "groupRegistration.errors.guestEmailIsPurchaser",
+  guest_email_belongs_to_other_person: "groupRegistration.errors.guestEmailBelongsToOtherPerson",
+  guest_email_unavailable: "groupRegistration.errors.guestEmailUnavailable",
+  guest_email_required: "groupRegistration.errors.guestEmailRequired",
+  participant_already_registered: "groupRegistration.errors.participantAlreadyRegistered",
+};
+
 /** Server code: the idempotency key was already spent on a paid order. */
 export const CHECKOUT_ALREADY_PAID = "checkout_already_paid";
 
@@ -113,7 +125,7 @@ export const createGroupRegistrationCheckout = createAsyncThunk<
     discountCode?: string;
     simulationToken?: string | null;
   },
-  { rejectValue: string | { code?: string; message: string } }
+  { rejectValue: string | { code?: string; message: string; lineId?: string } }
 >("groupRegistration/createCheckout", async (payload, { rejectWithValue }) => {
   const post = (idempotencyKey: string) =>
     api.post<RegistrationCheckoutResponse>(
@@ -141,16 +153,29 @@ export const createGroupRegistrationCheckout = createAsyncThunk<
     }
   } catch (e: unknown) {
     const err = e as {
-      response?: { status?: number; data?: { error?: string; code?: string; category?: string } };
+      response?: {
+        status?: number;
+        data?: {
+          error?: string;
+          code?: string;
+          category?: string;
+          participant?: string;
+          lineId?: string;
+        };
+      };
     };
     const code = err?.response?.data?.code;
     const category = err?.response?.data?.category;
+    const participant = err?.response?.data?.participant;
+    const identityKey = code ? GROUP_PARTICIPANT_ERROR_KEYS[code] : undefined;
     // Name the category: a group can mix several, so "this category" is ambiguous.
     const message =
       category && (code === "waitlist_available" || code === "category_sold_out")
         ? i18n.t("groupRegistration.categorySoldOut", { category })
-        : extractApiErrorMessage(e, i18n.t("registrationWizard.checkout.genericError"));
-    return rejectWithValue({ code, message });
+        : identityKey && participant
+          ? i18n.t(identityKey, { name: participant })
+          : extractApiErrorMessage(e, i18n.t("registrationWizard.checkout.genericError"));
+    return rejectWithValue({ code, message, lineId: err?.response?.data?.lineId });
   }
 });
 
@@ -241,6 +266,7 @@ const slice = createSlice({
     setGroupWizardStep(state, action: PayloadAction<GroupWizardStep>) {
       state.step = action.payload;
       state.error = null;
+      state.errorLineId = null;
     },
     setGroupParticipantCount(state, action: PayloadAction<number>) {
       state.participantCount = Math.max(1, Math.min(20, action.payload));
@@ -322,6 +348,7 @@ const slice = createSlice({
     b.addCase(applyGroupCheckoutPaymentMethod.pending, (s) => {
       s.loadingCheckout = true;
       s.error = null;
+      s.errorLineId = null;
     });
     b.addCase(applyGroupCheckoutPaymentMethod.fulfilled, (s, a) => {
       s.loadingCheckout = false;
@@ -334,6 +361,7 @@ const slice = createSlice({
     b.addCase(createGroupRegistrationCheckout.pending, (s) => {
       s.loadingCheckout = true;
       s.error = null;
+      s.errorLineId = null;
     });
     b.addCase(createGroupRegistrationCheckout.fulfilled, (s, a) => {
       s.loadingCheckout = false;
@@ -344,6 +372,7 @@ const slice = createSlice({
       s.loadingCheckout = false;
       const p = a.payload;
       s.error = typeof p === "string" ? p : p?.message ?? "Checkout failed";
+      s.errorLineId = typeof p === "object" && p?.lineId ? p.lineId : null;
     });
     b.addCase(confirmGroupRegistration.pending, (s) => {
       s.loadingConfirm = true;

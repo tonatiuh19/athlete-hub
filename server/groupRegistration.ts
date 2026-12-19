@@ -26,6 +26,12 @@ import {
   type GroupGuestParticipant,
 } from "../shared/groupCheckout.js";
 import type { RegistrationCheckoutResponse } from "../shared/api.js";
+import {
+  decideGuestIdentity,
+  isManagedParticipantEmail,
+  managedParticipantEmail,
+  type ParticipantIdentityErrorCode,
+} from "../shared/participantIdentity.js";
 import { isSelectableAthleteGender, normalizeApiDateOnly } from "../shared/api.js";
 import { getRegistrationWindowError } from "../shared/eventLifecycle.js";
 import { tierAdjustedCategoryWindow } from "./priceTierWindow.js";
@@ -119,6 +125,19 @@ async function findAthleteByEmail(
   return rows[0] ?? null;
 }
 
+/** Any status: `athletes.email` is unique across suspended / removed rows too. */
+async function findAthleteByEmailAnyStatus(
+  db: Pool | PoolConnection,
+  email: string,
+): Promise<RowDataPacket | null> {
+  const [rows] = await db.query<RowDataPacket[]>(
+    `SELECT id, email, first_name, last_name, date_of_birth, gender, status, deleted_at
+     FROM athletes WHERE email = ? LIMIT 1`,
+    [email],
+  );
+  return rows[0] ?? null;
+}
+
 async function createGuestAthlete(
   conn: PoolConnection,
   guest: GroupGuestParticipant,
@@ -148,6 +167,7 @@ async function resolveLineParticipant(
   line: GroupCheckoutLineItemInput,
   purchaserAthleteId: number,
   eventId: number,
+  eventStartDate: string,
   isSimulation = false,
 ): Promise<
   | {
@@ -215,11 +235,12 @@ async function resolveLineParticipant(
   }
 
   const guest = line.guest;
-  if (!guest?.firstName?.trim() || !guest?.lastName?.trim() || !guest?.email?.trim()) {
-    return { status: 400, body: { error: "Guest name and email required" } };
+  if (!guest?.firstName?.trim() || !guest?.lastName?.trim()) {
+    return { status: 400, body: { error: "Guest name required" } };
   }
   // Guests get claim / confirmation emails — a malformed address silently loses them.
-  if (!isPlausibleEmail(guest.email)) {
+  // Empty is allowed only for runners managed by the buyer (decided below).
+  if (guest.email?.trim() && !isPlausibleEmail(guest.email)) {
     return { status: 400, body: { error: "Invalid participant email", code: "invalid_participant_email" } };
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(guest.dateOfBirth)) {
@@ -228,39 +249,95 @@ async function resolveLineParticipant(
   if (!isSelectableAthleteGender(guest.gender)) {
     return { status: 400, body: { error: "Guest gender must be male or female" } };
   }
-  const email = normalizeParticipantEmail(guest.email);
-  const existing = await findAthleteByEmail(conn, email);
-  if (existing) {
-    const athleteId = Number(existing.id);
+  const typedEmail = normalizeParticipantEmail(guest.email ?? "");
+  const managed =
+    Boolean(line.managedByPurchaser) || isMinorOnReferenceDate(guest.dateOfBirth, eventStartDate);
+  const [purchaserRows] = await conn.query<RowDataPacket[]>(
+    `SELECT email FROM athletes WHERE id = ? LIMIT 1`,
+    [purchaserAthleteId],
+  );
+  const existing = typedEmail ? await findAthleteByEmailAnyStatus(conn, typedEmail) : null;
+  const decision = decideGuestIdentity({
+    typed: { firstName: guest.firstName, lastName: guest.lastName, dateOfBirth: guest.dateOfBirth },
+    email: typedEmail,
+    managed,
+    purchaserAthleteId,
+    purchaserEmail: purchaserRows[0]?.email ? String(purchaserRows[0].email) : null,
+    existing: existing
+      ? {
+          id: Number(existing.id),
+          first_name: existing.first_name as string | null,
+          last_name: existing.last_name as string | null,
+          date_of_birth: existing.date_of_birth as string | Date | null,
+          usable: existing.status === "active" && existing.deleted_at == null,
+        }
+      : null,
+  });
+  const label = `${guest.firstName} ${guest.lastName}`.trim();
+
+  if (decision.kind === "error") {
+    return {
+      status: decision.code === "guest_email_required" ? 400 : 409,
+      body: {
+        error: GUEST_IDENTITY_ERROR_TEXT[decision.code](label),
+        code: decision.code,
+        participant: label,
+        lineId: line.lineId,
+      },
+    };
+  }
+
+  if (decision.kind === "link") {
+    const athleteId = decision.athleteId;
     if (await athleteHasConfirmedRegistration(conn, eventId, athleteId)) {
       return {
         status: 409,
-        body: { error: `${email} is already registered`, code: "participant_already_registered" },
+        body: {
+          error: `${label} is already registered`,
+          code: "participant_already_registered",
+          participant: label,
+          lineId: line.lineId,
+        },
       };
     }
     return {
       athleteId,
-      email,
-      label: `${guest.firstName} ${guest.lastName}`.trim(),
+      email: normalizeParticipantEmail(String(existing?.email ?? typedEmail)),
+      label,
       profile: {
-        date_of_birth: (existing.date_of_birth as string | null) ?? guest.dateOfBirth,
-        gender: (existing.gender as string | null) ?? guest.gender,
+        date_of_birth: (existing?.date_of_birth as string | null) ?? guest.dateOfBirth,
+        gender: (existing?.gender as string | null) ?? guest.gender,
       },
     };
   }
+
+  const email =
+    decision.kind === "create_managed" ? managedParticipantEmail(newPublicUuid()) : decision.email;
   const athleteId = await createGuestAthlete(
     conn,
-    guest,
+    { ...guest, email },
     isSimulation,
     await purchaserPreferredLocale(conn, purchaserAthleteId),
   );
   return {
     athleteId,
     email,
-    label: `${guest.firstName} ${guest.lastName}`.trim(),
+    label,
     profile: { date_of_birth: guest.dateOfBirth, gender: guest.gender },
   };
 }
+
+/** English fallback text (clients translate by `code`). */
+const GUEST_IDENTITY_ERROR_TEXT: Record<ParticipantIdentityErrorCode, (label: string) => string> = {
+  guest_email_is_purchaser: (label) =>
+    `${label}: that email is yours. Use the runner's own email or choose "I manage this registration".`,
+  guest_email_belongs_to_other_person: (label) =>
+    `${label}: that email belongs to another person's account. Use the runner's own email or choose "I manage this registration".`,
+  guest_email_unavailable: (label) =>
+    `${label}: that email can't be used. Use another email or choose "I manage this registration".`,
+  guest_email_required: (label) =>
+    `${label}: email required, or choose "I manage this registration".`,
+};
 
 async function purchaserPreferredLocale(
   conn: PoolConnection,
@@ -335,6 +412,34 @@ export async function validateAndPriceGroupCheckout(
     };
   }
 
+  // Same typed email on two runners is a typo, not two people: say so before resolving accounts
+  // (otherwise the second line reads as "belongs to another person").
+  const typedEmails = new Set<string>();
+  for (const line of items) {
+    const typed = normalizeParticipantEmail(
+      line.participantType === "guest"
+        ? String(line.guest?.email ?? "")
+        : line.participantType === "account"
+          ? String(line.accountEmail ?? "")
+          : "",
+    );
+    if (!typed) continue;
+    if (typedEmails.has(typed)) {
+      return {
+        ok: false,
+        error: {
+          status: 400,
+          body: {
+            error: "Duplicate participant email in order",
+            code: "duplicate_participant",
+            lineId: line.lineId,
+          },
+        },
+      };
+    }
+    typedEmails.add(typed);
+  }
+
   const emails = new Set<string>();
   // Validation creates guest athletes as it resolves lines. Run it in one transaction so a later
   // rejection (stage window, fields, eligibility, waiver, capacity, a bad second line…) leaves
@@ -351,6 +456,7 @@ export async function validateAndPriceGroupCheckout(
         line,
         opts.purchaserAthleteId,
         opts.eventId,
+        eventStartDateOnly,
         Boolean(opts.isSimulation),
       );
       if ("status" in participant) return { ok: false, error: participant };
@@ -721,7 +827,7 @@ export async function finalizeGroupRegistrationOrder(
   for (const line of meta.lineItems) {
     const athleteId = line.resolvedAthleteId!;
     if (await athleteHasConfirmedRegistration(conn, eventId, athleteId)) {
-      return { success: false, error: `${line.participantEmail} is already registered` };
+      return { success: false, error: `${line.participantLabel} is already registered` };
     }
 
     const folioCtx: RegistrationFolioContext = {
@@ -753,8 +859,14 @@ export async function finalizeGroupRegistrationOrder(
       isMinorOnReferenceDate(guestDob, eventStartDate);
     const isManagedGuest =
       line.participantType === "guest" && (isManagedMinor || Boolean(line.managedByPurchaser));
+    // Nothing to claim when the runner is the buyer, or has no inbox of their own.
     const guestClaimToken =
-      line.participantType === "guest" && !isManagedGuest ? newGuestClaimToken() : null;
+      line.participantType === "guest" &&
+      !isManagedGuest &&
+      Number(athleteId) !== Number(purchaserAthleteId) &&
+      !isManagedParticipantEmail(line.participantEmail)
+        ? newGuestClaimToken()
+        : null;
     const bibNumber = resolveRegistrationBibNumber({
       registrationNumber,
       bibMode,

@@ -309,6 +309,14 @@ Source URLs documented in `client/constants/tribooBrand.ts`.
 - **Totals bar** (`RegistrationMoneyTotalsBar`) under the table sums every row matching the filter (all pages), from `money_totals`. It matches the event finance summary and the deposit calendar.
 - Logic: `shared/registrationMoney.ts` (pure) + `server/registrationMoney.ts` (DB). CSV exports include paid, refunded, fees and net.
 
+## Runner identity (group checkout + staff "add registration")
+
+A runner typed in by someone else must use **their own** email. Rule: `shared/participantIdentity.ts` (`decideGuestIdentity`), enforced by the server in both flows.
+- **Inline warning** under the email field (`text-destructive`, `AlertTriangle`) when the email is the buyer's, and the continue/submit button is disabled. The server re-checks (`guest_email_is_purchaser`, `guest_email_belongs_to_other_person`, `guest_email_unavailable`).
+- **"Yo administro su inscripción"** checkbox card: checked + disabled with a minor hint for under-18 runners; when on, the email label becomes "(opcional)". Managed runners without an inbox of their own get an internal `@managed.triboosport.invalid` profile and the buyer receives the QR.
+- **Review step:** an error about one runner shows in a `destructive/5` card with a "Corregir datos de {name}" button that jumps back to that runner.
+- **Staff screens never show the internal address**: use `displayAthleteEmail()` (`client/utils/athleteEmailDisplay.ts`) → "Administrado por el comprador". CSV exports leave the email blank (the buyer columns apply).
+
 ## Page widths (`PageContainer`)
 
 `client/components/layouts/PageContainer.tsx` is the only place page widths are set for the staff console and athlete portal.

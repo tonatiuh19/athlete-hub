@@ -275,7 +275,7 @@ export class RegistrationScenarioDb {
   readonly athleteProfiles = new Map<number, { date_of_birth: string; gender: string }>();
   readonly extraAthletes = new Map<
     number,
-    { id: number; email: string; first_name: string; last_name: string }
+    { id: number; email: string; first_name: string; last_name: string; status?: string }
   >();
   readonly registrationOrders: RowDataPacket[] = [];
   private nextAthleteId = 1100;
@@ -868,6 +868,57 @@ export class RegistrationScenarioDb {
         }
       }
       return [header(0, n), []];
+    }
+
+    // Any-status lookup (runner identity: athletes.email is unique across suspended rows too).
+    if (
+      q.includes("select id, email, first_name, last_name, date_of_birth, gender, status, deleted_at") &&
+      q.includes("from athletes where email = ? limit 1")
+    ) {
+      const email = String(params[0] ?? "").toLowerCase();
+      if (email === "athlete@test.local") {
+        return [
+          [
+            {
+              id: SCENARIO.athleteId,
+              email: "athlete@test.local",
+              first_name: "Test",
+              last_name: "Athlete",
+              date_of_birth: this.athleteProfile.date_of_birth,
+              gender: this.athleteProfile.gender,
+              status: "active",
+              deleted_at: null,
+            },
+          ],
+          [],
+        ];
+      }
+      for (const a of this.extraAthletes.values()) {
+        if (a.email.toLowerCase() === email) {
+          const profile = this.athleteProfiles.get(a.id);
+          return [
+            [
+              {
+                ...a,
+                date_of_birth: profile?.date_of_birth ?? "1992-01-01",
+                gender: profile?.gender ?? "female",
+                status: a.status ?? "active",
+                deleted_at: null,
+              },
+            ],
+            [],
+          ];
+        }
+      }
+      return [[], []];
+    }
+
+    // Buyer email for runner identity (no status filter).
+    if (q === "select email from athletes where id = ? limit 1") {
+      const athleteId = Number(params[0]);
+      if (athleteId === SCENARIO.athleteId) return [[{ email: "athlete@test.local" }], []];
+      const extra = this.extraAthletes.get(athleteId);
+      return extra ? [[{ email: extra.email }], []] : [[], []];
     }
 
     if (

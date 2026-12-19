@@ -964,6 +964,17 @@ export const fetchStaffRegistrationDetail = createAsyncThunk<
   }
 });
 
+/** Manual registration failures the server tags with a stable `code`. */
+const CREATE_REGISTRATION_ERROR_KEYS: Record<string, string> = {
+  guest_email_is_purchaser: "staffPortal.registrations.errors.guestEmailIsPurchaser",
+  guest_email_belongs_to_other_person: "staffPortal.registrations.errors.guestEmailBelongsToOtherPerson",
+  guest_email_unavailable: "staffPortal.registrations.errors.guestEmailUnavailable",
+  guest_email_required: "staffPortal.registrations.errors.guestEmailRequired",
+  purchaser_required: "staffPortal.registrations.errors.purchaserRequired",
+  participant_already_registered: "staffPortal.registrations.errors.participantAlreadyRegistered",
+  athlete_not_found: "staffPortal.registrations.errors.athleteNotFound",
+};
+
 export const createStaffRegistration = createAsyncThunk<
   StaffRegistrationDetailResponse,
   { eventId: number; body: StaffManualRegistrationRequest; role?: StaffRole },
@@ -974,7 +985,9 @@ export const createStaffRegistration = createAsyncThunk<
     const { data } = await api.post(`${base}/${eventId}/registrations`, body);
     return data as StaffRegistrationDetailResponse;
   } catch (e: unknown) {
-    return rejectWithValue(rejectMessage(e, "staffPortal.errors.createRegistration"));
+    return rejectWithValue(
+      rejectMessage(e, "staffPortal.errors.createRegistration", CREATE_REGISTRATION_ERROR_KEYS),
+    );
   }
 });
 

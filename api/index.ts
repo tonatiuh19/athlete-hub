@@ -32,6 +32,7 @@ import {
 } from "../server/staffEventsList.js";
 import { canOrganizerEditEvents } from "../shared/staffRoles.js";
 import { getRegistrationWindowError } from "../shared/eventLifecycle.js";
+import { isManagedParticipantEmail } from "../shared/participantIdentity.js";
 import { tierAdjustedCategoryWindow } from "../server/priceTierWindow.js";
 import {
   MARKETPLACE_AUTO_DEACTIVATE_SQL,
@@ -3324,6 +3325,11 @@ async function sendEmail(opts: {
   text?: string;
   attachments?: EmailAttachment[];
 }) {
+  // Runners managed by the buyer have an internal, non-deliverable address: never send to it.
+  if (isManagedParticipantEmail(opts.to)) {
+    console.log("[email:skipped-managed-participant]", opts.subject);
+    return { id: "skipped-managed-participant" };
+  }
   if (isTestMode()) {
     pushCapturedTestEmail(opts);
     return { id: "test-email" };
@@ -3369,6 +3375,21 @@ async function sendEmailBatch(
   opts: { idempotencyKey?: string } = {},
 ): Promise<Array<{ ok: boolean; error?: string }>> {
   if (emails.length === 0) return [];
+  // Internal managed-runner addresses are skipped (reported ok: nothing to deliver).
+  if (emails.some((e) => isManagedParticipantEmail(e.to))) {
+    const deliverable = emails
+      .map((e, index) => ({ e, index }))
+      .filter(({ e }) => !isManagedParticipantEmail(e.to));
+    const sent = await sendEmailBatch(
+      deliverable.map(({ e }) => e),
+      opts,
+    );
+    const out: Array<{ ok: boolean; error?: string }> = emails.map(() => ({ ok: true }));
+    deliverable.forEach(({ index }, i) => {
+      out[index] = sent[i];
+    });
+    return out;
+  }
   if (isTestMode()) {
     for (const e of emails) pushCapturedTestEmail(e);
     return emails.map(() => ({ ok: true }));
@@ -4962,7 +4983,7 @@ export async function buildRegistrationTicketAssets(
 async function deliverRegistrationConfirmedEmail(
   registrationId: number,
   opts?: { force?: boolean },
-): Promise<{ sent: boolean; skipped?: boolean; error?: string }> {
+): Promise<{ sent: boolean; skipped?: boolean; error?: string; to?: string }> {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT r.registration_number, r.status, r.guest_claim_token, r.is_simulation,
             r.qr_code_token, r.bib_number, r.price_cents, r.service_fee_cents, r.total_cents,
@@ -4978,12 +4999,14 @@ async function deliverRegistrationConfirmedEmail(
             a.last_name AS athlete_last_name, a.preferred_language,
             a.clerk_user_id AS athlete_clerk_user_id, a.google_id AS athlete_google_id,
             a.password_hash IS NOT NULL AS athlete_has_password,
+            pa.email AS purchaser_email, pa.preferred_language AS purchaser_preferred_language,
             e.title AS event_title, e.start_date AS event_start_date, e.timezone AS event_timezone,
             e.location_name, e.location_address, e.location_city, e.location_state,
             o.name AS organizer_name,
             ec.name AS category_name
      FROM registrations r
      JOIN athletes a ON a.id = r.athlete_id AND a.deleted_at IS NULL
+     LEFT JOIN athletes pa ON pa.id = r.purchaser_athlete_id AND pa.deleted_at IS NULL
      JOIN events e ON e.id = r.event_id
      JOIN organizers o ON o.id = e.organizer_id
      JOIN event_categories ec ON ec.id = r.event_category_id
@@ -4997,6 +5020,18 @@ async function deliverRegistrationConfirmedEmail(
   }
 
   const reg = rows[0];
+  // A runner managed by the buyer has no inbox: the buyer receives the runner's ticket / QR.
+  const managedRunner = isManagedParticipantEmail(String(reg.athlete_email ?? ""));
+  if (managedRunner) {
+    const purchaserEmail = String(reg.purchaser_email ?? "").trim();
+    if (!purchaserEmail || isManagedParticipantEmail(purchaserEmail)) {
+      return { sent: false, skipped: true, error: "Managed runner without a buyer email" };
+    }
+    reg.athlete_email = purchaserEmail;
+    reg.preferred_language = reg.purchaser_preferred_language ?? reg.preferred_language;
+    reg.athlete_clerk_user_id = null;
+    reg.athlete_google_id = null;
+  }
   const athleteEmail = String(reg.athlete_email ?? "").trim();
   if (!athleteEmail) {
     console.error("[email:registration-confirmed] missing athlete email", {
@@ -5139,7 +5174,7 @@ async function deliverRegistrationConfirmedEmail(
       registrationId,
       to: athleteEmail,
     });
-    return { sent: true };
+    return { sent: true, to: athleteEmail };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error("[email:registration-confirmed] failed", {
@@ -5175,7 +5210,8 @@ function formatGroupOrderResponse(
       total_cents: r.total_cents,
       category_name: r.category_name,
       participant_label: r.participant_label,
-      participant_email: r.participant_email,
+      // Managed runners' internal address is never exposed.
+      participant_email: isManagedParticipantEmail(r.participant_email) ? null : r.participant_email,
       guest_claim_token: r.guest_claim_token ?? null,
       wallet_held_by_purchaser: Boolean(r.wallet_held_by_purchaser),
       is_managed_participant: Boolean(r.is_managed_participant),
@@ -13318,7 +13354,9 @@ function registerAthleteRoutes(app: express.Express) {
               status: p.status,
               category_name: p.category_name,
               participant_label: p.participant_label,
-              participant_email: p.participant_email,
+              participant_email: isManagedParticipantEmail(p.participant_email)
+                ? null
+                : p.participant_email,
               guest_claim_pending: claimPending,
               is_managed_participant: managed,
               wallet_held_by_purchaser: true,

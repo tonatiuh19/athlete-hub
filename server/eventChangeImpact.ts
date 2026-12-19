@@ -25,6 +25,9 @@ import {
 } from "../shared/eventChangeImpact.js";
 import { storedUtcToEventWall } from "../shared/checkInWindow.js";
 import { drainQueuedEmails, enqueueEmailBatch, type BatchSender } from "./notificationDispatch.js";
+import { MANAGED_PARTICIPANT_EMAIL_DOMAIN } from "../shared/participantIdentity.js";
+
+const MANAGED_EMAIL_LIKE = `%@${MANAGED_PARTICIPANT_EMAIL_DOMAIN}`;
 
 export const EVENT_CHANGE_NOTIFICATION_TYPE = "event_change";
 
@@ -85,14 +88,20 @@ export async function loadEventChangeContext(
     [eventId],
   );
   const [regs] = await pool.query<RowDataPacket[]>(
+    // Runners managed by the buyer have an internal address (no inbox): their notice goes to the buyer.
     `SELECT /* event_change:registrants */ r.id, r.status, r.event_category_id, r.athlete_id, r.registration_number,
-            a.first_name, a.last_name, a.email, a.date_of_birth, a.gender, a.preferred_language,
+            a.first_name, a.last_name,
+            CASE WHEN a.email LIKE ? THEN pa.email ELSE a.email END AS email,
+            a.date_of_birth, a.gender,
+            CASE WHEN a.email LIKE ? THEN COALESCE(pa.preferred_language, a.preferred_language)
+                 ELSE a.preferred_language END AS preferred_language,
             ec.name AS category_name
      FROM registrations r
      JOIN athletes a ON a.id = r.athlete_id
+     LEFT JOIN athletes pa ON pa.id = r.purchaser_athlete_id AND pa.deleted_at IS NULL
      JOIN event_categories ec ON ec.id = r.event_category_id
      WHERE r.event_id = ? AND r.status IN ('confirmed', 'pending_payment') AND r.deleted_at IS NULL`,
-    [eventId],
+    [MANAGED_EMAIL_LIKE, MANAGED_EMAIL_LIKE, eventId],
   );
   return {
     eventId,

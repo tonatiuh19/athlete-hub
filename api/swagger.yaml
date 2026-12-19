@@ -1668,6 +1668,15 @@ paths:
                           email:
                             type: string
                             format: email
+                            description: |
+                              The runner's OWN email. If it already belongs to an account, the line is
+                              attached to it only when it is the same person (first given name + a
+                              surname match ignoring accents/case/order, and the birth date when the
+                              account has one). Optional for managed runners (minors or
+                              `managedByPurchaser`): with no email, the buyer's email or another
+                              person's email they get an internal profile
+                              (`runner+<uuid>@managed.triboosport.invalid`, never emailed) and the buyer
+                              holds the QR / receives the ticket.
                           dateOfBirth:
                             type: string
                             format: date
@@ -1677,6 +1686,11 @@ paths:
                             description: Required for guests — male or female (awards, gender categories, shirt cuts).
                       guardianRelationship:
                         type: string
+                      managedByPurchaser:
+                        type: boolean
+                        description: |
+                          "I manage this registration" — the buyer holds the QR, no claim email, runner
+                          email optional. Always on for minors (age on the event date < 18).
                       categoryId:
                         type: integer
                       fieldValues:
@@ -1736,7 +1750,8 @@ paths:
         "400":
           description: |
             Validation error. Group orders return `code: invalid_participant_email` when a guest or
-            "has account" email is malformed.
+            "has account" email is malformed, `guest_email_required` when a non-managed guest has
+            no email, and `duplicate_participant` when two lines carry the same email (with `lineId`).
         "401":
           description: Unauthorized
         "403":
@@ -1754,6 +1769,11 @@ paths:
             succeeded (or was refunded). The key is spent and the payment is never reused for new
             participants; start a new checkout with a fresh idempotencyKey (group orders also
             return the paid `orderPublicUuid`).
+            Runner identity (group guests; body `{ error, code, participant, lineId }`):
+            `guest_email_is_purchaser` (the buyer's own email typed for another runner),
+            `guest_email_belongs_to_other_person` (account of someone with a different name /
+            birth date), `guest_email_unavailable` (suspended / removed account),
+            `participant_already_registered`. Fix the email or set `managedByPurchaser`.
 
   /events/{slug}/register/checkout/msi-plan:
     post:
@@ -3654,7 +3674,15 @@ paths:
                   type: string
                 create_guest:
                   type: boolean
-                  description: Create athlete profile when email has no account
+                  description: |
+                    Register a runner typed in by staff (guest_* fields). `athlete_email` must be the
+                    runner's own: an existing account is used only when it is the same person (name +
+                    birth date); otherwise 409 `guest_email_belongs_to_other_person` /
+                    `guest_email_unavailable`, and the buyer's email gives 409
+                    `guest_email_is_purchaser`. Managed runners (`managed_by_purchaser` or minors)
+                    may omit `athlete_email`; with none, the buyer's or another person's email they
+                    get an internal profile and the buyer holds the QR. Without `create_guest`,
+                    `athlete_email` picks an existing account (404 `athlete_not_found`).
                 guest_first_name:
                   type: string
                 guest_last_name:
@@ -3678,11 +3706,17 @@ paths:
         "201":
           description: Registration created
         "400":
-          description: Validation error (e.g. manual_sale combined with comp, purchaser_required)
+          description: |
+            Validation error (e.g. manual_sale combined with comp, purchaser_required,
+            guest_email_required, invalid_participant_email)
         "403":
           description: Insufficient permissions (manual sale vs registration ops vs event editors)
+        "404":
+          description: "`athlete_not_found`: no account with athlete_email (without create_guest)"
         "409":
-          description: Duplicate registration or sold out
+          description: |
+            Duplicate registration (`participant_already_registered`), sold out, or runner identity:
+            `guest_email_is_purchaser`, `guest_email_belongs_to_other_person`, `guest_email_unavailable`
 
   /organizer/events/{eventId}/registrations/lookup:
     get:
@@ -3785,6 +3819,8 @@ paths:
         Requires registration ops role (owner, organizer, operations, timing) on an event of the caller's organizer.
         Only confirmed registrations. Rate limited to one confirmation email per registration
         every 60 seconds (any send counts, including the automatic one after payment).
+        Runners managed by the buyer (internal `@managed.triboosport.invalid` address) have no
+        inbox: the ticket goes to the buyer, and `email` in the response is the actual recipient.
       security:
         - bearerAuth: []
       parameters:
@@ -4883,6 +4919,8 @@ paths:
         Admin variant of the organizer endpoint (any event).
         Only confirmed registrations. Rate limited to one confirmation email per registration
         every 60 seconds (any send counts, including the automatic one after payment).
+        Runners managed by the buyer (internal `@managed.triboosport.invalid` address) have no
+        inbox: the ticket goes to the buyer, and `email` in the response is the actual recipient.
       security:
         - bearerAuth: []
       parameters:

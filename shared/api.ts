@@ -1177,7 +1177,7 @@ export interface RegistrationConfirmResponse {
       total_cents: number;
       category_name: string;
       participant_label?: string;
-      participant_email?: string;
+      participant_email?: string | null;
       guest_claim_token?: string | null;
       wallet_held_by_purchaser?: boolean;
       is_managed_participant?: boolean;
@@ -1462,8 +1462,13 @@ export interface StaffRegistrationDetailResponse {
 export interface StaffManualRegistrationRequest {
   event_category_id: number;
   athlete_id?: number;
+  /**
+   * Runner email. With `create_guest`, an existing account is used only when it's the same person
+   * (name + birth date); optional when the runner is managed by the buyer (minor or
+   * `managed_by_purchaser`) — they get an internal profile and the buyer holds the QR.
+   */
   athlete_email?: string;
-  /** Create guest athlete when email has no account */
+  /** Register a runner typed in by staff (new profile, or their own existing account) */
   create_guest?: boolean;
   guest_first_name?: string;
   guest_last_name?: string;

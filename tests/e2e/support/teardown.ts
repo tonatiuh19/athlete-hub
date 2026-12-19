@@ -84,6 +84,23 @@ async function main() {
       await run("payments(run)", "DELETE p FROM payments p JOIN athletes a ON a.id = p.athlete_id WHERE a.email LIKE ?", [runLike]);
       await run("athlete_sessions(run)", "DELETE s FROM athlete_sessions s JOIN athletes a ON a.id = s.athlete_id WHERE a.email LIKE ?", [runLike]);
       await run("athletes(run)", "DELETE FROM athletes WHERE email LIKE ?", [runLike]);
+      // Runners managed by the buyer have internal addresses; e2e ones carry E2E<runId> in the last name.
+      const managedLike = "%@managed.triboosport.invalid";
+      const managedName = `%E2E${state.runId}%`;
+      await run(
+        "payments(managed run)",
+        "DELETE p FROM payments p JOIN athletes a ON a.id = p.athlete_id WHERE a.email LIKE ? AND a.last_name LIKE ?",
+        [managedLike, managedName],
+      );
+      await run(
+        "registrations(managed run)",
+        "DELETE r FROM registrations r JOIN athletes a ON a.id = r.athlete_id WHERE a.email LIKE ? AND a.last_name LIKE ?",
+        [managedLike, managedName],
+      );
+      await run("athletes(managed run)", "DELETE FROM athletes WHERE email LIKE ? AND last_name LIKE ?", [
+        managedLike,
+        managedName,
+      ]);
       await run("organizer_sessions", "DELETE FROM organizer_sessions WHERE organizer_member_id = ?", [state.memberId]);
       await run("organizer_members", "DELETE FROM organizer_members WHERE organizer_id = ? AND email LIKE '%@test.local'", [state.organizerId]);
       await run("organizers", "DELETE FROM organizers WHERE id = ? AND email LIKE '%@test.local'", [state.organizerId]);
