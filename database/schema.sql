@@ -2030,6 +2030,75 @@ CREATE TABLE `platform_settings` (
   UNIQUE KEY `uk_platform_setting_key` (`setting_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+
+-- Organizer marketing trackers (20261224_090000_event_tracking_pixels.sql)
+CREATE TABLE `event_tracking_settings` (
+  `event_id` int unsigned NOT NULL,
+  `is_enabled` tinyint(1) NOT NULL DEFAULT '1' COMMENT 'Organizer on/off switch',
+  `meta_pixel_id` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `meta_capi_token_enc` text COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'Encrypted Conversions API access token',
+  `meta_capi_token_last4` char(4) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `ga4_measurement_id` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `tiktok_pixel_id` varchar(40) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `tiktok_access_token_enc` text COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'Encrypted TikTok Events API access token',
+  `tiktok_access_token_last4` char(4) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `google_ads_conversion_id` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'AW-XXXXXXXXX',
+  `google_ads_conversion_label` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `admin_disabled` tinyint(1) NOT NULL DEFAULT '0' COMMENT 'Triboo admin kill switch (organizer cannot override)',
+  `admin_disabled_reason` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `updated_by_staff_id` int unsigned DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`event_id`) /*T![clustered_index] CLUSTERED */,
+  CONSTRAINT `fk_event_tracking_settings_event` FOREIGN KEY (`event_id`) REFERENCES `events` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `payment_tracking_contexts` (
+  `payment_id` int unsigned NOT NULL,
+  `event_id` int unsigned NOT NULL,
+  `fbp` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `fbc` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `ttp` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `ttclid` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `user_agent` varchar(512) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `page_url` varchar(1024) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`payment_id`) /*T![clustered_index] CLUSTERED */,
+  KEY `idx_payment_tracking_contexts_event` (`event_id`),
+  CONSTRAINT `fk_payment_tracking_contexts_payment` FOREIGN KEY (`payment_id`) REFERENCES `payments` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `payment_conversion_sends` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `payment_id` int unsigned NOT NULL,
+  `provider` enum('meta','tiktok') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `status` enum('sending','sent','failed','dry_run') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'sending',
+  `attempts` tinyint unsigned NOT NULL DEFAULT '1',
+  `event_id_sent` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'Dedup id shared with the browser event',
+  `error_message` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `sent_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`) /*T![clustered_index] CLUSTERED */,
+  UNIQUE KEY `uk_payment_conversion_sends` (`payment_id`,`provider`),
+  CONSTRAINT `fk_payment_conversion_sends_payment` FOREIGN KEY (`payment_id`) REFERENCES `payments` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Anonymous event page visit counter (20261224_150000_event_page_visits.sql)
+CREATE TABLE `event_page_visits` (
+  event_id INT UNSIGNED NOT NULL,
+  visit_date DATE NOT NULL COMMENT 'Calendar day in the event time zone',
+  source VARCHAR(20) NOT NULL COMMENT 'facebook|instagram|whatsapp|google|tiktok|email|direct|triboo|other',
+  campaign VARCHAR(80) NOT NULL DEFAULT '' COMMENT 'Sanitized utm_campaign; empty = none',
+  visits INT UNSIGNED NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'First visit of this row',
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (event_id, visit_date, source, campaign),
+  CONSTRAINT fk_event_page_visits_event FOREIGN KEY (event_id)
+    REFERENCES events (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 /*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;
 
 /*!40101 SET SQL_MODE=@OLD_SQL_MODE */;

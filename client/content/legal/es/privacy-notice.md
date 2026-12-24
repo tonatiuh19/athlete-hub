@@ -90,6 +90,10 @@ Puedes cancelar suscripción a correos promocionales mediante el enlace en cada 
 
 Usamos cookies esenciales para sesión y seguridad. La preferencia de idioma se guarda en el almacenamiento local del navegador (no en una cookie). Podemos usar cookies analíticas; puedes gestionarlas en tu navegador. Desactivar cookies esenciales puede afectar el funcionamiento.
 
+**Herramientas de medición de los organizadores.** En la página de un evento y en su inscripción, el organizador puede activar herramientas de medición de anuncios de terceros (por ejemplo Meta Pixel, Google Analytics, Google Ads o TikTok Pixel), que pueden usar sus propias cookies o identificadores del navegador. Triboo no les comparte tu nombre, correo, teléfono, fecha de nacimiento ni datos de menores: solo información del evento, el monto de la compra y un identificador anónimo de la compra, junto con la dirección de la página del evento, los identificadores de anuncios de tu navegador y su tipo (agente de usuario). Estas herramientas no se cargan en el resto de la Plataforma. Puedes bloquearlas con la configuración de tu navegador o un bloqueador de contenido; esto no afecta tu inscripción.
+
+**Conteo de visitas.** Triboo cuenta cuántas veces se abre la página de cada evento y desde qué sitio o campaña se llegó. Es un total diario: no guarda quién visitó, su dirección IP ni su dispositivo. Una marca temporal en tu navegador evita contar dos veces la misma sesión y se borra al cerrarla.
+
 ## 9. Seguridad
 
 Implementamos medidas administrativas, técnicas y físicas razonables (cifrado en tránsito, control de accesos, hash de contraseñas). Ningún sistema es 100% seguro; {{#supportEmail}}reporta incidentes a {{supportEmail}}.{{/supportEmail}}

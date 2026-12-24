@@ -2,8 +2,6 @@ import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ClerkFailed,
-  ClerkLoaded,
-  ClerkLoading,
   ClerkProvider,
 } from "@clerk/clerk-react";
 import type { ReactNode } from "react";
@@ -74,28 +72,24 @@ export default function ClerkRouterProvider({ children }: { children: ReactNode 
       routerPush={(to) => guardedNavigate(to, false)}
       routerReplace={(to) => guardedNavigate(to, true)}
     >
-      <ClerkLoading>{children}</ClerkLoading>
-      <ClerkLoaded>{children}</ClerkLoaded>
+      {/* One stable position: wrapping the app in ClerkLoading / ClerkLoaded remounted every page once
+          Clerk loaded (double requests, typed text lost). Clerk-only UI gates itself (ClerkLoadedGate). */}
+      {children}
       <ClerkFailed>
-        <ClerkUnavailableShell reason="failed">{children}</ClerkUnavailableShell>
+        <ClerkUnavailableNotice />
       </ClerkFailed>
     </ClerkProvider>
   );
 }
 
-function ClerkUnavailableShell({
-  reason,
-  children,
-}: {
-  reason: "failed";
-  children: ReactNode;
-}) {
+/** Logs only: email login keeps working without Clerk. */
+function ClerkUnavailableNotice() {
   useEffect(() => {
     logger.warn(
-      `[clerk] Social sign-in unavailable (${reason}) — email login still works. Check VITE_CLERK_PUBLISHABLE_KEY and Clerk Dashboard custom domain.`,
+      "[clerk] Social sign-in unavailable (failed) — email login still works. Check VITE_CLERK_PUBLISHABLE_KEY and Clerk Dashboard custom domain.",
     );
-    ssoTrace("clerk-provider:unavailable", { reason, ssoCallbackPath: CLERK_SSO_CALLBACK_PATH });
-  }, [reason]);
+    ssoTrace("clerk-provider:unavailable", { reason: "failed", ssoCallbackPath: CLERK_SSO_CALLBACK_PATH });
+  }, []);
 
-  return <>{children}</>;
+  return null;
 }

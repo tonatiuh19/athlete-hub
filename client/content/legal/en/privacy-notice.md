@@ -90,6 +90,10 @@ You may unsubscribe from marketing emails via the link in each message. You may 
 
 We use essential cookies for session and security. Language preference is stored in your browser’s local storage (not a cookie). We may use analytics cookies; you can manage preferences in your browser. Disabling essential cookies may affect Platform functionality.
 
+**Organizer measurement tools.** On an event's page and its registration, the organizer may turn on third-party ad measurement tools (for example Meta Pixel, Google Analytics, Google Ads or TikTok Pixel), which may use their own cookies or browser identifiers. Triboo does not share your name, email, phone number, birth date or minors' data with them: only event information, the purchase amount and an anonymous purchase id, together with the event page address, your browser's ad identifiers and browser type (user agent). These tools do not load on the rest of the Platform. You can block them with your browser settings or a content blocker; this does not affect your registration.
+
+**Visit counts.** Triboo counts how many times each event page is opened and which site or campaign the visit came from. It is a daily total: it does not store who visited, their IP address or their device. A temporary mark in your browser avoids counting the same session twice and is deleted when the session ends.
+
 ## 9. Security
 
 We implement administrative, technical, and physical measures reasonable for the industry (encryption in transit, access controls, hashing). No system is 100% secure; {{#supportEmail}}notify us promptly of suspected incidents at {{supportEmail}}.{{/supportEmail}}

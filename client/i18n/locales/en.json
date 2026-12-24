@@ -895,7 +895,9 @@
         "results": "Results",
         "cobros": "Payouts & payments",
         "insights": "Insights",
-        "advanced": "Advanced"
+        "advanced": "Advanced",
+        "marketing": "Marketing",
+        "advancedGeneral": "General"
       },
       "cobros": {
         "title": "Payouts & payments",
@@ -921,8 +923,252 @@
       },
       "insights": {
         "title": "Insights",
-        "subtitle": "Sponsor engagement on the public event page, plus org-level analytics.",
-        "orgAnalytics": "Organization analytics"
+        "orgAnalytics": "Organization analytics",
+        "viewTable": "View table",
+        "viewChart": "View chart",
+        "downloadCsv": "Download CSV",
+        "filterLabel": "Filter by distance",
+        "allDistances": "All",
+        "otherDistances": "Other distances",
+        "updated": "Updated {{time}}",
+        "refresh": "Refresh",
+        "retry": "Try again",
+        "wholeEvent": "Whole event, not filtered by distance",
+        "runners_one": "{{count}} runner",
+        "runners_other": "{{count}} runners",
+        "funnelKept": "{{pct}} continued",
+        "errors": {
+          "forbidden": "Your role can't see this event's insights.",
+          "failed": "We couldn't load the insights."
+        },
+        "sections": {
+          "sales": "Sales and pace",
+          "audience": "Who runs",
+          "money": "Money and payments",
+          "visits": "Page visits",
+          "race": "Race planning",
+          "sponsors": "Sponsors"
+        },
+        "kpi": {
+          "confirmed": "Registered",
+          "today_one": "{{count}} today",
+          "today_other": "{{count}} today",
+          "week": "Last 7 days",
+          "weekHint_one": "{{count}} the 7 days before",
+          "weekHint_other": "{{count}} the 7 days before",
+          "best": "Best day",
+          "net": "Net income",
+          "netHint": "MXN, after fees",
+          "conversion": "Finish paying",
+          "conversionHint": "{{paid}} of {{started}} people",
+          "age": "Average age",
+          "women": "{{pct}} women"
+        },
+        "highlights": {
+          "pace": "Since {{label}} started ({{date}}) there are {{after}} registrations per day. Before, {{before}}.",
+          "peak": "Between {{from}} and {{to}}, {{pct}} register.",
+          "visitors": "{{pct}} come from another state or country.",
+          "topState": "{{pct}} come from {{name}}.",
+          "age_one": "The most common age is {{band}}: {{count}} runner.",
+          "age_other": "The most common age is {{band}}: {{count}} runners.",
+          "together_one": "{{count}} runner ({{pct}}) registered in a group purchase.",
+          "together_other": "{{count}} runners ({{pct}}) registered in group purchases.",
+          "vouchers_one": "{{count}} person has an OXXO voucher left to pay.",
+          "vouchers_other": "{{count}} people have an OXXO voucher left to pay.",
+          "unfinished_one": "{{count}} person reached payment and didn't finish.",
+          "unfinished_other": "{{count}} people reached payment and didn't finish."
+        },
+        "sales": {
+          "title": "Registrations over time",
+          "hint": "Confirmed registrations",
+          "hintStages": "The dashed line marks when the price changed",
+          "cumulative": "Total",
+          "daily": "Per day"
+        },
+        "heatmap": {
+          "title": "When people register",
+          "hint": "By day and hour, in the event's time zone",
+          "tapHint": "Tap a square to see the detail"
+        },
+        "distances": {
+          "title": "Distance and price",
+          "hint": "Registrations in each price stage"
+        },
+        "gender": {
+          "female": "Women",
+          "male": "Men",
+          "other": "Other or not given"
+        },
+        "pyramid": {
+          "title": "Age and gender",
+          "hint": "Age on race day",
+          "otherNote_one": "{{count}} with another gender or not given.",
+          "otherNote_other": "{{count}} with another gender or not given.",
+          "unknownNote_one": "{{count}} without an age.",
+          "unknownNote_other": "{{count}} without an age."
+        },
+        "states": {
+          "title": "Where they come from",
+          "hint": "Each square is a state, in its approximate position",
+          "tapHint": "Tap a state to see the detail",
+          "listTitle": "States and countries",
+          "others_one": "{{count}} more state",
+          "others_other": "{{count}} other states",
+          "abroad": "Other countries",
+          "unidentified": "Not identified"
+        },
+        "cities": {
+          "title": "Top cities"
+        },
+        "local": {
+          "title": "Locals and visitors",
+          "hint": "Compared with the event's state",
+          "local": "Same state",
+          "visitors": "From elsewhere"
+        },
+        "party": {
+          "title": "Alone or together",
+          "hint_one": "{{count}} group purchase",
+          "hint_other": "{{count}} group purchases",
+          "solo": "Alone",
+          "pair": "In pairs",
+          "group": "3 or more"
+        },
+        "money": {
+          "currency": "Amounts in MXN",
+          "title": "From payment to your net income",
+          "hint": "What runners paid minus refunds and fees",
+          "paid": "Paid",
+          "refunded": "Refunds",
+          "fees": "Fees",
+          "net": "Net",
+          "netLine": "Net income:"
+        },
+        "netDaily": {
+          "title": "Net income per day",
+          "hint": "By registration day"
+        },
+        "netDistance": {
+          "title": "Net income by distance"
+        },
+        "methods": {
+          "title": "How they pay",
+          "hint": "Total paid, before refunds",
+          "card": "Card",
+          "oxxo": "OXXO",
+          "customer_balance": "Bank transfer",
+          "mercadopago": "Mercado Pago",
+          "manual": "Manual payment",
+          "other": "Other",
+          "count_one": "{{count}} registration",
+          "count_other": "{{count}} registrations"
+        },
+        "checkout": {
+          "title": "From started to paid",
+          "hint": "People, not attempts",
+          "started": "Reached payment",
+          "paid": "Paid"
+        },
+        "unpaid": {
+          "title": "Who hasn't paid",
+          "hint": "People who reached payment",
+          "voucher": "OXXO voucher to pay",
+          "unfinished": "Didn't finish"
+        },
+        "failures": {
+          "title": "Why a payment failed",
+          "hint": "Includes people who paid later",
+          "declined": "Card declined by the bank",
+          "funds": "Insufficient funds",
+          "expired_card": "Expired card",
+          "wrong_data": "Wrong card details",
+          "authentication": "Bank verification not completed",
+          "voucher_expired": "Voucher expired or canceled",
+          "other": "Other reason"
+        },
+        "visits": {
+          "visits": "Visits",
+          "emptyTitle": "No visits counted yet",
+          "emptyBody": "We count visits anonymously from when this feature was turned on. Earlier visits can't be recovered.",
+          "funnelTitle": "From visit to payment",
+          "since": "Since {{date}}",
+          "dailyTitle": "Visits per day",
+          "dailyHint": "One per browser session, not counting your team",
+          "sourcesTitle": "Where they arrive from",
+          "campaignsTitle": "Campaigns",
+          "campaignsHint": "Links with utm_campaign",
+          "campaignsEmpty": "Add ?utm_campaign=name to the link you share to compare your campaigns here."
+        },
+        "sources": {
+          "facebook": "Facebook",
+          "instagram": "Instagram",
+          "whatsapp": "WhatsApp",
+          "google": "Google",
+          "tiktok": "TikTok",
+          "email": "Email",
+          "direct": "Direct or unknown",
+          "triboo": "Triboo Sport",
+          "other": "Other sites"
+        },
+        "shirts": {
+          "title": "Shirts by cut and size",
+          "hint": "Based on what each runner chose",
+          "noCut": "Size",
+          "unknown_one": "{{count}} runner without a readable size",
+          "unknown_other": "{{count}} runners without a readable size"
+        },
+        "blood": {
+          "title": "Blood type",
+          "hint": "For your medical team"
+        },
+        "checkin": {
+          "title": "Check-in",
+          "arrived": "runners checked in",
+          "notYet": "Fills in once check-in starts"
+        },
+        "empty": {
+          "sales": "No confirmed registrations yet.",
+          "people": "Your runners will show here once they register.",
+          "location": "No location data.",
+          "ages": "No age data.",
+          "money": "No payments yet.",
+          "checkout": "Nobody has reached payment yet.",
+          "unpaid": "Everyone who reached payment has paid.",
+          "failures": "No payment has failed.",
+          "shirts": "Nobody has chosen a size yet.",
+          "blood": "Nobody has answered yet."
+        },
+        "col": {
+          "day": "Day",
+          "dayTotal": "Day total",
+          "cumulative": "Running total",
+          "total": "Total",
+          "hour": "Hour",
+          "distance": "Distance",
+          "stage": "Stage",
+          "price": "Price (MXN)",
+          "runners": "Runners",
+          "age": "Age",
+          "place": "Place",
+          "city": "City",
+          "origin": "Origin",
+          "purchase": "Purchase",
+          "concept": "Item",
+          "amount": "Amount (MXN)",
+          "net": "Net (MXN)",
+          "method": "Method",
+          "registrations": "Registrations",
+          "paid": "Paid (MXN)",
+          "step": "Step",
+          "people": "People",
+          "status": "Status",
+          "reason": "Reason",
+          "source": "Source",
+          "campaign": "Campaign",
+          "cut": "Cut",
+          "type": "Type",
+          "failed": "Failed payments"
+        }
       },
       "comunicacion": {
         "title": "Communications",
@@ -1044,6 +1290,105 @@
         "days_one": "{{count}} day",
         "days_other": "{{count}} days",
         "openPublic": "Open the public event page"
+      },
+      "tracking": {
+        "title": "Marketing & tracking",
+        "heroBadge": "Ad measurement",
+        "heroTitle": "Connect your ad pixels to this event",
+        "heroBody": "Paste the IDs from your Meta (Facebook / Instagram), TikTok, Google Analytics or Google Ads accounts. We measure event page visits, registration starts and purchases so you can optimize your campaigns.",
+        "enabled": "Tracking on",
+        "saved": "Tracking settings saved",
+        "save": "Save changes",
+        "serverStats": "Purchases reported from the server (30 days): {{sent}} sent · {{failed}} failed",
+        "tokenConfigured": "Configured •••{{last4}} — paste a new one to replace it",
+        "tokenPlaceholder": "Paste the token (optional)",
+        "removeToken": "Remove token",
+        "tokenWillBeRemoved": "The token will be removed when you save.",
+        "status": {
+          "active": "Active",
+          "off": "Not set up"
+        },
+        "providers": {
+          "meta": "Meta Pixel (Facebook / Instagram)",
+          "tiktok": "TikTok Pixel",
+          "ga4": "Google Analytics 4",
+          "googleAds": "Google Ads (conversion)"
+        },
+        "fields": {
+          "metaPixelId": "Pixel ID",
+          "metaCapiToken": "Conversions API token",
+          "ga4MeasurementId": "Measurement ID",
+          "tiktokPixelId": "Pixel ID",
+          "tiktokAccessToken": "Events API token",
+          "googleAdsConversionId": "Conversion ID",
+          "googleAdsConversionLabel": "Conversion label"
+        },
+        "hints": {
+          "metaPixelId": "Digits only. Find it in Events Manager › Data sources.",
+          "metaCapiToken": "Optional. Counts purchases paid later (OXXO) or from browsers with ad blockers. Stored encrypted and never shown again.",
+          "ga4MeasurementId": "Starts with G-. Find it in Admin › Data streams.",
+          "tiktokPixelId": "Find it in TikTok Ads Manager › Tools › Events.",
+          "tiktokAccessToken": "Optional. Counts purchases paid later (OXXO). Stored encrypted and never shown again.",
+          "googleAdsConversionId": "Starts with AW-. Used only for the purchase conversion.",
+          "googleAdsConversionLabel": "The conversion action label (after the slash in send_to)."
+        },
+        "privacy": {
+          "title": "How we protect your runners",
+          "ids": "We only accept IDs: nobody can insert code into your event page.",
+          "noPersonal": "We never send names, emails, phone numbers, birth dates or minors' data. Only the event, the amount, an anonymous purchase id, the page address, the browser type and the browser's ad identifiers.",
+          "scope": "Your pixels load only on this event's page and its registration, never on the rest of Triboo.",
+          "advancedMatching": "In Meta, keep your pixel's \"automatic advanced matching\" turned off."
+        },
+        "test": {
+          "title": "Test connection",
+          "cta": "Test",
+          "codeOptional": "Test event code (optional)",
+          "codeRequired": "Test event code",
+          "needsSaved": "Save the pixel ID and token to run a test.",
+          "saveFirst": "Save your changes before testing.",
+          "hint": {
+            "meta": "Without a code we check the token can access the pixel. With the \"Test events\" code you'll see a test event in Meta.",
+            "tiktok": "Copy the test code from TikTok Events Manager › Test events."
+          },
+          "result": {
+            "verified": "Connection verified: the token can access this pixel.",
+            "test_event_sent": "Test event sent. Check it in your events dashboard.",
+            "dry_run": "Settings are valid. Real tests are only sent from the production site.",
+            "failed": "Could not connect"
+          }
+        },
+        "adminLocked": {
+          "title": "Tracking turned off by Triboo",
+          "body": "This event's pixels are paused. You can edit the settings, but they won't load until it's turned back on.",
+          "reason": "Reason: {{reason}}"
+        },
+        "admin": {
+          "title": "Admin control",
+          "body": "Turns off every pixel for this event (page and server). The organizer can't turn them back on.",
+          "reasonPlaceholder": "Reason (visible to the organizer)",
+          "lock": "Turn off event tracking",
+          "unlock": "Turn tracking back on"
+        },
+        "errors": {
+          "load": "Could not load tracking settings.",
+          "save": "Could not save tracking settings.",
+          "generic": "Could not complete the action.",
+          "notConfigured": "Save the pixel ID and token first.",
+          "testCodeRequired": "Enter the TikTok test event code.",
+          "tokenNeedsPixel": "Add the pixel ID too.",
+          "labelNeedsId": "Add the conversion ID (AW-) too.",
+          "invalid": {
+            "metaPixelId": "The Meta pixel ID is digits only (8 to 20).",
+            "metaCapiToken": "The token isn't valid. Copy all of it, without spaces.",
+            "ga4MeasurementId": "The measurement ID looks like G-ABC123XYZ.",
+            "tiktokPixelId": "The TikTok pixel ID has only uppercase letters and digits.",
+            "tiktokAccessToken": "The token isn't valid. Copy all of it, without spaces.",
+            "googleAdsConversionId": "The conversion ID looks like AW-123456789.",
+            "googleAdsConversionLabel": "The label has only letters, digits, - and _.",
+            "testEventCode": "The test event code isn't valid.",
+            "isEnabled": "Invalid value."
+          }
+        }
       }
     },
     "adminCreate": {

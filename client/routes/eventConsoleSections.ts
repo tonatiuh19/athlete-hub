@@ -10,6 +10,7 @@ export const eventConsoleSectionLoaders = {
   cobros: () => import("@/components/staff/event-console/EventConsoleCobros"),
   insights: () => import("@/components/staff/event-console/EventConsoleInsights"),
   comunicacion: () => import("@/components/staff/event-console/EventConsoleComunicacion"),
+  marketing: () => import("@/components/staff/event-console/EventConsoleMarketing"),
   advanced: () => import("@/components/staff/event-console/EventConsoleAdvanced"),
 } as const;
 

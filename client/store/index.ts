@@ -20,6 +20,9 @@ import feePlansReducer from "./slices/feePlansSlice";
 import siteAdminReducer from "./slices/siteAdminSlice";
 import simulationReducer from "./slices/simulationSlice";
 import globalSearchReducer from "./slices/globalSearchSlice";
+import eventTrackingReducer from "./slices/eventTrackingSlice";
+import eventInsightsReducer from "./slices/eventInsightsSlice";
+import { trackingListener } from "./trackingListener";
 
 export const store = configureStore({
   reducer: {
@@ -44,7 +47,10 @@ export const store = configureStore({
     siteAdmin: siteAdminReducer,
     simulation: simulationReducer,
     globalSearch: globalSearchReducer,
+    eventTracking: eventTrackingReducer,
+    eventInsights: eventInsightsReducer,
   },
+  middleware: (getDefault) => getDefault().prepend(trackingListener.middleware),
 });
 
 export type RootState = ReturnType<typeof store.getState>;

@@ -895,7 +895,9 @@
         "results": "Resultados",
         "cobros": "Cobros y pagos",
         "insights": "Estadísticas",
-        "advanced": "Avanzado"
+        "advanced": "Avanzado",
+        "marketing": "Marketing",
+        "advancedGeneral": "General"
       },
       "cobros": {
         "title": "Cobros y pagos",
@@ -921,8 +923,252 @@
       },
       "insights": {
         "title": "Estadísticas",
-        "subtitle": "Interacción con tus patrocinadores en la página pública y analítica de la organización.",
-        "orgAnalytics": "Analítica de la organización"
+        "orgAnalytics": "Analítica de la organización",
+        "viewTable": "Ver tabla",
+        "viewChart": "Ver gráfica",
+        "downloadCsv": "Descargar CSV",
+        "filterLabel": "Filtrar por distancia",
+        "allDistances": "Todas",
+        "otherDistances": "Otras distancias",
+        "updated": "Actualizado {{time}}",
+        "refresh": "Actualizar",
+        "retry": "Reintentar",
+        "wholeEvent": "Todo el evento, sin filtro de distancia",
+        "runners_one": "{{count}} corredor",
+        "runners_other": "{{count}} corredores",
+        "funnelKept": "{{pct}} continuó",
+        "errors": {
+          "forbidden": "Tu rol no tiene acceso a las estadísticas de este evento.",
+          "failed": "No pudimos cargar las estadísticas."
+        },
+        "sections": {
+          "sales": "Ventas y ritmo",
+          "audience": "Quién corre",
+          "money": "Dinero y pagos",
+          "visits": "Visitas a la página",
+          "race": "Planeación de la carrera",
+          "sponsors": "Patrocinadores"
+        },
+        "kpi": {
+          "confirmed": "Inscritos",
+          "today_one": "{{count}} hoy",
+          "today_other": "{{count}} hoy",
+          "week": "Últimos 7 días",
+          "weekHint_one": "{{count}} los 7 días previos",
+          "weekHint_other": "{{count}} los 7 días previos",
+          "best": "Mejor día",
+          "net": "Ingreso neto",
+          "netHint": "MXN, ya descontadas las comisiones",
+          "conversion": "Terminan de pagar",
+          "conversionHint": "{{paid}} de {{started}} personas",
+          "age": "Edad promedio",
+          "women": "{{pct}} mujeres"
+        },
+        "highlights": {
+          "pace": "Desde que empezó {{label}} ({{date}}) hay {{after}} inscritos por día. Antes eran {{before}}.",
+          "peak": "Entre {{from}} y {{to}} se inscribe el {{pct}}.",
+          "visitors": "{{pct}} viene de otro estado o país.",
+          "topState": "{{pct}} viene de {{name}}.",
+          "age_one": "La edad más común es {{band}} años: {{count}} corredor.",
+          "age_other": "La edad más común es {{band}} años: {{count}} corredores.",
+          "together_one": "{{count}} corredor ({{pct}}) se inscribió en una compra de grupo.",
+          "together_other": "{{count}} corredores ({{pct}}) se inscribieron en compras de grupo.",
+          "vouchers_one": "{{count}} persona tiene una ficha de OXXO por pagar.",
+          "vouchers_other": "{{count}} personas tienen una ficha de OXXO por pagar.",
+          "unfinished_one": "{{count}} persona llegó al pago y no terminó.",
+          "unfinished_other": "{{count}} personas llegaron al pago y no terminaron."
+        },
+        "sales": {
+          "title": "Inscritos en el tiempo",
+          "hint": "Inscripciones confirmadas",
+          "hintStages": "La línea punteada marca cuándo cambió el precio",
+          "cumulative": "Acumulado",
+          "daily": "Por día"
+        },
+        "heatmap": {
+          "title": "Cuándo se inscriben",
+          "hint": "Por día y hora, en el horario del evento",
+          "tapHint": "Toca un cuadro para ver el detalle"
+        },
+        "distances": {
+          "title": "Distancia y precio",
+          "hint": "Inscritos en cada etapa de precio"
+        },
+        "gender": {
+          "female": "Mujeres",
+          "male": "Hombres",
+          "other": "Otro o sin dato"
+        },
+        "pyramid": {
+          "title": "Edad y género",
+          "hint": "Edad el día de la carrera",
+          "otherNote_one": "{{count}} con otro género o sin dato.",
+          "otherNote_other": "{{count}} con otro género o sin dato.",
+          "unknownNote_one": "{{count}} sin edad.",
+          "unknownNote_other": "{{count}} sin edad."
+        },
+        "states": {
+          "title": "De dónde vienen",
+          "hint": "Cada cuadro es un estado, en su posición aproximada",
+          "tapHint": "Toca un estado para ver el detalle",
+          "listTitle": "Estados y países",
+          "others_one": "{{count}} estado más",
+          "others_other": "Otros {{count}} estados",
+          "abroad": "Otros países",
+          "unidentified": "Sin identificar"
+        },
+        "cities": {
+          "title": "Ciudades principales"
+        },
+        "local": {
+          "title": "Locales y visitantes",
+          "hint": "Comparado con el estado del evento",
+          "local": "Del mismo estado",
+          "visitors": "De fuera"
+        },
+        "party": {
+          "title": "Solos o acompañados",
+          "hint_one": "{{count}} compra de grupo",
+          "hint_other": "{{count}} compras de grupo",
+          "solo": "Solos",
+          "pair": "En pareja",
+          "group": "3 o más"
+        },
+        "money": {
+          "currency": "Montos en MXN",
+          "title": "Del pago a tu ingreso neto",
+          "hint": "Lo que pagaron los corredores menos reembolsos y comisiones",
+          "paid": "Pagado",
+          "refunded": "Reembolsos",
+          "fees": "Comisiones",
+          "net": "Neto",
+          "netLine": "Ingreso neto:"
+        },
+        "netDaily": {
+          "title": "Ingreso neto por día",
+          "hint": "Según el día de la inscripción"
+        },
+        "netDistance": {
+          "title": "Ingreso neto por distancia"
+        },
+        "methods": {
+          "title": "Cómo pagan",
+          "hint": "Total pagado, antes de reembolsos",
+          "card": "Tarjeta",
+          "oxxo": "OXXO",
+          "customer_balance": "Transferencia",
+          "mercadopago": "Mercado Pago",
+          "manual": "Pago manual",
+          "other": "Otro",
+          "count_one": "{{count}} inscripción",
+          "count_other": "{{count}} inscripciones"
+        },
+        "checkout": {
+          "title": "Del pago iniciado al pagado",
+          "hint": "Personas, no intentos",
+          "started": "Llegaron al pago",
+          "paid": "Pagaron"
+        },
+        "unpaid": {
+          "title": "Quienes no han pagado",
+          "hint": "Personas que llegaron al pago",
+          "voucher": "Ficha de OXXO por pagar",
+          "unfinished": "No terminaron"
+        },
+        "failures": {
+          "title": "Por qué falló un pago",
+          "hint": "Incluye a quienes luego sí pagaron",
+          "declined": "Tarjeta rechazada por el banco",
+          "funds": "Fondos insuficientes",
+          "expired_card": "Tarjeta vencida",
+          "wrong_data": "Datos de la tarjeta incorrectos",
+          "authentication": "No pasó la verificación del banco",
+          "voucher_expired": "La ficha venció o se canceló",
+          "other": "Otro motivo"
+        },
+        "visits": {
+          "visits": "Visitas",
+          "emptyTitle": "Aún no hay visitas contadas",
+          "emptyBody": "Contamos visitas de forma anónima desde que se activó esta función. Las anteriores no se pueden recuperar.",
+          "funnelTitle": "De la visita al pago",
+          "since": "Desde el {{date}}",
+          "dailyTitle": "Visitas por día",
+          "dailyHint": "Una por sesión del navegador, sin contar a tu equipo",
+          "sourcesTitle": "De dónde llegan",
+          "campaignsTitle": "Campañas",
+          "campaignsHint": "Enlaces con utm_campaign",
+          "campaignsEmpty": "Agrega ?utm_campaign=nombre al enlace que compartes para comparar tus campañas aquí."
+        },
+        "sources": {
+          "facebook": "Facebook",
+          "instagram": "Instagram",
+          "whatsapp": "WhatsApp",
+          "google": "Google",
+          "tiktok": "TikTok",
+          "email": "Correo",
+          "direct": "Directo o sin dato",
+          "triboo": "Triboo Sport",
+          "other": "Otros sitios"
+        },
+        "shirts": {
+          "title": "Playeras por corte y talla",
+          "hint": "Según lo que eligió cada corredor",
+          "noCut": "Talla",
+          "unknown_one": "{{count}} corredor sin talla legible",
+          "unknown_other": "{{count}} corredores sin talla legible"
+        },
+        "blood": {
+          "title": "Tipo de sangre",
+          "hint": "Para tu servicio médico"
+        },
+        "checkin": {
+          "title": "Check-in",
+          "arrived": "corredores ya hicieron check-in",
+          "notYet": "Se llena solo cuando empiece el check-in"
+        },
+        "empty": {
+          "sales": "Aún no hay inscripciones confirmadas.",
+          "people": "Aquí verás a tus corredores cuando se inscriban.",
+          "location": "No hay datos de ubicación.",
+          "ages": "No hay datos de edad.",
+          "money": "Aún no hay pagos.",
+          "checkout": "Nadie ha llegado al pago todavía.",
+          "unpaid": "Todos los que llegaron al pago ya pagaron.",
+          "failures": "Ningún pago ha fallado.",
+          "shirts": "Nadie ha elegido talla todavía.",
+          "blood": "Nadie ha respondido todavía."
+        },
+        "col": {
+          "day": "Día",
+          "dayTotal": "Total del día",
+          "cumulative": "Acumulado",
+          "total": "Total",
+          "hour": "Hora",
+          "distance": "Distancia",
+          "stage": "Etapa",
+          "price": "Precio (MXN)",
+          "runners": "Corredores",
+          "age": "Edad",
+          "place": "Lugar",
+          "city": "Ciudad",
+          "origin": "Origen",
+          "purchase": "Compra",
+          "concept": "Concepto",
+          "amount": "Monto (MXN)",
+          "net": "Neto (MXN)",
+          "method": "Método",
+          "registrations": "Inscripciones",
+          "paid": "Pagado (MXN)",
+          "step": "Paso",
+          "people": "Personas",
+          "status": "Situación",
+          "reason": "Motivo",
+          "source": "Origen",
+          "campaign": "Campaña",
+          "cut": "Corte",
+          "type": "Tipo",
+          "failed": "Pagos fallidos"
+        }
       },
       "comunicacion": {
         "title": "Comunicación",
@@ -1044,6 +1290,105 @@
         "days_one": "{{count}} día",
         "days_other": "{{count}} días",
         "openPublic": "Abrir página pública del evento"
+      },
+      "tracking": {
+        "title": "Marketing y seguimiento",
+        "heroBadge": "Medición de anuncios",
+        "heroTitle": "Conecta tus píxeles de anuncios a este evento",
+        "heroBody": "Pega los ID de tus cuentas de Meta (Facebook / Instagram), TikTok, Google Analytics o Google Ads. Medimos visitas a la página del evento, inicios de inscripción y compras, para que optimices tus campañas.",
+        "enabled": "Seguimiento activo",
+        "saved": "Configuración de seguimiento guardada",
+        "save": "Guardar cambios",
+        "serverStats": "Compras reportadas desde el servidor (30 días): {{sent}} enviadas · {{failed}} con error",
+        "tokenConfigured": "Configurado •••{{last4}} — pega uno nuevo para reemplazarlo",
+        "tokenPlaceholder": "Pega el token (opcional)",
+        "removeToken": "Quitar token",
+        "tokenWillBeRemoved": "El token se quitará al guardar.",
+        "status": {
+          "active": "Activo",
+          "off": "Sin configurar"
+        },
+        "providers": {
+          "meta": "Meta Pixel (Facebook / Instagram)",
+          "tiktok": "TikTok Pixel",
+          "ga4": "Google Analytics 4",
+          "googleAds": "Google Ads (conversión)"
+        },
+        "fields": {
+          "metaPixelId": "ID del píxel",
+          "metaCapiToken": "Token de API de conversiones",
+          "ga4MeasurementId": "ID de medición",
+          "tiktokPixelId": "ID del píxel",
+          "tiktokAccessToken": "Token de Events API",
+          "googleAdsConversionId": "ID de conversión",
+          "googleAdsConversionLabel": "Etiqueta de conversión"
+        },
+        "hints": {
+          "metaPixelId": "Solo números. Lo encuentras en Administrador de eventos › Orígenes de datos.",
+          "metaCapiToken": "Opcional. Permite contar compras pagadas después (OXXO) o desde navegadores con bloqueador. Se guarda cifrado y nunca se vuelve a mostrar.",
+          "ga4MeasurementId": "Empieza con G-. Lo encuentras en Administrar › Flujos de datos.",
+          "tiktokPixelId": "Lo encuentras en TikTok Ads Manager › Herramientas › Eventos.",
+          "tiktokAccessToken": "Opcional. Permite contar compras pagadas después (OXXO). Se guarda cifrado y nunca se vuelve a mostrar.",
+          "googleAdsConversionId": "Empieza con AW-. Se usa solo para la conversión de compra.",
+          "googleAdsConversionLabel": "La etiqueta de la acción de conversión (después de la diagonal en send_to)."
+        },
+        "privacy": {
+          "title": "Cómo protegemos a tus corredores",
+          "ids": "Solo aceptamos ID: nadie puede insertar código en la página de tu evento.",
+          "noPersonal": "Nunca enviamos nombres, correos, teléfonos, fechas de nacimiento ni datos de menores. Solo el evento, el monto, un identificador anónimo de la compra, la dirección de la página, el tipo de navegador y los identificadores de anuncios del navegador.",
+          "scope": "Tus píxeles se cargan solo en la página de este evento y su inscripción, nunca en el resto de Triboo.",
+          "advancedMatching": "En Meta, mantén desactivadas las «coincidencias avanzadas automáticas» de tu píxel."
+        },
+        "test": {
+          "title": "Probar conexión",
+          "cta": "Probar",
+          "codeOptional": "Código de prueba (opcional)",
+          "codeRequired": "Código de prueba",
+          "needsSaved": "Guarda el ID del píxel y el token para poder probar.",
+          "saveFirst": "Guarda tus cambios antes de probar.",
+          "hint": {
+            "meta": "Sin código verificamos que el token y el píxel sean válidos. Con el código de «Probar eventos» verás un evento de prueba en Meta.",
+            "tiktok": "Copia el código de prueba desde TikTok Events Manager › Probar eventos."
+          },
+          "result": {
+            "verified": "Conexión verificada: el token tiene acceso a este píxel.",
+            "test_event_sent": "Evento de prueba enviado. Revísalo en tu panel de eventos.",
+            "dry_run": "Configuración válida. Las pruebas reales solo se envían desde el sitio en producción.",
+            "failed": "No se pudo conectar"
+          }
+        },
+        "adminLocked": {
+          "title": "Seguimiento desactivado por Triboo",
+          "body": "Los píxeles de este evento están pausados. Puedes editar la configuración, pero no se cargará hasta que se reactive.",
+          "reason": "Motivo: {{reason}}"
+        },
+        "admin": {
+          "title": "Control de administrador",
+          "body": "Desactiva todos los píxeles de este evento (página y servidor). El organizador no puede reactivarlos.",
+          "reasonPlaceholder": "Motivo (visible para el organizador)",
+          "lock": "Desactivar seguimiento del evento",
+          "unlock": "Reactivar seguimiento"
+        },
+        "errors": {
+          "load": "No se pudo cargar la configuración de seguimiento.",
+          "save": "No se pudo guardar la configuración de seguimiento.",
+          "generic": "No se pudo completar la acción.",
+          "notConfigured": "Primero guarda el ID del píxel y el token.",
+          "testCodeRequired": "Escribe el código de prueba de TikTok.",
+          "tokenNeedsPixel": "Agrega también el ID del píxel.",
+          "labelNeedsId": "Agrega también el ID de conversión (AW-).",
+          "invalid": {
+            "metaPixelId": "El ID del píxel de Meta son solo números (8 a 20 dígitos).",
+            "metaCapiToken": "El token no es válido. Cópialo completo, sin espacios.",
+            "ga4MeasurementId": "El ID de medición debe verse como G-ABC123XYZ.",
+            "tiktokPixelId": "El ID del píxel de TikTok solo lleva letras mayúsculas y números.",
+            "tiktokAccessToken": "El token no es válido. Cópialo completo, sin espacios.",
+            "googleAdsConversionId": "El ID de conversión debe verse como AW-123456789.",
+            "googleAdsConversionLabel": "La etiqueta solo lleva letras, números, - y _.",
+            "testEventCode": "El código de prueba no es válido.",
+            "isEnabled": "Valor no válido."
+          }
+        }
       }
     },
     "adminCreate": {

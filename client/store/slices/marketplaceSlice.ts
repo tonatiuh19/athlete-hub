@@ -11,6 +11,7 @@ import {
   buildMarketplaceQueryParams,
   normalizeMarketplaceFilters,
 } from "@/utils/eventsBrowseFilters";
+import type { CheckoutTrackingContextRequest } from "@shared/eventTracking";
 
 export type EventsViewMode = "grid" | "map" | "split" | "calendar";
 
@@ -55,6 +56,8 @@ interface MarketplaceState {
   loadingMeta: boolean;
   eventDetail: EventDetailResponse | null;
   loadingDetail: boolean;
+  /** Slug of the latest event-detail request: older responses are ignored (fast navigation). */
+  detailRequestSlug: string | null;
   detailError: string | null;
   error: string | null;
 }
@@ -71,6 +74,7 @@ const initialState: MarketplaceState = {
   loadingMeta: false,
   eventDetail: null,
   loadingDetail: false,
+  detailRequestSlug: null,
   detailError: null,
   error: null,
 };
@@ -124,6 +128,23 @@ export const fetchEventDetail = createAsyncThunk(
   },
 );
 
+/**
+ * Sends the browser's ad cookie ids (no personal data) for a started checkout, so the server
+ * can report the Purchase to the organizer's Meta / TikTok even when it completes later (OXXO).
+ * Fire-and-forget: tracking never blocks or fails a checkout.
+ */
+export const reportCheckoutTrackingContext = createAsyncThunk(
+  "marketplace/reportCheckoutTrackingContext",
+  async (payload: { slug: string } & CheckoutTrackingContextRequest) => {
+    const { slug, ...body } = payload;
+    try {
+      await api.post(`/events/${encodeURIComponent(slug)}/tracking/context`, body);
+    } catch {
+      /* best effort */
+    }
+  },
+);
+
 export const resolveEventBySubdomain = createAsyncThunk(
   "marketplace/resolveEventBySubdomain",
   async (subdomain: string, { rejectWithValue }) => {
@@ -171,6 +192,7 @@ const marketplaceSlice = createSlice({
       state.detailError = null;
     },
     hydrateEventDetail(state, action: PayloadAction<EventDetailResponse>) {
+      state.detailRequestSlug = null;
       state.eventDetail = action.payload;
       state.detailError = null;
       state.loadingDetail = false;
@@ -209,15 +231,19 @@ const marketplaceSlice = createSlice({
       s.error = a.error.message || "Failed to load events";
     });
 
-    b.addCase(fetchEventDetail.pending, (s) => {
+    b.addCase(fetchEventDetail.pending, (s, a) => {
       s.loadingDetail = true;
       s.detailError = null;
+      s.detailRequestSlug = a.meta.arg;
     });
     b.addCase(fetchEventDetail.fulfilled, (s, a) => {
+      // A slow response for the event the visitor already left must not replace the current one.
+      if (s.detailRequestSlug !== a.meta.arg) return;
       s.loadingDetail = false;
       s.eventDetail = a.payload;
     });
     b.addCase(fetchEventDetail.rejected, (s, a) => {
+      if (s.detailRequestSlug !== a.meta.arg) return;
       s.loadingDetail = false;
       s.detailError = a.error.message || "Event not found";
       s.eventDetail = null;

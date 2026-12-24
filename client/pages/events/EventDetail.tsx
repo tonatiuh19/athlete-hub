@@ -49,6 +49,8 @@ import EventBlogSection from "@/components/blog/EventBlogSection";
 import EventRegistrationWizard from "@/components/events/registration/EventRegistrationWizard";
 import GroupRegistrationWizard from "@/components/events/registration/GroupRegistrationWizard";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { useEventTracking } from "@/hooks/useEventTracking";
+import { useEventVisit } from "@/hooks/useEventVisit";
 import {
   openRegistrationWizard,
   clearDistancePickerRequest,
@@ -142,6 +144,8 @@ export default function EventDetail() {
     (s) => s.marketplace,
   );
   const { token, user } = useAppSelector((s) => s.athleteAuth);
+  useEventTracking(eventDetail);
+  useEventVisit(eventDetail?.event.slug === slug ? slug : undefined);
   const {
     open: wizardOpen,
     joiningWaitlist,

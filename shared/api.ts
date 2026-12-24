@@ -500,6 +500,8 @@ export interface EventDetailResponse {
   /** @deprecated First active waiver — use waivers[] */
   waiver?: EventWaiverPublic | null;
   myRegistration?: EventMyRegistration | null;
+  /** Organizer marketing trackers (IDs only). null = none / off / admin-locked. */
+  tracking?: import("./eventTracking.js").PublicEventTracking | null;
 }
 
 export interface AthleteUser {

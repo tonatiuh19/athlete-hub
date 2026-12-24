@@ -160,6 +160,12 @@ import {
   registerEventBroadcastRoutes,
   type EventBroadcastDeps,
 } from "../server/eventBroadcasts.js";
+import {
+  dispatchPaymentConversions,
+  loadPublicEventTracking,
+  registerEventTrackingRoutes,
+} from "../server/eventTracking.js";
+import { registerEventInsightsRoutes } from "../server/eventInsights.js";
 import { DEFAULT_BROADCAST_FROM_EMAIL } from "../shared/eventBroadcastSend.js";
 import { registerPublicTeamRoutes } from "../server/publicTeams.js";
 import {
@@ -5523,7 +5529,13 @@ async function finalizeRegistrationAfterPayment(
       }
     }
   }
-  return runFinalizeFollowUp(outcome, pi);
+  const finalized = await runFinalizeFollowUp(outcome, pi);
+  if (finalized.success) {
+    // Organizer Meta / TikTok server-side Purchase (idempotent; never throws; bounded timeout).
+    // Runs for confirm and webhook alike, so delayed OXXO payments are reported too.
+    await dispatchPaymentConversions({ pool, appUrl: APP_URL }, paymentPublicUuid);
+  }
+  return finalized;
 }
 
 /**
@@ -6808,6 +6820,8 @@ function buildApp() {
     appUrl: APP_URL,
   });
   registerEventBroadcastRoutes(app, eventBroadcastDeps);
+  registerEventInsightsRoutes(app, { pool, requireOrganizer, requireAdmin });
+  registerEventTrackingRoutes(app, { pool, requireOrganizer, requireAdmin, appUrl: APP_URL });
   registerPublicTeamRoutes(app, pool, TEAM_MEMBER_COUNT_SQL);
   registerBlogRoutes(app, {
     pool,
@@ -9764,6 +9778,9 @@ function registerMarketplaceRoutes(app: express.Express) {
       );
 
       const extras = await fetchEventExtras(pool, event.id as number);
+      const tracking = await loadPublicEventTracking(pool, Number(event.id), {
+        isSimulation: Number(event.is_simulation) === 1,
+      });
 
       res.json({
         event: withNormalizedEventMedia(event),
@@ -9785,6 +9802,7 @@ function registerMarketplaceRoutes(app: express.Express) {
         waivers,
         waiver,
         myRegistration,
+        tracking,
       });
     },
   );

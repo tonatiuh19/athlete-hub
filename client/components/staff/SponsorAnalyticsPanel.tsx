@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Eye, MousePointerClick, TrendingUp } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Legend } from "@/components/staff/event-console/insights/chartKit";
 import {
   StaffChartSkeleton,
   StaffStatsCardsSkeleton,
@@ -72,22 +73,29 @@ export default function SponsorAnalyticsPanel({ eventId, role }: SponsorAnalytic
       <div className="h-56">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={chartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#374151" />
-            <XAxis dataKey="name" tick={{ fontSize: 10, fill: "#9ca3af" }} />
-            <YAxis tick={{ fontSize: 10, fill: "#9ca3af" }} width={32} />
+            <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
+            <XAxis dataKey="name" tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} />
+            <YAxis tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} width={32} />
             <Tooltip
               contentStyle={{
-                background: "#0f172a",
-                border: "1px solid #374151",
+                background: "hsl(var(--popover))",
+                color: "hsl(var(--popover-foreground))",
+                border: "1px solid hsl(var(--border))",
                 borderRadius: 8,
                 fontSize: 12,
               }}
             />
-            <Bar dataKey="impressions" fill="#22d3ee" radius={[4, 4, 0, 0]} name={t("staffPortal.sponsorAnalytics.impressions")} />
-            <Bar dataKey="clicks" fill="#a78bfa" radius={[4, 4, 0, 0]} name={t("staffPortal.sponsorAnalytics.clicks")} />
+            <Bar dataKey="impressions" fill="hsl(var(--chart-2))" maxBarSize={24} radius={[4, 4, 0, 0]} name={t("staffPortal.sponsorAnalytics.impressions")} />
+            <Bar dataKey="clicks" fill="hsl(var(--chart-1))" maxBarSize={24} radius={[4, 4, 0, 0]} name={t("staffPortal.sponsorAnalytics.clicks")} />
           </BarChart>
         </ResponsiveContainer>
       </div>
+      <Legend
+        items={[
+          { label: t("staffPortal.sponsorAnalytics.impressions"), color: "hsl(var(--chart-2))" },
+          { label: t("staffPortal.sponsorAnalytics.clicks"), color: "hsl(var(--chart-1))" },
+        ]}
+      />
 
       <div className="overflow-x-auto">
         <table className="w-full text-sm">

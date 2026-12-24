@@ -1,3 +1,5 @@
+import { resolveCity, resolveState } from "./mexicoPlaces.js";
+
 /**
  * "Comunidad" block of the event Resumen: who is running (gender, age groups),
  * where they come from (state / city, local vs visitors) and teams / groups.
@@ -169,8 +171,13 @@ export function buildEventCommunitySummary(
       ageN += 1;
     }
 
-    const state = canonicalPlace(r.form_state, "state");
-    const city = canonicalPlace(r.form_city, "city") ?? canonicalPlace(r.profile_city, "city");
+    // Same official-state matching as Estadísticas; anything it can't place keeps its typed name.
+    const typedCity = canonicalPlace(r.form_city, "city") ? r.form_city : r.profile_city;
+    const resolved = resolveState({ state: r.form_state, city: typedCity });
+    const state = canonicalPlace(r.form_state, "state")
+      ? canonicalPlace(resolved.kind === "state" ? resolved.state.name : resolved.kind === "foreign" ? resolved.country : r.form_state, "state")
+      : null;
+    const city = canonicalPlace(resolveCity(typedCity, resolved) ?? typedCity, "city");
     if (state) bump(states, state);
     if (city) bump(cities, city);
     if (state && eventState) {

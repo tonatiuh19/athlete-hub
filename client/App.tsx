@@ -77,6 +77,7 @@ const EventConsoleDefaultRedirect = lazy(
 const EventConsoleCobros = lazy(eventConsoleSectionLoaders.cobros);
 const EventConsoleInsights = lazy(eventConsoleSectionLoaders.insights);
 const EventConsoleComunicacion = lazy(eventConsoleSectionLoaders.comunicacion);
+const EventConsoleMarketing = lazy(eventConsoleSectionLoaders.marketing);
 const EventConsoleAdvanced = lazy(eventConsoleSectionLoaders.advanced);
 const StaffTeam = lazy(() => import("./pages/staff/Team"));
 const StaffAnalytics = lazy(() => import("./pages/staff/Analytics"));
@@ -274,6 +275,14 @@ function AppRoutes() {
                 element={
                   <EventConsoleSectionGuard section="comunicacion">
                     <EventConsoleComunicacion />
+                  </EventConsoleSectionGuard>
+                }
+              />
+              <Route
+                path="marketing"
+                element={
+                  <EventConsoleSectionGuard section="marketing">
+                    <EventConsoleMarketing />
                   </EventConsoleSectionGuard>
                 }
               />

@@ -5,6 +5,15 @@ import { useAppDispatch } from "@/store/hooks";
 import { resolveEventBySubdomain } from "@/store/slices/marketplaceSlice";
 import { getCanonicalSiteOrigin } from "@/lib/siteMeta";
 import { parseEventSubdomainFromHost } from "@shared/eventSubdomain";
+import { classifyVisit, VISIT_SOURCE_PARAM } from "@shared/eventVisits";
+
+/** Keeps where the visitor came from: after the redirect the browser only reports this host. */
+function searchWithSource(search: string): string {
+  const q = new URLSearchParams(search);
+  if (q.has("utm_source")) return search;
+  q.set(VISIT_SOURCE_PARAM, classifyVisit({ search, referrer: document.referrer, host: window.location.host }).source);
+  return `?${q.toString()}`;
+}
 
 /**
  * On `{subdomain}.triboosport.com` (or `*.localhost` in dev), send visitors to
@@ -34,7 +43,7 @@ export default function EventSubdomainHostRedirect() {
 
     // Already on an event path — still jump to apex so cookies/OG stay there
     if (path.startsWith("/events/")) {
-      window.location.replace(`${apex}${path}${search}${hash}`);
+      window.location.replace(`${apex}${path}${searchWithSource(search)}${hash}`);
       return;
     }
 
@@ -57,7 +66,7 @@ export default function EventSubdomainHostRedirect() {
       if (resolveEventBySubdomain.fulfilled.match(result)) {
         const target =
           result.payload.canonical_path || `/events/${result.payload.slug}`;
-        window.location.replace(`${apex}${target}${search}${hash}`);
+        window.location.replace(`${apex}${target}${searchWithSource(search)}${hash}`);
         return;
       }
       const code =

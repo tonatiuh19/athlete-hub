@@ -255,4 +255,16 @@ describe("eventConsoleNav", () => {
       ]),
     );
   });
+
+  it("Marketing lives inside Avanzado", () => {
+    const tree = getVisibleEventConsoleTree({ isAdmin: false, organizerRole: "owner" });
+    expect(tree.map((n) => n.id)).not.toContain("marketing");
+    const advanced = tree.find((n) => n.id === "advanced")!;
+    expect(advanced.children?.map((c) => c.id)).toEqual(["advanced-general", "marketing"]);
+    const [general, marketing] = advanced.children!;
+    expect(isEventConsoleBranchActive(advanced, "/staff/events/1/marketing", "")).toBe(true);
+    expect(isEventConsoleNavActive(marketing, "/staff/events/1/marketing", "")).toBe(true);
+    expect(isEventConsoleNavActive(general, "/staff/events/1/marketing", "")).toBe(false);
+    expect(isEventConsoleNavActive(general, "/staff/events/1/advanced", "")).toBe(true);
+  });
 });

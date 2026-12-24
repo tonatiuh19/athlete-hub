@@ -339,6 +339,46 @@ test.describe("Clerk JS unavailable (blocker / offline CDN)", () => {
   });
 });
 
+test.describe("Clerk JS loads late (slow network)", () => {
+  test("the page is not remounted: typed text stays and data is requested once", async ({ page }) => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(CLERK_URL, async (route) => {
+      await held;
+      await route.continue();
+    });
+    const clerkLoaded = () =>
+      page.waitForFunction(() => (window as unknown as { Clerk?: { loaded?: boolean } }).Clerk?.loaded === true, null, { timeout: 30_000 });
+
+    let detailRequests = 0;
+    page.on("request", (r) => {
+      if (new URL(r.url()).pathname === `/api/events/${state.eventSlug}`) detailRequests++;
+    });
+    await page.goto(`/events/${state.eventSlug}`, { waitUntil: "commit" });
+    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+    const before = detailRequests;
+    expect(before).toBeGreaterThan(0);
+
+    await page.goto("/login", { waitUntil: "commit" });
+    const email = page.locator("#athlete-email");
+    await email.fill("escribiendo@test.local");
+    await email.evaluate((el) => el.setAttribute("data-same-node", "1"));
+    release();
+    await clerkLoaded();
+    await page.waitForTimeout(1000);
+    await expect(email).toHaveValue("escribiendo@test.local");
+    await expect(email).toHaveAttribute("data-same-node", "1");
+
+    // Same check on data: Clerk finishing on an event page adds no request.
+    detailRequests = 0;
+    await page.goto(`/events/${state.eventSlug}`);
+    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+    await clerkLoaded();
+    await page.waitForTimeout(1000);
+    expect(detailRequests).toBe(before);
+  });
+});
+
 test.describe("page responses are never JSON", () => {
   test("unknown page navigation → SPA 404 page (HTML)", async ({ page }) => {
     const res = await page.goto("/e2e-auth-definitely-missing-page");

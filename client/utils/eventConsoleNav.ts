@@ -22,6 +22,7 @@ export type EventConsoleRouteSection =
   | "edit"
   | "ops"
   | "comunicacion"
+  | "marketing"
   | "results"
   | "cobros"
   | "insights"
@@ -312,6 +313,20 @@ export const EVENT_CONSOLE_TREE: EventConsoleNavNode[] = [
     labelKey: "staffPortal.eventConsole.nav.advanced",
     icon: Settings2,
     visible: editorsOnly,
+    children: [
+      {
+        id: "advanced-general",
+        path: "advanced",
+        labelKey: "staffPortal.eventConsole.nav.advancedGeneral",
+        visible: editorsOnly,
+      },
+      {
+        id: "marketing",
+        path: "marketing",
+        labelKey: "staffPortal.eventConsole.nav.marketing",
+        visible: editorsOnly,
+      },
+    ],
   },
 ];
 
@@ -368,6 +383,7 @@ export function canAccessEventConsoleSection(
     case "ops":
       return regsOnly(ctx);
     case "comunicacion":
+    case "marketing":
       return editorsOnly(ctx);
     case "results":
       return resultsOnly(ctx);
@@ -464,8 +480,8 @@ export function isEventConsoleNavActive(
     if (item.id === "edit") {
       return restPath === "edit" && (!tab || tab === "overview");
     }
-    // tickets / ops: parent highlights via children only
-    if (item.id === "ops" || item.id === "tickets") {
+    // tickets / ops / advanced: parent highlights via children only
+    if (item.id === "ops" || item.id === "tickets" || item.id === "advanced") {
       return false;
     }
     return restPath === item.path;

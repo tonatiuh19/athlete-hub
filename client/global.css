@@ -63,6 +63,11 @@
     --nav-solid-border: 17 100% 56%;
     --hero-vignette-mid: 228 40% 8%;
     --hero-vignette-end: 228 46% 4%;
+    /* Charts: validated for color blindness and contrast on --card in both themes. Fixed order. */
+    --chart-1: 17 100% 56%;
+    --chart-2: 213 68% 50%;
+    --chart-3: 159 71% 36%;
+    --chart-4: 255 60% 60%;
   }
 
   [data-preview-theme="light"] {
@@ -104,6 +109,11 @@
     --nav-solid-border: 17 100% 56%;
     --hero-vignette-mid: 228 46% 4%;
     --hero-vignette-end: 228 46% 4%;
+    /* Charts: validated for color blindness and contrast on --card in both themes. Fixed order. */
+    --chart-1: 17 100% 56%;
+    --chart-2: 213 68% 50%;
+    --chart-3: 159 71% 36%;
+    --chart-4: 255 60% 60%;
   }
 
   [data-preview-theme="dark"] {

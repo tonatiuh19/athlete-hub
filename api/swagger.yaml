@@ -1076,6 +1076,13 @@ paths:
                 properties:
                   feePresentation:
                     $ref: "#/components/schemas/FeePresentation"
+                  tracking:
+                    nullable: true
+                    description: >
+                      Organizer marketing trackers (IDs only, never tokens). null when none are set,
+                      the organizer turned tracking off, a Triboo admin locked it, or the event is a simulation.
+                    allOf:
+                      - $ref: "#/components/schemas/PublicEventTracking"
                   payments_available:
                     type: boolean
                     description: False when published paid categories exist but organizer Connect payout is not ready
@@ -3376,6 +3383,183 @@ paths:
         "410":
           description: Deprecated — use event broadcasts
 
+  /events/{slug}/tracking/context:
+    post:
+      tags: [Marketplace]
+      summary: Store the browser's ad cookie ids for a started checkout (server-side Purchase)
+      description: |
+        Called by the event page after a paid checkout starts, only when the event has a Meta or
+        TikTok server token. Stores ad cookie ids only (fbp, fbc, ttp, ttclid), the request user
+        agent and the page URL without query string — never personal data. Always 204 for unknown
+        payments or untracked events (nothing to learn by probing).
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [paymentPublicUuid]
+              properties:
+                paymentPublicUuid: { type: string, format: uuid }
+                fbp: { type: string, nullable: true }
+                fbc: { type: string, nullable: true }
+                ttp: { type: string, nullable: true }
+                ttclid: { type: string, nullable: true }
+                pageUrl: { type: string, nullable: true }
+      responses:
+        "204": { description: Stored (or ignored) }
+        "400": { description: Invalid payment id }
+  /events/{slug}/visit:
+    post:
+      tags: [Marketplace]
+      summary: Count one anonymous page visit
+      description: >-
+        Adds 1 to the event's daily total for a source and campaign. Nothing about the visitor is stored.
+        Bots, unpublished events and simulations are ignored (still 204).
+      security: []
+      parameters:
+        - { name: slug, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source]
+              properties:
+                source: { type: string, enum: [facebook, instagram, whatsapp, google, tiktok, email, direct, triboo, other] }
+                campaign: { type: string, nullable: true, maxLength: 80, description: "utm_campaign; values that look like an email or phone are dropped" }
+      responses:
+        "204": { description: Counted or ignored }
+        "400": { description: Invalid source }
+  /{realm}/events/{eventId}/insights:
+    get:
+      tags: [Organizer]
+      summary: Event insights (Estadísticas)
+      description: >-
+        Aggregates only, no personal data: sales pace, heatmap, distances and price stages, ages, places,
+        money, checkout, visits, shirts, blood types and check-in. Shape: `EventInsights` in shared/eventInsights.ts.
+        Organizer roles owner, organizer, marketing and finance; admins always.
+      parameters:
+        - { name: realm, in: path, required: true, schema: { type: string, enum: [organizer, admin] } }
+        - { name: eventId, in: path, required: true, schema: { type: integer } }
+        - { name: group, in: query, required: false, schema: { type: string }, description: "Distance key from `groups[].key`. Checkout and visits stay event-wide." }
+      responses:
+        "200": { description: EventInsights, content: { application/json: { schema: { type: object } } } }
+        "401": { description: Not signed in }
+        "403": { description: Role without access to analytics }
+        "404": { description: Event not found or not in this organization }
+  /{realm}/events/{eventId}/tracking:
+    parameters:
+      - name: realm
+        in: path
+        required: true
+        description: "`organizer` (event editors of the owning organizer) or `admin`"
+        schema: { type: string, enum: [organizer, admin] }
+      - name: eventId
+        in: path
+        required: true
+        schema: { type: integer }
+    get:
+      tags: [Organizer]
+      summary: Event marketing trackers (Marketing y seguimiento)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Settings; server tokens are write-only (configured flag + last 4 chars)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StaffEventTrackingSettings" }
+        "403": { description: Role cannot edit events }
+        "404": { description: Event not found / not this organizer }
+    put:
+      tags: [Organizer]
+      summary: Update event marketing trackers
+      description: |
+        IDs are validated against strict patterns (no script/HTML can be stored): Meta pixel
+        8–20 digits, GA4 `G-XXXX`, TikTok uppercase letters/digits, Google Ads `AW-digits` + label.
+        Tokens: omit = keep, null/"" = remove, string = replace (stored AES-256-GCM encrypted).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StaffEventTrackingUpdateRequest" }
+      responses:
+        "200":
+          description: Updated settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StaffEventTrackingSettings" }
+        "400": { description: "`invalid_tracking_id` with `field`" }
+  /{realm}/events/{eventId}/tracking/test:
+    parameters:
+      - name: realm
+        in: path
+        required: true
+        schema: { type: string, enum: [organizer, admin] }
+      - name: eventId
+        in: path
+        required: true
+        schema: { type: integer }
+    post:
+      tags: [Organizer]
+      summary: Test the Meta / TikTok server connection
+      description: |
+        Meta without a code checks the token can read the pixel; with an Events Manager test
+        code it sends a test PageView. TikTok requires a test code. Off production (dev, e2e)
+        returns `dry_run` without calling the provider.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider]
+              properties:
+                provider: { type: string, enum: [meta, tiktok] }
+                testEventCode: { type: string }
+      responses:
+        "200":
+          description: "`result`: verified | test_event_sent | dry_run | failed (with scrubbed message)"
+        "400": { description: "tracking_not_configured | tracking_test_code_required | invalid_tracking_provider" }
+  /admin/events/{eventId}/tracking/lock:
+    put:
+      tags: [Admin]
+      summary: Admin kill switch for an event's trackers
+      description: Hides every tracker of the event (page + server events). The organizer cannot lift it.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [disabled]
+              properties:
+                disabled: { type: boolean }
+                reason: { type: string, nullable: true, maxLength: 255 }
+      responses:
+        "200":
+          description: Updated settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StaffEventTrackingSettings" }
   /organizer/events/{eventId}/broadcasts:
     get:
       tags: [Organizer]
@@ -6585,6 +6769,48 @@ components:
       scheme: bearer
       bearerFormat: JWT
   schemas:
+    PublicEventTracking:
+      type: object
+      properties:
+        metaPixelId: { type: string, nullable: true }
+        ga4MeasurementId: { type: string, nullable: true }
+        tiktokPixelId: { type: string, nullable: true }
+        googleAdsConversionId: { type: string, nullable: true }
+        googleAdsConversionLabel: { type: string, nullable: true }
+    StaffEventTrackingSettings:
+      type: object
+      properties:
+        eventId: { type: integer }
+        isEnabled: { type: boolean }
+        metaPixelId: { type: string, nullable: true }
+        metaCapiTokenConfigured: { type: boolean }
+        metaCapiTokenLast4: { type: string, nullable: true }
+        ga4MeasurementId: { type: string, nullable: true }
+        tiktokPixelId: { type: string, nullable: true }
+        tiktokAccessTokenConfigured: { type: boolean }
+        tiktokAccessTokenLast4: { type: string, nullable: true }
+        googleAdsConversionId: { type: string, nullable: true }
+        googleAdsConversionLabel: { type: string, nullable: true }
+        adminDisabled: { type: boolean }
+        adminDisabledReason: { type: string, nullable: true }
+        updatedAt: { type: string, format: date-time, nullable: true }
+        serverStats:
+          type: object
+          properties:
+            sent: { type: integer }
+            failed: { type: integer }
+            dryRun: { type: integer }
+    StaffEventTrackingUpdateRequest:
+      type: object
+      properties:
+        isEnabled: { type: boolean }
+        metaPixelId: { type: string, nullable: true }
+        metaCapiToken: { type: string, nullable: true }
+        ga4MeasurementId: { type: string, nullable: true }
+        tiktokPixelId: { type: string, nullable: true }
+        tiktokAccessToken: { type: string, nullable: true }
+        googleAdsConversionId: { type: string, nullable: true }
+        googleAdsConversionLabel: { type: string, nullable: true }
     RegistrationMoney:
       type: object
       description: >
