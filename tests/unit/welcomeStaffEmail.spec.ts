@@ -54,7 +54,7 @@ describe("buildWelcomeStaffEmail", () => {
     expect(mail.html).toContain("Qué puedes hacer");
     expect(mail.html).toContain("Próximos pasos");
     expect(mail.html).toContain("lang=\"es-MX\"");
-    expect(mail.text).toContain("soporte@triboosport.com");
+    expect(mail.text).toContain("ayuda@triboosport.com");
   });
 
   it("keeps admin welcome short", () => {

@@ -28,7 +28,7 @@ export default function AttentionDetail({ item, timeZone }: { item: AttentionIte
     );
   }
 
-  if (item.kind !== "unpaid" && item.kind !== "unpaidReused") return null;
+  if (item.kind !== "paidUnregistered" && item.kind !== "unpaid" && item.kind !== "unpaidReused") return null;
   const names = item.names ?? [];
   const shown = names.slice(0, MAX_NAMES).join(", ");
   const more = names.length - MAX_NAMES;

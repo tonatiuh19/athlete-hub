@@ -41,6 +41,7 @@ export function useEventOverviewModel({ eventId, event, summary, priceGroups, ac
     unpaidRegistrations: finance?.unpaid_registrations,
     unpaidConfirmed: finance?.unpaid_confirmed_count,
     oxxoPending: finance?.oxxo_pending,
+    paidUnregistered: finance?.paid_unregistered,
     pendingCount: summary.pending_count,
     waitlistCount: summary.waitlist_count,
     cancelledCount: summary.cancelled_count,
@@ -65,7 +66,7 @@ export function useEventOverviewModel({ eventId, event, summary, priceGroups, ac
   ].filter(Boolean) as Array<{ key: string; to: string; icon: LucideIcon; label: string }>;
 
   const attentionLink = (item: AttentionItem) =>
-    item.kind === "unpaid" || item.kind === "unpaidReused" || item.kind === "oxxoPending"
+    item.kind === "paidUnregistered" || item.kind === "unpaid" || item.kind === "unpaidReused" || item.kind === "oxxoPending"
       ? can("cobros") ? eventConsoleHref(eventId, "cobros") : null
       : item.kind === "waitlist"
         ? can("ops") ? eventConsoleHref(eventId, "ops?tab=waitlist") : null

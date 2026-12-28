@@ -38,6 +38,14 @@ const baseFormValues = {
   bib_mode: "folio" as const,
 };
 
+describe("buildStaffEventBody support email", () => {
+  it("is trimmed, cleared with null, and left out when the form has no such field", () => {
+    expect(buildStaffEventBody({ ...baseFormValues, support_email: " a@b.mx " }).support_email).toBe("a@b.mx");
+    expect(buildStaffEventBody({ ...baseFormValues, support_email: "" }).support_email).toBeNull();
+    expect("support_email" in buildStaffEventBody(baseFormValues)).toBe(false);
+  });
+});
+
 describe("buildStaffEventBody coordinates", () => {
   it("parses string lat/lng from form fields", () => {
     const body = buildStaffEventBody({

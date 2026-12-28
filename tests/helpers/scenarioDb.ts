@@ -666,6 +666,13 @@ export class RegistrationScenarioDb {
     params: unknown[] = [],
   ): Promise<[unknown, unknown]> => {
     const q = normalizeSql(sql);
+
+    if (q.startsWith("update payments set failure_code = 'needs_manual_refund'")) {
+      const pay = this.payments.find((p) => p.id === Number(params[1]));
+      if (pay) Object.assign(pay, { failure_code: "needs_manual_refund", failure_message: String(params[0]) });
+      return [header(0, pay ? 1 : 0), []];
+    }
+
     assertEventsTableColumnNames(q, sql);
 
     // Session lock-wait budget (server/dbLockWait.ts) — no-op in memory.
@@ -1309,6 +1316,13 @@ export class RegistrationScenarioDb {
       return [[{ requires_waiver: this.requiresWaiver ? 1 : 0 }], []];
     }
 
+    // Superseded by a newer checkout: [failure_code, failure_message, id]
+    if (q.startsWith("update payments set status = 'failed'") && params.length === 3) {
+      const pay = this.payments.find((p) => p.id === Number(params[2]));
+      if (pay) Object.assign(pay, { status: "failed", failure_code: params[0], failure_message: params[1] });
+      return [header(0, pay ? 1 : 0), []];
+    }
+
     if (q.startsWith("update payments set status = 'failed'") && q.includes("failure_code")) {
       const message = String(params[0]);
       const payId = Number(params[1]);
@@ -1336,7 +1350,7 @@ export class RegistrationScenarioDb {
       return [pay ? [{ id: pay.id, status: pay.status }] : [], []];
     }
     if (
-      q.startsWith("select id, registration_id, status, amount_cents, currency, provider from payments where id = ?") &&
+      q.startsWith("select id, registration_id, status, amount_cents, currency, provider, failure_code from payments where id = ?") &&
       q.endsWith("for update")
     ) {
       const pay = this.payments.find((p) => p.id === Number(params[0]));
@@ -1819,6 +1833,24 @@ export class RegistrationScenarioDb {
           w.status === "offered",
       );
       return [row ? [{ id: row.id }] : [], []];
+    }
+
+    if (
+      q.includes("select id, public_uuid, stripe_payment_intent_id, provider, status") &&
+      q.includes("idempotency_key <>")
+    ) {
+      const [athleteId, eventId, keepKey] = params;
+      return [
+        this.payments.filter(
+          (p) =>
+            p.athlete_id === Number(athleteId) &&
+            p.event_id === Number(eventId) &&
+            p.registration_id == null &&
+            ["pending", "processing"].includes(p.status) &&
+            p.idempotency_key !== keepKey,
+        ),
+        [],
+      ];
     }
 
     if (q.includes("from payments") && q.includes("idempotency_key")) {
@@ -2825,12 +2857,6 @@ export class RegistrationScenarioDb {
       ];
     }
 
-    if (
-      q.includes("select id, stripe_payment_intent_id, provider, status") &&
-      q.includes("idempotency_key <>")
-    ) {
-      return [[], []];
-    }
 
     if (q.includes("from payments") && q.includes("registration_id is null") && q.includes("cancel")) {
       return [[], []];

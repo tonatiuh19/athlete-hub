@@ -109,3 +109,14 @@ describe("buildAttentionItems: payment clarity", () => {
     expect(buildAttentionItems({ ...base, unpaidConfirmed: 2 }).map((i) => [i.kind, i.count])).toEqual([["unpaid", 2]]);
   });
 });
+
+describe("paid without registration", () => {
+  it("comes first, with who paid and how much", () => {
+    const items = buildAttentionItems({
+      paidUnregistered: { count: 2, amount_cents: 97010, names: ["Ana", ""] },
+      unpaidConfirmed: 1, pendingCount: 0, waitlistCount: 0, cancelledCount: 0,
+    });
+    expect(items.map((i) => i.kind)).toEqual(["paidUnregistered", "unpaid"]);
+    expect(items[0]).toMatchObject({ tone: "danger", count: 2, amountCents: 97010, names: ["Ana"] });
+  });
+});

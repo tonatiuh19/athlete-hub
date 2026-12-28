@@ -41,6 +41,8 @@ export interface EventFinanceSummary {
   unpaid_registrations: EventUnpaidRegistration[];
   /** OXXO vouchers issued and not paid yet (still inside their validity window). */
   oxxo_pending: EventOxxoPending;
+  /** Money received whose registration could not be created (Triboo resolves these). */
+  paid_unregistered: EventPaidUnregistered;
 }
 
 /**
@@ -54,6 +56,13 @@ export interface EventUnpaidRegistration {
   id: number;
   name: string;
   reason: EventUnpaidReason;
+}
+
+export interface EventPaidUnregistered {
+  count: number;
+  amount_cents: number;
+  /** Who paid (first 50). */
+  names: string[];
 }
 
 export interface EventOxxoPending {
@@ -84,6 +93,7 @@ export function buildEventFinanceSummary(
   methods: Array<{ method?: unknown; count?: unknown; amount_cents?: unknown }>,
   unpaid: Array<number | EventUnpaidRegistration>,
   oxxoPending?: Partial<EventOxxoPending> | null,
+  paidUnregistered: Array<{ name: string; amount_cents: number }> = [],
 ): EventFinanceSummary {
   const unpaidRows: EventUnpaidRegistration[] = unpaid.map((u) =>
     typeof u === "number" ? { id: u, name: "", reason: "payment_missing" } : u,
@@ -119,5 +129,10 @@ export function buildEventFinanceSummary(
           next_expires_at: oxxoPending.next_expires_at ?? null,
         }
       : EMPTY_OXXO,
+    paid_unregistered: {
+      count: paidUnregistered.length,
+      amount_cents: paidUnregistered.reduce((sum, p) => sum + n(p.amount_cents), 0),
+      names: paidUnregistered.slice(0, 50).map((p) => p.name),
+    },
   };
 }

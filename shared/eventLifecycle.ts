@@ -76,6 +76,34 @@ export function getRegistrationWindowError(
   return null;
 }
 
+/**
+ * Window check for money that has ALREADY been paid. OXXO / SPEI cash lands days after the runner
+ * checked out, so a stage that closed in between ("Preventa") must not reject it: the closing date
+ * applies to when the checkout was started, not to when the money arrived. Other cases (card
+ * payments, stage not open, event already held) keep the normal rule.
+ */
+export function getPaidRegistrationWindowError(
+  event: RegistrationWindowRow,
+  category: RegistrationWindowRow,
+  payment: { methodType: string | null | undefined; startedAt: Date | string | null | undefined },
+  nowMs: number = Date.now(),
+): { error: string; code: string } | null {
+  const err = getRegistrationWindowError(event, category, nowMs);
+  if (err?.code !== "registration_closed") return err;
+  if (payment.methodType !== "oxxo" && payment.methodType !== "spei") return err;
+  const startedMs = payment.startedAt ? new Date(payment.startedAt).getTime() : NaN;
+  if (!Number.isFinite(startedMs)) return err;
+  if (getRegistrationWindowError(event, category, startedMs)?.code === "registration_closed") {
+    return err;
+  }
+  // The closing date no longer applies, but an event that already took place still does.
+  return getRegistrationWindowError(
+    { ...event, registration_closes_at: null },
+    { ...category, registration_closes_at: null },
+    nowMs,
+  );
+}
+
 export type CategoryWindowStatus = "open" | "not_open" | "closed";
 
 /**

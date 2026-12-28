@@ -1,3 +1,4 @@
+import { SUPPORT_EMAIL } from "@shared/siteLegal";
 import FeeCalculator from "@/components/pricing/FeeCalculator";
 import {
   PAYMENT_METHOD_KEYS,
@@ -515,6 +516,25 @@ export default function EventEditDetailsForm({
               </div>
             </FieldGroup>
           ) : null}
+          <FieldGroup title={t("staffPortal.eventEdit.supportEmail.title")}>
+            <FieldRow
+              id="support_email"
+              label={t("staffPortal.eventEdit.supportEmail.label")}
+              hint={t("staffPortal.eventEdit.supportEmail.hint", { email: SUPPORT_EMAIL })}
+              fullWidth
+              error={formik.touched.support_email ? formik.errors.support_email : undefined}
+            >
+              <Input
+                id="support_email"
+                type="email"
+                inputMode="email"
+                autoComplete="off"
+                className="h-9"
+                placeholder={SUPPORT_EMAIL}
+                {...formik.getFieldProps("support_email")}
+              />
+            </FieldRow>
+          </FieldGroup>
           {feePlan ? (
             <FieldGroup title={t("staffPortal.eventEdit.paymentMethods.title")}>
               <div className="min-w-0 space-y-3">

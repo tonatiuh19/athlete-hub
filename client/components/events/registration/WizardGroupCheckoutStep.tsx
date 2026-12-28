@@ -53,6 +53,13 @@ export default function WizardGroupCheckoutStep({
   const eventDetail = useAppSelector((s) => s.marketplace.eventDetail);
   const loadingMethod = useAppSelector((s) => s.groupRegistration.loadingCheckout);
   const [asyncPending, setAsyncPending] = useState<AsyncPaymentPendingInfo | null>(null);
+
+  // Resumed checkout whose voucher was already issued: show it, there is nothing left to fill in.
+  // A different checkout never inherits the previous one's voucher.
+  const issuedVoucher = checkout?.issuedVoucher;
+  useEffect(() => {
+    setAsyncPending(issuedVoucher ? { kind: "oxxo", ...issuedVoucher } : null);
+  }, [checkout?.paymentPublicUuid, issuedVoucher]);
   const selectedMethod: PaymentMethodKey = checkout?.paymentMethod ?? "card";
   const enabledMethods: PaymentMethodKey[] = checkout?.enabledPaymentMethods?.length
     ? checkout.enabledPaymentMethods
@@ -290,9 +297,10 @@ export default function WizardGroupCheckoutStep({
           onError={(message) => dispatch(setGroupCheckoutError(message))}
         />
       ) : asyncPending ? (
-        <AsyncPaymentPendingCard info={asyncPending} />
+        <AsyncPaymentPendingCard info={asyncPending} paymentPublicUuid={checkout?.paymentPublicUuid} />
       ) : showStripe ? (
         <StripeCheckout
+          method={selectedMethod}
           key={`${checkout.clientSecret}-${selectedMethod}`}
           amountLabel={amountLabel}
           loading={loadingConfirm || loadingMethod}

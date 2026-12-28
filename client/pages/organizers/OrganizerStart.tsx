@@ -1,3 +1,4 @@
+import { SUPPORT_EMAIL } from "@shared/siteLegal";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
@@ -194,7 +195,7 @@ export default function OrganizerStart() {
             {t("home.footer.contact")}
           </Link>
           {" · "}
-          <a href="mailto:soporte@triboosport.com" className="text-primary hover:underline">
+          <a href={`mailto:${SUPPORT_EMAIL}`} className="text-primary hover:underline">
             {t("organizerSignup.helpEmail")}
           </a>
         </p>

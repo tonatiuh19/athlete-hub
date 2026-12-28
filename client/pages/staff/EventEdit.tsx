@@ -378,6 +378,10 @@ export default function StaffEventEdit() {
           .required(t("staffPortal.eventEdit.validation.required")),
         start_date: Yup.string().required(t("staffPortal.eventEdit.validation.required")),
         end_date: Yup.string(),
+        support_email: Yup.string()
+          .trim()
+          .email(t("staffPortal.eventEdit.supportEmail.invalid"))
+          .max(255),
         check_in_opens_at: Yup.string(),
         check_in_closes_at: Yup.string(),
       })
@@ -769,6 +773,7 @@ export default function StaffEventEdit() {
         end_date: "staffPortal.eventEdit.fieldEnd",
         check_in_opens_at: "staffPortal.eventEdit.fieldCheckInOpens",
         check_in_closes_at: "staffPortal.eventEdit.fieldCheckInCloses",
+        support_email: "staffPortal.eventEdit.supportEmail.label",
       }),
     [eventSchema, formik.values],
   );

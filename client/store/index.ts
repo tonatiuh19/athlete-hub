@@ -22,6 +22,7 @@ import simulationReducer from "./slices/simulationSlice";
 import globalSearchReducer from "./slices/globalSearchSlice";
 import eventTrackingReducer from "./slices/eventTrackingSlice";
 import eventInsightsReducer from "./slices/eventInsightsSlice";
+import oxxoVoucherReducer from "./slices/oxxoVoucherSlice";
 import { trackingListener } from "./trackingListener";
 
 export const store = configureStore({
@@ -49,6 +50,7 @@ export const store = configureStore({
     globalSearch: globalSearchReducer,
     eventTracking: eventTrackingReducer,
     eventInsights: eventInsightsReducer,
+    oxxoVoucher: oxxoVoucherReducer,
   },
   middleware: (getDefault) => getDefault().prepend(trackingListener.middleware),
 });

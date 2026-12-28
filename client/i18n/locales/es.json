@@ -2388,7 +2388,13 @@
         "body": "Para proteger a los atletas inscritos, la edición de eventos publicados se habilita por organizador. Escríbenos y la activamos para tu organización."
       },
       "publishedLiveHint": "Evento publicado: los cambios se publican al instante.",
-      "submittingApproval": "Enviando a revisión…"
+      "submittingApproval": "Enviando a revisión…",
+      "supportEmail": {
+        "title": "Contacto para corredores",
+        "invalid": "Escribe un correo válido",
+        "label": "Correo de ayuda del evento",
+        "hint": "Aparece en la ficha de OXXO. Si lo dejas vacío se usa {{email}}."
+      }
     },
     "folioSegments": {
       "title": "Reglas de folio personalizado",
@@ -3817,6 +3823,8 @@
         "waitlist_other": "{{count}} personas en lista de espera",
         "cancelled_one": "{{count}} cancelada / reembolsada",
         "cancelled_other": "{{count}} canceladas / reembolsadas",
+        "paidUnregistered_one": "{{count}} pago recibido sin inscripción · {{amount}}",
+        "paidUnregistered_other": "{{count}} pagos recibidos sin inscripción · {{amount}}",
         "unpaidReused_one": "{{count}} inscripción sin cobro: pago de grupo reutilizado",
         "unpaidReused_other": "{{count}} inscripciones sin cobro: pago de grupo reutilizado",
         "oxxoPending_one": "{{count}} ficha OXXO por pagar · {{amount}}",
@@ -3897,6 +3905,7 @@
         "noTeams": "Agrega la pregunta Club o Equipo al formulario para ver los equipos."
       },
       "attentionDetail": {
+        "paidUnregistered": "Ya pagaron, pero su inscripción no se creó. El equipo de Triboo ya recibió el aviso; no les pidas pagar otra vez.",
         "unpaidReused": "Un error del sistema confirmó este pedido sin cobrarlo. Triboo ya lo corrigió; falta completar el pago o cancelar la inscripción.",
         "unpaid": "Están confirmadas, pero el pago falló o nunca se completó.",
         "oxxoExpires": "Aún no es dinero cobrado. La primera ficha vence el {{when}}; la inscripción se crea cuando se paga en tienda.",
@@ -4293,7 +4302,7 @@
     "metaDescription": "Crea tu cuenta de organizador y empieza a armar tu evento en Triboo Sport.",
     "back": "Atrás",
     "helpPrompt": "¿Necesitas ayuda?",
-    "helpEmail": "soporte@triboosport.com",
+    "helpEmail": "ayuda@triboosport.com",
     "stepLabel": "Paso {{current}} de {{total}}",
     "start": {
       "metaTitle": "Organiza tu evento — Triboo Sport",
@@ -5346,6 +5355,7 @@
       "organizerArchived": "Esta organización fue archivada y ya no tiene acceso. Contacta a soporte de Triboo Sport.",
       "discountCodeInUse": "Este código se está usando en otra compra en este momento. Intenta de nuevo en unos minutos.",
       "checkoutAlreadyPaid": "Esta compra ya fue pagada. Inicia una nueva compra para inscribir a alguien más.",
+      "paymentUnderReview": "Ya recibimos un pago tuyo para este evento y lo estamos revisando. No vuelvas a pagar: escríbenos a ayuda@triboosport.com.",
       "registrationAnswersInvalid": "Algunas respuestas de inscripción no son válidas. Revisa los campos marcados.",
       "profileChangeBreaksEligibility": "Este cambio te dejaría fuera de una inscripción que ya tienes. Contacta al organizador del evento para cambiar primero tu categoría."
     },
@@ -5523,6 +5533,44 @@
   "events": {
     "map": {
       "viewEvent": "Ver evento"
+    }
+  },
+  "oxxoVoucher": {
+    "pageTitle": "Ficha OXXO",
+    "expires": "Paga antes del {{date}} (hora del centro de México)",
+    "barcodeLabel": "Código de barras OXXO, referencia {{reference}}",
+    "copy": "Copiar referencia",
+    "copied": "Referencia copiada",
+    "copyFailed": "No se pudo copiar la referencia",
+    "print": "Imprimir o guardar en PDF",
+    "backToEvent": "Ver evento",
+    "openBackup": "Abrir ficha alternativa",
+    "retry": "Reintentar",
+    "help": "¿Dudas sobre tu inscripción? Escribe a",
+    "stepsTitle": "Cómo pagar en OXXO",
+    "steps": {
+      "scan": "Muestra esta ficha en la caja para que escaneen el código de barras.",
+      "cash": "Paga el monto exacto en efectivo.",
+      "receipt": "Guarda tu recibo de pago.",
+      "email": "Te enviaremos tu confirmación por correo cuando OXXO nos avise del pago. Puede tardar de uno a varios días hábiles."
+    },
+    "status": {
+      "paid": {
+        "title": "Pago recibido",
+        "body": "Ya recibimos este pago. No vuelvas a pagarlo."
+      },
+      "expired": {
+        "title": "Ficha vencida",
+        "body": "Esta ficha ya no se puede pagar. Si ya la pagaste, guarda tu recibo: te confirmaremos por correo cuando OXXO nos avise."
+      },
+      "replaced": {
+        "title": "No pagues esta ficha",
+        "body": "Iniciaste otra compra después de esta. Usa la ficha o el pago más reciente."
+      }
+    },
+    "error": {
+      "not_found": "No encontramos esta ficha. Revisa que el enlace esté completo.",
+      "failed": "No pudimos cargar tu ficha. Intenta de nuevo."
     }
   }
 }

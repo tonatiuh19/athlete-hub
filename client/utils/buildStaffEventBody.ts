@@ -37,6 +37,8 @@ export type EventEditFormValues = {
   /** v2 fee plan events only. */
   enabled_payment_methods?: PaymentMethodKey[];
   bib_mode: "folio" | "separate";
+  /** Runner-facing contact (OXXO voucher); empty = Triboo support. */
+  support_email?: string;
 };
 
 export function buildEventEditFormValues(
@@ -86,6 +88,7 @@ export function buildEventEditFormValues(
       ? { enabled_payment_methods: normalizeEnabledPaymentMethods(event.enabled_payment_methods) }
       : {}),
     bib_mode: event?.bib_mode === "separate" ? "separate" : "folio",
+    support_email: event?.support_email ?? "",
   };
 }
 
@@ -135,6 +138,7 @@ export function buildStaffEventBody(
       ? { enabled_payment_methods: normalizeEnabledPaymentMethods(values.enabled_payment_methods) }
       : {}),
     bib_mode: values.bib_mode === "separate" ? "separate" : "folio",
+    ...(values.support_email !== undefined ? { support_email: values.support_email.trim() || null } : {}),
     ...overrides,
   };
 }

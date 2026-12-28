@@ -1,3 +1,4 @@
+import { SUPPORT_EMAIL } from "@shared/siteLegal";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useFormik } from "formik";
@@ -572,7 +573,7 @@ export default function OrganizerSignupWizard() {
 
         <p className="text-center text-xs text-muted-foreground mt-8 pb-4">
           {t("organizerSignup.helpPrompt")}{" "}
-          <a href="mailto:soporte@triboosport.com" className="text-primary hover:underline">
+          <a href={`mailto:${SUPPORT_EMAIL}`} className="text-primary hover:underline">
             {t("organizerSignup.helpEmail")}
           </a>
         </p>

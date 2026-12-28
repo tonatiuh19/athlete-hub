@@ -954,6 +954,8 @@ export interface RegistrationCheckoutResponse {
   paymentMethod?: "card" | "oxxo" | "spei";
   /** v2 fee plan: methods the athlete can pick (card always included). */
   enabledPaymentMethods?: Array<"card" | "oxxo" | "spei">;
+  /** OXXO voucher already issued for this checkout (resume): show it instead of the payment form. */
+  issuedVoucher?: { hostedUrl: string | null; expiresAt: number | null } | null;
   /** v2 fee plan: itemized fees (Triboo + IVA, processor + IVA). Absent on legacy events. */
   feeBreakdown?: CheckoutFeeBreakdown | null;
 }
@@ -1596,6 +1598,8 @@ export interface StaffEventDetail {
   bib_mode?: "folio" | "separate";
   /** When true, after the event day ends the event is auto-unlisted from the marketplace. Default true. */
   auto_deactivate_after_event?: boolean | number;
+  /** Runner-facing contact (OXXO voucher); null = Triboo support. */
+  support_email?: string | null;
   requires_waiver?: boolean | number;
   fee_presentation?: FeePresentation | null;
   organizer_fee_presentation?: FeePresentation;
@@ -1827,6 +1831,8 @@ export interface StaffEventUpsertRequest extends PublishedChangeSaveFlags {
   enabled_payment_methods?: import("./feePlans.js").PaymentMethodKey[];
   /** Auto-unlist from marketplace after the event day ends. Default true. */
   auto_deactivate_after_event?: boolean;
+  /** Runner-facing contact (OXXO voucher). Omit = unchanged, null / empty = Triboo support. */
+  support_email?: string | null;
 }
 
 export interface StaffEventCategoryInput {

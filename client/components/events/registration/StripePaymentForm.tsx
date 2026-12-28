@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react";
-import { loadStripe, type Stripe, type StripeError } from "@stripe/stripe-js";
+import {
+  loadStripe,
+  type PaymentIntent,
+  type Stripe,
+  type StripeElements,
+  type StripeError,
+} from "@stripe/stripe-js";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { useTheme } from "@/components/ThemeProvider";
 import { AlertCircle, Loader2, Lock, Plus } from "lucide-react";
@@ -25,6 +31,26 @@ function isRecoverableInline(error: StripeError): boolean {
   );
 }
 
+/**
+ * confirmPayment always opens Stripe's voucher pop-up (with the account holder's name). Confirming
+ * the OXXO method directly with handleActions: false issues the same voucher and lets us draw it.
+ */
+async function confirmOxxoWithoutPopup(
+  stripe: Stripe,
+  elements: StripeElements,
+  clientSecret: string,
+): Promise<{ error?: StripeError; paymentIntent?: PaymentIntent }> {
+  const submitted = await elements.submit();
+  if (submitted.error) return { error: submitted.error as StripeError };
+  const created = await stripe.createPaymentMethod({ elements });
+  if (created.error) return { error: created.error };
+  return stripe.confirmOxxoPayment(
+    clientSecret,
+    { payment_method: created.paymentMethod.id },
+    { handleActions: false },
+  );
+}
+
 interface StripePaymentFormProps {
   amountLabel: string;
   loading: boolean;
@@ -41,6 +67,8 @@ interface StripePaymentFormProps {
    * confirm time, so the card is tokenized here and confirmed via `onPayWithSavedCard`.
    */
   serverConfirm?: boolean;
+  /** Method the PaymentIntent is locked to. "oxxo" shows Triboo's own voucher, not Stripe's. */
+  method?: "card" | "oxxo" | "spei";
 }
 
 export interface AsyncPaymentPendingInfo {
@@ -61,7 +89,9 @@ function PaymentFormInner({
   publishableKey,
   onAsyncPending,
   serverConfirm = false,
-}: StripePaymentFormProps) {
+  method,
+  clientSecret,
+}: StripePaymentFormProps & { clientSecret: string }) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const stripe = useStripe();
@@ -159,13 +189,16 @@ function PaymentFormInner({
       return;
     }
     setProcessing(true);
-    const { error, paymentIntent } = await stripe.confirmPayment({
-      elements,
-      redirect: "if_required",
-      confirmParams: {
-        return_url: window.location.href,
-      },
-    });
+    const { error, paymentIntent } =
+      method === "oxxo"
+        ? await confirmOxxoWithoutPopup(stripe, elements, clientSecret)
+        : await stripe.confirmPayment({
+            elements,
+            redirect: "if_required",
+            confirmParams: {
+              return_url: window.location.href,
+            },
+          });
     setProcessing(false);
 
     if (error) {
@@ -384,10 +417,11 @@ export default function StripeCheckout(props: StripeCheckoutProps) {
         locale,
         appearance: buildStripeAppearance(isDark),
         // MSI: the card is tokenized client-side and confirmed on the server with the plan.
-        ...(rest.serverConfirm ? { paymentMethodCreation: "manual" as const } : {}),
+        // OXXO: tokenized too, so the voucher is ours to show.
+        ...(rest.serverConfirm || rest.method === "oxxo" ? { paymentMethodCreation: "manual" as const } : {}),
       }}
     >
-      <PaymentFormInner {...rest} publishableKey={publishableKey} />
+      <PaymentFormInner {...rest} clientSecret={clientSecret} publishableKey={publishableKey} />
     </Elements>
   );
 }

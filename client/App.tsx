@@ -106,6 +106,7 @@ const LegalDocumentPage = lazy(() => import("./pages/legal/LegalDocumentPage"));
 const ContactPage = lazy(() => import("./pages/Contact"));
 const HelpPage = lazy(() => import("./pages/Help"));
 const AboutPage = lazy(() => import("./pages/About"));
+const OxxoVoucherPage = lazy(() => import("./pages/voucher/OxxoVoucherPage"));
 const BlogIndex = lazy(() => import("./pages/blog/BlogIndex"));
 const BlogPost = lazy(() => import("./pages/blog/BlogPost"));
 const PublicSiteLayout = lazy(
@@ -178,6 +179,7 @@ function AppRoutes() {
             <Route path="/about" element={<AboutPage />} />
           </Route>
 
+          <Route path="/voucher/:paymentPublicUuid" element={<OxxoVoucherPage />} />
           <Route path="/login" element={<AthleteLogin />} />
           <Route path="/login/reset" element={<AthleteResetPassword />} />
           <Route path="/staff/login" element={<StaffLogin />} />

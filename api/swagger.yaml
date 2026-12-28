@@ -91,6 +91,20 @@ paths:
           description: Cleanup result
         "401":
           description: Unauthorized
+  /cron/reconcile-payments:
+    get:
+      tags: [Payments]
+      summary: Register charges Stripe collected in the last 3 days that have no registration (hourly)
+      description: "Requires header Authorization: Bearer <CRON_SECRET>. Also accepts POST. Skips payments already flagged needs_manual_refund."
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: "`{ ok, checked, recovered, failed }`"
+        "401":
+          description: Missing or wrong CRON_SECRET
+        "503":
+          description: Stripe not configured
   /cron/notification-queue:
     get:
       tags: [Notifications]
@@ -1876,6 +1890,22 @@ paths:
         "409":
           description: Payment no longer editable (voucher / transfer already issued)
 
+  /vouchers/{paymentPublicUuid}:
+    get:
+      tags: [Payments]
+      summary: Triboo OXXO voucher (public; the payment id is the key)
+      description: "Returns status (open | paid | expired | replaced), event title and support email, amount, reference and expiry. Reference is null unless open. No athlete data."
+      parameters:
+        - name: paymentPublicUuid
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Voucher
+        "404":
+          description: Unknown id or not an OXXO payment
   /events/{slug}/register/checkout/async-issued:
     post:
       tags: [Marketplace]
@@ -4907,7 +4937,8 @@ paths:
         and oxxo_pending (`{ count, amount_cents, next_expires_at }`: OXXO vouchers issued and not
         paid yet: only vouchers Stripe really issued, i.e. with an unexpired payment_capacity_holds
         row, so expired vouchers and OXXO checkouts that never generated a voucher are excluded;
-        these have no registration until paid). The organizer variant
+        these have no registration until paid) and paid_unregistered (`{ count, amount_cents, names }`:
+        money received whose registration could not be created). The organizer variant
         (`/organizer/events/{eventId}/summary`) omits `finance` unless the member role is
         owner, organizer or finance. `revenue_cents` (sum of confirmed registration prices) is kept
         for compatibility. `summary.daily_registrations` lists confirmed registrations per day
@@ -7007,6 +7038,10 @@ components:
         auto_deactivate_after_event:
           type: boolean
           description: When true (default), unlist from marketplace after the event day ends
+        support_email:
+          type: string
+          nullable: true
+          description: Runner-facing contact shown on the OXXO voucher (omit = unchanged, null = Triboo support)
         fee_presentation:
           $ref: "#/components/schemas/FeePresentation"
     FeePresentation:

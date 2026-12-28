@@ -1,5 +1,8 @@
 /** Public site / legal entity fields — empty values are hidden in UI and legal docs. */
 
+/** Public support contact: single source for pages, emails and legal defaults. */
+export const SUPPORT_EMAIL = "ayuda@triboosport.com";
+
 export type LegalEntityConfig = {
   brandName: string;
   legalName: string | null;
@@ -39,7 +42,7 @@ export const DEFAULT_LEGAL_ENTITY: LegalEntityConfig = {
   address: "Ciudad de México, México",
   jurisdictionCity: "Ciudad de México",
   arcoEmail: "privacidad@triboosport.com",
-  supportEmail: "soporte@triboosport.com",
+  supportEmail: SUPPORT_EMAIL,
   website: "https://www.triboosport.com",
   lastUpdated: "2026-12-09",
   phone: null,

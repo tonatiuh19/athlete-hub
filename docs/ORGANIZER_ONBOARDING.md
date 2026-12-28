@@ -318,7 +318,7 @@ Admin dashboard already surfaces pending events (`Dashboard.tsx` → `?status=pe
 - **Avoid:** slug, API, webhook, Connect, pass-through, MRU.
 - **Use:** “Tu carrera en línea”, “Revisamos tu evento antes de publicarlo”, “Pagos seguros con tarjeta”.
 - **Help block** on every wizard step (sticky footer):
-  - “¿Necesitas ayuda?” → `mailto:soporte@triboosport.com` or WhatsApp (when available).
+  - “¿Necesitas ayuda?” → `mailto:ayuda@triboosport.com` or WhatsApp (when available).
 - **Accessibility:** `aria-live` for errors, focus management on step change, 16px+ base font on wizard.
 
 ---

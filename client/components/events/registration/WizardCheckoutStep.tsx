@@ -339,6 +339,13 @@ export default function WizardCheckoutStep({
   const [preferredMethod, setPreferredMethod] = useState<PaymentMethodKey>("card");
   const selectedMethod: PaymentMethodKey = checkout?.paymentMethod ?? preferredMethod;
   const [asyncPending, setAsyncPending] = useState<AsyncPaymentPendingInfo | null>(null);
+
+  // Resumed checkout whose voucher was already issued: show it, there is nothing left to fill in.
+  // A different checkout never inherits the previous one's voucher.
+  const issuedVoucher = checkout?.issuedVoucher;
+  useEffect(() => {
+    setAsyncPending(issuedVoucher ? { kind: "oxxo", ...issuedVoucher } : null);
+  }, [checkout?.paymentPublicUuid, issuedVoucher]);
   const previewFeeContext = useMemo(
     () => buildClientFeeContext(feeSource, { method: selectedMethod }),
     [feeSource, selectedMethod],
@@ -1174,7 +1181,7 @@ export default function WizardCheckoutStep({
             ) : null}
 
             {asyncPending ? (
-              <AsyncPaymentPendingCard info={asyncPending} />
+              <AsyncPaymentPendingCard info={asyncPending} paymentPublicUuid={checkout?.paymentPublicUuid} />
             ) : null}
 
             {checkout?.msiAvailable && showStripe ? (
@@ -1289,6 +1296,7 @@ export default function WizardCheckoutStep({
 
             {showStripe && checkout && paymentConfig && !asyncPending ? (
               <StripeCheckout
+                method={selectedMethod}
                 key={`${checkout.clientSecret}-${checkout.amountCents}-${checkout.msiPlanMonths ?? "contado"}-${selectedMethod}`}
                 clientSecret={checkout.clientSecret!}
                 publishableKey={paymentConfig.publishableKey}

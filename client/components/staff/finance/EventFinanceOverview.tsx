@@ -25,6 +25,7 @@ export default function EventFinanceOverview({ finance, variant, detailHref }: P
     unpaidRegistrations: finance.unpaid_registrations,
     unpaidConfirmed: finance.unpaid_confirmed_count,
     oxxoPending: finance.oxxo_pending,
+    paidUnregistered: finance.paid_unregistered,
     pendingCount: 0,
     waitlistCount: 0,
     cancelledCount: 0,

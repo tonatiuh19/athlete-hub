@@ -387,6 +387,7 @@ export function buildRobotsTxt(host?: string | null): string {
     "Allow: /api/og/",
     "Disallow: /staff",
     "Disallow: /portal",
+    "Disallow: /voucher/",
     "Disallow: /events/sim/",
     // /login stays crawlable on purpose: it answers noindex, which Google can only honor if it may fetch it.
     "",

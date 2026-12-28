@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  getPaidRegistrationWindowError,
   getEventLifecycleEndMs,
   hasEventDayPassed,
 } from "../../shared/eventLifecycle";
@@ -107,5 +108,42 @@ describe("getRegistrationWindowStatus past event", () => {
       mid,
     );
     expect(status).toBe("closed");
+  });
+});
+
+describe("getPaidRegistrationWindowError (money already received)", () => {
+  // Raíces del Sol, Dec 2026: vouchers issued on the last Preventa day, cash landed two days later.
+  const event = {
+    registration_opens_at: "2026-12-16T05:00:00Z",
+    registration_closes_at: "2027-03-06T04:59:00Z",
+    start_date: "2027-03-14T11:00:00Z",
+  };
+  const preventa = {
+    registration_opens_at: "2026-12-16T05:00:00Z",
+    registration_closes_at: "2026-12-22T05:00:00Z",
+  };
+  const paidMs = Date.parse("2026-12-24T01:54:00Z");
+  const inWindow = "2026-12-21T06:01:38Z";
+
+  it("honours an OXXO / SPEI checkout started before the stage closed", () => {
+    for (const methodType of ["oxxo", "spei"]) {
+      expect(getPaidRegistrationWindowError(event, preventa, { methodType, startedAt: inWindow }, paidMs)).toBeNull();
+    }
+  });
+  it("honours it when the whole event closed registration in between", () => {
+    const closed = { ...event, registration_closes_at: "2026-12-22T05:00:00Z" };
+    expect(getPaidRegistrationWindowError(closed, preventa, { methodType: "oxxo", startedAt: inWindow }, paidMs)).toBeNull();
+  });
+  it("still rejects a checkout started after closing, a card, or one with no start date", () => {
+    const code = (p: { methodType: string | null; startedAt: string | null }) =>
+      getPaidRegistrationWindowError(event, preventa, p, paidMs)?.code;
+    expect(code({ methodType: "oxxo", startedAt: "2026-12-22T05:00:01Z" })).toBe("registration_closed");
+    expect(code({ methodType: "card", startedAt: inWindow })).toBe("registration_closed");
+    expect(code({ methodType: "oxxo", startedAt: null })).toBe("registration_closed");
+  });
+  it("still rejects when the event already took place", () => {
+    expect(
+      getPaidRegistrationWindowError(event, preventa, { methodType: "oxxo", startedAt: inWindow }, Date.parse("2027-03-20T00:00:00Z"))?.code,
+    ).toBe("registration_closed_event_passed");
   });
 });

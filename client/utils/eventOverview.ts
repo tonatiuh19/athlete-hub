@@ -61,7 +61,7 @@ export function summarizeDistances(categories: OverviewCategoryInput[]): Distanc
     .sort((a, b) => b.sold - a.sold || a.label.localeCompare(b.label));
 }
 
-export type AttentionKind = "unpaidReused" | "unpaid" | "oxxoPending" | "pending" | "waitlist" | "cancelled";
+export type AttentionKind = "paidUnregistered" | "unpaidReused" | "unpaid" | "oxxoPending" | "pending" | "waitlist" | "cancelled";
 
 export interface AttentionItem {
   kind: AttentionKind;
@@ -81,6 +81,8 @@ export function buildAttentionItems(input: {
   /** Used when only a count is known (older payloads). */
   unpaidConfirmed?: number | null;
   oxxoPending?: { count: number; amount_cents: number; next_expires_at: string | null } | null;
+  /** Money received without a registration. */
+  paidUnregistered?: { count: number; amount_cents: number; names: string[] } | null;
   pendingCount: number;
   waitlistCount: number;
   cancelledCount: number;
@@ -90,6 +92,15 @@ export function buildAttentionItems(input: {
   const reused = rows.filter((r) => r.reason === "payment_reused");
   const missingCount = Math.max(0, (input.unpaidConfirmed ?? rows.length) - reused.length);
   const names = (list: typeof rows) => list.map((r) => r.name || `#${r.id}`);
+  if ((input.paidUnregistered?.count ?? 0) > 0) {
+    items.push({
+      kind: "paidUnregistered",
+      count: input.paidUnregistered!.count,
+      tone: "danger",
+      names: input.paidUnregistered!.names.filter(Boolean),
+      amountCents: input.paidUnregistered!.amount_cents,
+    });
+  }
   if (reused.length > 0) items.push({ kind: "unpaidReused", count: reused.length, tone: "danger", names: names(reused) });
   if (missingCount > 0) {
     items.push({

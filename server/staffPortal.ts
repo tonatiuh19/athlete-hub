@@ -664,7 +664,7 @@ async function fetchStaffEventDetail(
             e.fee_plan_id, e.enabled_payment_methods, o.payout_rail AS organizer_payout_rail,
             e.submitted_for_approval_at, e.approval_rejection_reason,
             ${EVENT_REGISTRATION_COUNT_SQL} AS registration_count, e.max_registrations,
-            e.max_registrations_per_order, e.bib_mode, e.auto_deactivate_after_event, e.is_simulation,
+            e.max_registrations_per_order, e.bib_mode, e.auto_deactivate_after_event, e.support_email, e.is_simulation,
             e.simulation_access_token, e.simulation_expires_at, e.simulation_last_activity_at,
             st.name AS sport_name, o.name AS organizer_name,
             o.fee_presentation AS organizer_fee_presentation,
@@ -865,6 +865,18 @@ export async function fetchEventFinanceSummary(
      ) v`,
     [eventId],
   );
+  // Paid, but the registration was refused and the money can't go back by itself (OXXO / SPEI).
+  const [paidUnregistered] = await pool.query<RowDataPacket[]>(
+    `SELECT TRIM(CONCAT(COALESCE(a.first_name, ''), ' ', COALESCE(a.last_name, ''))) AS name,
+            p.amount_cents
+     FROM payments p
+     LEFT JOIN athletes a ON a.id = p.athlete_id
+     WHERE p.event_id = ? AND p.failure_code = 'needs_manual_refund'
+       AND p.registration_id IS NULL AND p.status IN ('pending', 'processing', 'failed')
+       AND COALESCE(p.is_simulation, 0) = 0
+     ORDER BY p.id`,
+    [eventId],
+  );
   return buildEventFinanceSummary(
     totals as Partial<EventFinanceTotalsRow> | undefined,
     methods.map((m) => ({ method: m.method, count: m.count, amount_cents: m.amount_cents })),
@@ -878,6 +890,7 @@ export async function fetchEventFinanceSummary(
       amount_cents: Number(oxxo?.amount_cents ?? 0),
       next_expires_at: toIsoOrNull(oxxo?.next_expires_at),
     },
+    paidUnregistered.map((p) => ({ name: String(p.name ?? "").trim(), amount_cents: Number(p.amount_cents) })),
   );
 }
 
@@ -3923,7 +3936,21 @@ async function persistEventRulesHtml(
   ]);
 }
 
+async function persistEventSupportEmail(
+  db: Pool,
+  eventId: number,
+  supportEmail: string | null | undefined,
+): Promise<void> {
+  if (supportEmail === undefined) return;
+  await db.query<ResultSetHeader>("UPDATE events SET support_email = ? WHERE id = ?", [
+    supportEmail,
+    eventId,
+  ]);
+}
+
 type ParsedEventBody = {
+  /** undefined = untouched, null = Triboo support. */
+  support_email?: string | null;
   title: string;
   slug?: string;
   /** Present when client sent subdomain (create required; update immutable). */
@@ -4146,6 +4173,14 @@ function parseEventBody(
       ? true
       : Boolean(body.auto_deactivate_after_event);
 
+  let support_email: string | null | undefined;
+  if (body.support_email !== undefined) {
+    support_email = String(body.support_email ?? "").trim().toLowerCase() || null;
+    if (support_email && (support_email.length > 255 || !/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(support_email))) {
+      return { error: "invalid support_email" };
+    }
+  }
+
   const msi_enabled = Boolean(body.msi_enabled);
   const enabled_payment_methods =
     body.enabled_payment_methods === undefined
@@ -4214,6 +4249,7 @@ function parseEventBody(
       enabled_payment_methods,
       bib_mode,
       auto_deactivate_after_event,
+      support_email,
     },
   };
 }
@@ -5099,6 +5135,7 @@ export function registerStaffPortalRoutes(
         newEventId = result.insertId;
         await assignFeePlanToNewEvent(pool, newEventId, organizerId);
         await persistEventRulesHtml(pool, newEventId, data.rules_html);
+        await persistEventSupportEmail(pool, newEventId, data.support_email);
       } catch (err) {
         if (isMysqlDuplicateEntry(err)) {
           return res.status(400).json({ error: eventCreateDuplicateError(err) });
@@ -5284,6 +5321,7 @@ export function registerStaffPortalRoutes(
       );
 
       await persistEventRulesHtml(pool, eventId, data.rules_html);
+      await persistEventSupportEmail(pool, eventId, data.support_email);
       await persistEnabledPaymentMethods(pool, eventId, data.enabled_payment_methods);
       const change_notice =
         changeCtx && changeImpact
@@ -6572,6 +6610,7 @@ export function registerStaffPortalRoutes(
       );
 
       await persistEventRulesHtml(pool, eventId, data.rules_html);
+      await persistEventSupportEmail(pool, eventId, data.support_email);
       await persistEnabledPaymentMethods(pool, eventId, data.enabled_payment_methods);
       const change_notice =
         changeCtx && changeImpact
@@ -8650,6 +8689,7 @@ export function registerStaffPortalRoutes(
 
         await assignFeePlanToNewEvent(pool, result.insertId, Number(organizer_id));
         await persistEventRulesHtml(pool, result.insertId, data.rules_html);
+        await persistEventSupportEmail(pool, result.insertId, data.support_email);
         const event = await fetchStaffEventDetail(pool, result.insertId);
         res.status(201).json({ event, categories: [] });
       } catch (err) {

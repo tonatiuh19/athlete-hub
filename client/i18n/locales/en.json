@@ -2388,7 +2388,13 @@
         "body": "To protect registered athletes, editing published events is enabled per organizer. Contact Triboo and we'll turn it on for your organization."
       },
       "publishedLiveHint": "Published event: changes go live instantly.",
-      "submittingApproval": "Submitting for review…"
+      "submittingApproval": "Submitting for review…",
+      "supportEmail": {
+        "title": "Runner contact",
+        "invalid": "Enter a valid email",
+        "label": "Event support email",
+        "hint": "Shown on the OXXO voucher. If empty, {{email}} is used."
+      }
     },
     "folioSegments": {
       "title": "Custom folio rules",
@@ -3817,6 +3823,8 @@
         "waitlist_other": "{{count}} people on the waitlist",
         "cancelled_one": "{{count}} cancelled / refunded",
         "cancelled_other": "{{count}} cancelled / refunded",
+        "paidUnregistered_one": "{{count}} payment received without a registration · {{amount}}",
+        "paidUnregistered_other": "{{count}} payments received without a registration · {{amount}}",
         "unpaidReused_one": "{{count}} registration not charged: group payment reused",
         "unpaidReused_other": "{{count}} registrations not charged: group payment reused",
         "oxxoPending_one": "{{count}} OXXO voucher not paid yet · {{amount}}",
@@ -3897,6 +3905,7 @@
         "noTeams": "Add a Club or Team question to the form to see teams."
       },
       "attentionDetail": {
+        "paidUnregistered": "They already paid, but their registration was not created. The Triboo team has been notified; don't ask them to pay again.",
         "unpaidReused": "A system error confirmed this order without charging it. Triboo has already fixed the error; the payment still needs to be completed, or the registration cancelled.",
         "unpaid": "They're confirmed, but the payment failed or was never completed.",
         "oxxoExpires": "Not collected yet. The first voucher expires {{when}}; the registration is created once it's paid at the store.",
@@ -4293,7 +4302,7 @@
     "metaDescription": "Create your organizer account and start building your event on Triboo Sport.",
     "back": "Back",
     "helpPrompt": "Need help?",
-    "helpEmail": "soporte@triboosport.com",
+    "helpEmail": "ayuda@triboosport.com",
     "stepLabel": "Step {{current}} of {{total}}",
     "start": {
       "metaTitle": "Host an event — Triboo Sport",
@@ -5346,6 +5355,7 @@
       "organizerArchived": "This organization was archived and no longer has access. Contact Triboo Sport support.",
       "discountCodeInUse": "This discount code is being used in another checkout right now. Try again in a few minutes.",
       "checkoutAlreadyPaid": "This purchase was already paid. Start a new checkout to register someone else.",
+      "paymentUnderReview": "We already received a payment from you for this event and are reviewing it. Please don't pay again: write to ayuda@triboosport.com.",
       "registrationAnswersInvalid": "Some registration answers are invalid. Review the highlighted fields.",
       "profileChangeBreaksEligibility": "This change would make you ineligible for a registration you already have. Contact the event organizer to change your category first."
     },
@@ -5523,6 +5533,44 @@
   "events": {
     "map": {
       "viewEvent": "View event"
+    }
+  },
+  "oxxoVoucher": {
+    "pageTitle": "OXXO voucher",
+    "expires": "Pay before {{date}} (Mexico City time)",
+    "barcodeLabel": "OXXO barcode, reference {{reference}}",
+    "copy": "Copy reference",
+    "copied": "Reference copied",
+    "copyFailed": "Could not copy the reference",
+    "print": "Print or save as PDF",
+    "backToEvent": "View event",
+    "openBackup": "Open backup voucher",
+    "retry": "Try again",
+    "help": "Questions about your registration? Write to",
+    "stepsTitle": "How to pay at OXXO",
+    "steps": {
+      "scan": "Show this voucher at the register so they can scan the barcode.",
+      "cash": "Pay the exact amount in cash.",
+      "receipt": "Keep your payment receipt.",
+      "email": "We'll email your confirmation once OXXO tells us about the payment. It can take one to several business days."
+    },
+    "status": {
+      "paid": {
+        "title": "Payment received",
+        "body": "We already received this payment. Don't pay it again."
+      },
+      "expired": {
+        "title": "Voucher expired",
+        "body": "This voucher can no longer be paid. If you already paid it, keep your receipt: we'll confirm by email once OXXO tells us."
+      },
+      "replaced": {
+        "title": "Don't pay this voucher",
+        "body": "You started another purchase after this one. Use the most recent voucher or payment."
+      }
+    },
+    "error": {
+      "not_found": "We couldn't find this voucher. Check that the link is complete.",
+      "failed": "We couldn't load your voucher. Please try again."
     }
   }
 }

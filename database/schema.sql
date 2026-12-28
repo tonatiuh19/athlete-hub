@@ -781,6 +781,7 @@ CREATE TABLE `events` (
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   `deleted_at` datetime DEFAULT NULL,
+  `support_email` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'Runner-facing contact (OXXO voucher); NULL = Triboo support',
   PRIMARY KEY (`id`) /*T![clustered_index] CLUSTERED */,
   UNIQUE KEY `uk_events_organizer_slug` (`organizer_id`,`slug`),
   KEY `idx_events_status` (`status`),

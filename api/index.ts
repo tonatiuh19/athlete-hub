@@ -31,8 +31,15 @@ import {
   parseSimulationListFilter,
 } from "../server/staffEventsList.js";
 import { canOrganizerEditEvents } from "../shared/staffRoles.js";
-import { getRegistrationWindowError } from "../shared/eventLifecycle.js";
+import {
+  getPaidRegistrationWindowError,
+  getRegistrationWindowError,
+  type RegistrationWindowRow,
+} from "../shared/eventLifecycle.js";
 import { isManagedParticipantEmail } from "../shared/participantIdentity.js";
+import { SUPPORT_EMAIL } from "../shared/siteLegal.js";
+import { loadOxxoVoucher } from "../server/oxxoVoucher.js";
+import { buildPaidUnregisteredAlertEmail, reconcilePaidPayments } from "../server/paymentReconciliation.js";
 import { tierAdjustedCategoryWindow } from "../server/priceTierWindow.js";
 import {
   MARKETPLACE_AUTO_DEACTIVATE_SQL,
@@ -662,7 +669,7 @@ const EMAIL_STRINGS_ES: EmailStrings = {
       "Envía el evento a revisión; Triboo lo publica al marketplace",
     ],
     footnote:
-      "¿Dudas? Escríbenos a soporte@triboosport.com — estamos para ayudarte.",
+      `¿Dudas? Escríbenos a ${SUPPORT_EMAIL} — estamos para ayudarte.`,
     cta: "Abrir consola",
     subjectOrganizer: "Bienvenido a Triboo Sport — tu plataforma de eventos",
   },
@@ -840,7 +847,7 @@ const EMAIL_STRINGS_EN: EmailStrings = {
       "Submit for review; Triboo publishes it to the marketplace",
     ],
     footnote:
-      "Questions? Email us at soporte@triboosport.com — we're here to help.",
+      `Questions? Email us at ${SUPPORT_EMAIL} — we're here to help.`,
     cta: "Open console",
     subjectOrganizer: "Welcome to Triboo Sport — your event platform",
   },
@@ -4051,14 +4058,16 @@ async function applyExternalPaymentReversal(opts: {
   try {
     await conn.beginTransaction();
     const [[pay]] = await conn.query<RowDataPacket[]>(
-      `SELECT id, registration_id, status, amount_cents, currency, provider
+      `SELECT id, registration_id, status, amount_cents, currency, provider, failure_code
        FROM payments WHERE id = ? LIMIT 1 FOR UPDATE`,
       [opts.paymentId],
     );
     if (
       !pay ||
       pay.provider !== opts.provider ||
-      !["succeeded", "partially_refunded"].includes(String(pay.status))
+      // needs_manual_refund: paid but never registered, so its status never reached "succeeded".
+      (!["succeeded", "partially_refunded"].includes(String(pay.status)) &&
+        pay.failure_code !== "needs_manual_refund")
     ) {
       await conn.rollback();
       return false;
@@ -4401,9 +4410,10 @@ async function cancelStalePendingEventPayments(
   athleteId: number,
   eventId: number,
   keepIdempotencyKey: string,
-): Promise<void> {
+): Promise<{ paidUnderReview: boolean }> {
+  let paidUnderReview = false;
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT id, stripe_payment_intent_id, provider, status, is_simulation
+    `SELECT id, public_uuid, stripe_payment_intent_id, provider, status, is_simulation, failure_code
      FROM payments
      WHERE athlete_id = ? AND event_id = ? AND registration_id IS NULL
        AND status IN ('pending', 'processing')
@@ -4412,6 +4422,12 @@ async function cancelStalePendingEventPayments(
   );
 
   for (const row of rows) {
+    // Money already received and waiting for a person: the flag is the only trace of it, so a
+    // newer checkout must never overwrite it (Dec 2026: a paid voucher was marked superseded).
+    if (row.failure_code === "needs_manual_refund") {
+      paidUnderReview = true;
+      continue;
+    }
     const piId = row.stripe_payment_intent_id as string | null;
     const isSim = Number(row.is_simulation) === 1;
     const stripe = stripeClientForSimulation(isSim);
@@ -4420,14 +4436,18 @@ async function cancelStalePendingEventPayments(
     // voucher is paid anyway, finalize registers the athlete when they have no registration
     // yet, otherwise it refunds the charge as a duplicate.
     let voucherStillOpen = false;
+    let paidIntent: Stripe.PaymentIntent | null = null;
     if (piId && stripe && row.provider === "stripe") {
       try {
         const pi = await stripe.paymentIntents.retrieve(piId);
-        if (pi.status !== "succeeded" && pi.status !== "canceled") {
+        if (pi.status === "succeeded") {
+          paidIntent = pi;
+        } else if (pi.status !== "canceled") {
           try {
             await stripe.paymentIntents.cancel(piId);
           } catch (err) {
-            voucherStillOpen = pi.status === "requires_action";
+            // "processing" = the voucher's date passed but Stripe can still receive the cash.
+            voucherStillOpen = pi.status === "requires_action" || pi.status === "processing";
             console.warn(
               `[checkout] could not cancel superseded PaymentIntent ${piId}:`,
               err instanceof Error ? err.message : err,
@@ -4440,6 +4460,12 @@ async function cancelStalePendingEventPayments(
           err instanceof Error ? err.message : err,
         );
       }
+    }
+    if (paidIntent) {
+      // Paid already (webhook late or lost): register it instead of replacing it.
+      const finalized = await finalizeRegistrationAfterPayment(String(row.public_uuid), paidIntent);
+      if (!finalized.success && finalized.code !== "checkout_already_paid") paidUnderReview = true;
+      continue;
     }
     await pool.query<ResultSetHeader>(
       `UPDATE payments SET status = 'failed', failure_code = ?,
@@ -4461,6 +4487,7 @@ async function cancelStalePendingEventPayments(
       [row.id],
     );
   }
+  return { paidUnderReview };
 }
 
 /**
@@ -4518,6 +4545,35 @@ async function waitForInFlightPaymentIntent(
     }
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
+}
+
+/** True when the event, or any category in this checkout, no longer sells. */
+async function checkoutSalesWindowClosed(
+  eventId: number,
+  meta: CheckoutPaymentMetadata,
+): Promise<boolean> {
+  const lineItems = (meta as { lineItems?: Array<{ categoryId: number }> }).lineItems ?? [];
+  const categoryIds = [
+    ...new Set([...lineItems.map((l) => Number(l.categoryId)), ...(lineItems.length ? [] : [Number(meta.categoryId)])]),
+  ].filter((id) => Number.isFinite(id) && id > 0);
+  if (categoryIds.length === 0) return false;
+  const [[event]] = await pool.query<RowDataPacket[]>(
+    `SELECT start_date, end_date, registration_opens_at, registration_closes_at
+     FROM events WHERE id = ? LIMIT 1`,
+    [eventId],
+  );
+  const [categories] = await pool.query<RowDataPacket[]>(
+    `SELECT id, registration_opens_at, registration_closes_at
+     FROM event_categories
+     WHERE event_id = ? AND id IN (${categoryIds.map(() => "?").join(", ")})`,
+    [eventId, ...categoryIds],
+  );
+  return categories.some((c) =>
+    getRegistrationWindowError(
+      (event ?? {}) as RegistrationWindowRow,
+      c as RegistrationWindowRow,
+    )?.code.startsWith("registration_closed"),
+  );
 }
 
 async function buildCheckoutResponseForPayment(
@@ -4667,9 +4723,19 @@ async function buildCheckoutResponseForPayment(
 
   let clientSecret: string | null = null;
   let piId = pay.stripe_payment_intent_id as string | null;
+  let moneyInFlight = false;
+  let issuedVoucher: RegistrationCheckoutResponse["issuedVoucher"] = null;
 
   if (piId) {
     const pi = await stripe.paymentIntents.retrieve(piId);
+    moneyInFlight = pi.status === "requires_action" || pi.status === "processing";
+    const oxxo = pi.status === "requires_action" ? pi.next_action?.oxxo_display_details : null;
+    if (oxxo && (oxxo.expires_after ?? 0) * 1000 > Date.now()) {
+      issuedVoucher = {
+        hostedUrl: oxxo.hosted_voucher_url ?? null,
+        expiresAt: oxxo.expires_after ?? null,
+      };
+    }
     if (
       pi.status !== "canceled" &&
       pi.client_secret &&
@@ -4697,6 +4763,10 @@ async function buildCheckoutResponseForPayment(
       piId = null;
     }
   }
+
+  // Voucher already issued / charge in flight: always resumable. Anything still to be paid must
+  // respect the sales window, or a closed stage ("Preventa") keeps selling at its old price.
+  if (!moneyInFlight && (await checkoutSalesWindowClosed(Number(pay.event_id), meta))) return null;
 
   if (!clientSecret) {
     const stripeCustomerId = isSim
@@ -4755,6 +4825,7 @@ async function buildCheckoutResponseForPayment(
     ...baseResponse(),
     provider: "stripe",
     clientSecret,
+    ...(issuedVoucher ? { issuedVoucher } : {}),
   };
 }
 
@@ -4801,6 +4872,9 @@ function buildServerPaceSegments(
     intensity: Math.round(((maxPace - s.pacePerKmMs) / span) * 100),
   }));
 }
+
+/** Triboo inbox that hears about money received without a registration. */
+const PAYMENT_ALERT_EMAIL = process.env.PAYMENT_ALERT_EMAIL?.trim() || SUPPORT_EMAIL;
 
 async function refundOrphanSucceededPayment(
   pay: RowDataPacket,
@@ -4865,6 +4939,22 @@ async function refundOrphanSucceededPayment(
         [`${reason} · ${pi.id}`.slice(0, 500), paymentId],
       )
       .catch(() => undefined);
+    // Only the first time: Stripe retries and the hourly reconciliation land here again.
+    if (pay.failure_code !== "needs_manual_refund") {
+      await sendEmail(
+        buildPaidUnregisteredAlertEmail({
+          to: PAYMENT_ALERT_EMAIL,
+          eventTitle: String(pay.event_title ?? `#${pay.event_id}`),
+          athleteName: String(pay.athlete_first_name ?? ""),
+          athleteEmail: String(pay.athlete_email ?? ""),
+          amountCents,
+          method: String(pay.payment_method_type ?? "card"),
+          reason,
+          paymentId,
+          paymentIntentId: pi.id,
+        }),
+      ).catch((mailErr) => console.error("[registration] paid-unregistered alert failed", mailErr));
+    }
   }
 }
 
@@ -5722,7 +5812,7 @@ async function finalizeRegistrationInTransaction(
               if (!cat) {
                 return failFinalize("Category not found for group checkout");
               }
-              const groupWindowErr = getRegistrationWindowError(
+              const groupWindowErr = getPaidRegistrationWindowError(
                 {
                   registration_opens_at: (groupEventWindow?.registration_opens_at ??
                     null) as string | null,
@@ -5737,6 +5827,7 @@ async function finalizeRegistrationInTransaction(
                   registration_closes_at:
                     (cat.registration_closes_at as string | null) ?? null,
                 }),
+                { methodType: pay.payment_method_type, startedAt: pay.created_at },
               );
               if (groupWindowErr) {
                 return failFinalize(groupWindowErr.error);
@@ -5755,6 +5846,7 @@ async function finalizeRegistrationInTransaction(
           }
           await conn.query<ResultSetHeader>(
             `UPDATE payments SET status = 'succeeded', paid_at = NOW(), registration_id = NULL,
+             failure_code = NULL, failure_message = NULL,
              stripe_charge_id = ?, stripe_payment_intent_id = COALESCE(stripe_payment_intent_id, ?)
              WHERE id = ?`,
             [
@@ -5869,7 +5961,7 @@ async function finalizeRegistrationInTransaction(
            FROM events WHERE id = ? LIMIT 1`,
           [eventId],
         );
-        const windowErr = getRegistrationWindowError(
+        const windowErr = getPaidRegistrationWindowError(
           {
             registration_opens_at: (eventWindow?.registration_opens_at ??
               pay.registration_opens_at) as string | null,
@@ -5884,6 +5976,7 @@ async function finalizeRegistrationInTransaction(
               | string
               | null,
           }),
+          { methodType: pay.payment_method_type, startedAt: pay.created_at },
         );
         if (windowErr) {
           return failFinalize(windowErr.error);
@@ -6053,7 +6146,8 @@ async function finalizeRegistrationInTransaction(
         // Connect transfer / application-fee ids need a Stripe call: filled in by the follow-up.
         await conn.query<ResultSetHeader>(
           `UPDATE payments SET status = 'succeeded', paid_at = NOW(), registration_id = ?,
-           stripe_charge_id = ?, stripe_payment_intent_id = COALESCE(stripe_payment_intent_id, ?)
+           failure_code = NULL, failure_message = NULL,
+             stripe_charge_id = ?, stripe_payment_intent_id = COALESCE(stripe_payment_intent_id, ?)
            WHERE id = ?`,
           [
             registrationId,
@@ -6540,6 +6634,27 @@ function buildApp() {
     const broadcasts = await processDueBroadcasts(eventBroadcastDeps, 12_000);
     res.json({ ok: true, ...result, broadcasts });
   });
+  // Safety net for lost / half-processed webhooks: every charge Stripe says succeeded in the last
+  // 3 days must have its registration. Idempotent (same finalize path as the webhook).
+  const reconcilePaymentsCron = asyncHandler(async (req: Request, res: Response) => {
+    const cronSecret = process.env.CRON_SECRET?.trim();
+    const provided = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+    if (!cronSecret || provided !== cronSecret) {
+      return res.status(401).json({ error: "Unauthorized" });
+    }
+    const stripe = getStripeClient();
+    if (!stripe) return res.status(503).json({ error: "Stripe not configured" });
+    res.json({
+      ok: true,
+      ...(await reconcilePaidPayments({
+        pool,
+        stripe,
+        finalize: finalizeRegistrationAfterPayment,
+      })),
+    });
+  });
+  app.get("/api/cron/reconcile-payments", reconcilePaymentsCron);
+  app.post("/api/cron/reconcile-payments", reconcilePaymentsCron);
   app.get("/api/cron/notification-queue", notificationQueueCron);
   app.post("/api/cron/notification-queue", notificationQueueCron);
 
@@ -10155,11 +10270,17 @@ function registerMarketplaceRoutes(app: express.Express) {
             .json({ error: groupWindowErr.error, code: groupWindowErr.code });
         }
 
-        await cancelStalePendingEventPayments(
+        const stale = await cancelStalePendingEventPayments(
           athleteId,
           event.id as number,
           idempotencyKey,
         );
+        if (stale.paidUnderReview) {
+          return res.status(409).json({
+            ...apiErrorJson(req, "payment_under_review"),
+            code: "payment_under_review",
+          });
+        }
 
         const feePresentation = resolveFeePresentation(
           event.fee_presentation as string | null,
@@ -10987,11 +11108,17 @@ function registerMarketplaceRoutes(app: express.Express) {
         }
       }
 
-      await cancelStalePendingEventPayments(
+      const stale = await cancelStalePendingEventPayments(
         athleteId,
         event.id as number,
         idempotencyKey,
       );
+      if (stale.paidUnderReview) {
+        return res.status(409).json({
+          ...apiErrorJson(req, "payment_under_review"),
+          code: "payment_under_review",
+        });
+      }
       checkoutTrace("stale-payments-cancelled", { eventId: event.id });
 
       const [dupReg] = await pool.query<RowDataPacket[]>(
@@ -12360,7 +12487,7 @@ function registerMarketplaceRoutes(app: express.Express) {
 
       const [payRows] = await pool.query<RowDataPacket[]>(
         `SELECT p.id, p.public_uuid, p.status, p.provider, p.stripe_payment_intent_id,
-                p.metadata_json, p.is_simulation, e.slug AS event_slug
+                p.metadata_json, p.is_simulation, p.event_id, e.slug AS event_slug
          FROM payments p
          JOIN events e ON e.id = p.event_id
          WHERE p.public_uuid = ? AND p.athlete_id = ? AND p.registration_id IS NULL
@@ -12406,6 +12533,7 @@ function registerMarketplaceRoutes(app: express.Express) {
         const isSim = Number(pay.is_simulation) === 1;
         const stripe = stripeClientForSimulation(isSim);
         const piId = pay.stripe_payment_intent_id ? String(pay.stripe_payment_intent_id) : "";
+        const salesClosed = await checkoutSalesWindowClosed(Number(pay.event_id), meta);
         if (piId && stripe) {
           const pi = await stripe.paymentIntents.retrieve(piId);
           // A voucher / transfer reference was already issued — do not swap under the athlete.
@@ -12416,9 +12544,14 @@ function registerMarketplaceRoutes(app: express.Express) {
               code: "payment_method_locked",
             });
           }
-          if (pi.status !== "canceled") {
+          if (!salesClosed && pi.status !== "canceled") {
             await stripe.paymentIntents.cancel(piId);
           }
+        }
+
+        // A new method means a new charge: never at the price of a stage that already closed.
+        if (salesClosed) {
+          return res.status(409).json({ error: "Registration has closed", code: "registration_closed" });
         }
 
         const feeContext = await feeContextFromCheckoutMeta(meta, "stripe", paymentMethod);
@@ -12478,6 +12611,21 @@ function registerMarketplaceRoutes(app: express.Express) {
         });
       }
       return res.json(resumed);
+    }),
+  );
+
+  /** Triboo's own OXXO voucher. Public: the unguessable payment id is the key (shareable link). */
+  app.get(
+    "/api/vouchers/:paymentPublicUuid",
+    asyncHandler(async (req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      const voucher = await loadOxxoVoucher({
+        pool,
+        stripeFor: stripeClientForSimulation,
+        paymentPublicUuid: String(req.params.paymentPublicUuid),
+      });
+      if (!voucher) return res.status(404).json(apiErrorJson(req, "payment_not_found"));
+      res.json(voucher);
     }),
   );
 

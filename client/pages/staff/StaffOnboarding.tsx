@@ -1,3 +1,4 @@
+import { SUPPORT_EMAIL } from "@shared/siteLegal";
 import { useNavigate, Navigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { CheckCircle2, Circle, PartyPopper } from "lucide-react";
@@ -89,7 +90,7 @@ export default function StaffOnboarding() {
 
         <p className="text-center text-sm text-muted-foreground">
           {t("organizerSignup.helpPrompt")}{" "}
-          <a href="mailto:soporte@triboosport.com" className="text-primary hover:underline">
+          <a href={`mailto:${SUPPORT_EMAIL}`} className="text-primary hover:underline">
             {t("organizerSignup.helpEmail")}
           </a>
         </p>

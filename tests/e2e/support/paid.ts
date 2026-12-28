@@ -158,19 +158,12 @@ export async function expectPaymentError(page: Page, dialog: Locator, pattern = 
     .toBe(true);
 }
 
-/** Close the hosted OXXO voucher lightbox Stripe.js opens after confirmPayment. */
-export async function closeOxxoVoucher(page: Page): Promise<{ amountText: string }> {
-  const deadline = Date.now() + 30_000;
-  while (Date.now() < deadline) {
-    const vf = page.frames().find((fr) => /oxxo\/voucher/.test(fr.url()));
-    if (vf && (await vf.getByRole("button", { name: "Cerrar" }).count().catch(() => 0))) {
-      const amountText = await vf.locator("body").innerText();
-      await vf.getByRole("button", { name: "Cerrar" }).click();
-      return { amountText };
-    }
-    await page.waitForTimeout(250);
-  }
-  throw new Error("OXXO voucher lightbox did not appear");
+/** Triboo's own voucher, drawn inside the checkout. Stripe's pop-up must never appear. */
+export async function expectOwnVoucher(page: Page, dialog: Locator): Promise<Locator> {
+  const voucher = dialog.getByTestId("oxxo-voucher");
+  await expect(voucher).toBeVisible({ timeout: 30_000 });
+  expect(page.frames().filter((f) => /oxxo\/voucher/.test(f.url()))).toHaveLength(0);
+  return voucher;
 }
 
 export async function poll<T>(
