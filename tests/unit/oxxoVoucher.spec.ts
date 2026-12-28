@@ -180,3 +180,11 @@ describe("loadOxxoVoucher", () => {
     expect(bad.query).not.toHaveBeenCalled();
   });
 });
+
+describe("voucher link in production", () => {
+  it("is served as an app page, not as the SEO server's 404", async () => {
+    const { routes } = (await import("../../vercel.json")).default;
+    const hit = routes.find((r) => r.src && new RegExp(`^${r.src}$`).test(`/voucher/${UUID}`));
+    expect(hit?.dest).toBe("/index.html");
+  });
+});

@@ -24,7 +24,7 @@
       "dest": "/api/index.ts"
     },
     {
-      "src": "/(staff|portal|login|sso-callback)(/.*)?",
+      "src": "/(staff|portal|login|sso-callback|voucher)(/.*)?",
       "dest": "/index.html",
       "headers": {
         "X-Robots-Tag": "noindex, nofollow"
