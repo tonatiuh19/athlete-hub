@@ -1089,7 +1089,7 @@ export class RegistrationScenarioDb {
       return [header(0, reg ? 1 : 0), []];
     }
 
-    if (q.includes("from registration_orders")) {
+    if (q.includes("from registration_orders") && !q.includes("from payments p")) {
       if (q.includes("public_uuid = ?")) {
         const uuid = String(params[0]);
         const hit = this.registrationOrders.find((o) => o.public_uuid === uuid);
@@ -1538,6 +1538,22 @@ export class RegistrationScenarioDb {
           (excludeId == null || r.id !== excludeId),
       );
       return [hit ? [{ id: hit.id }] : [], []];
+    }
+
+    // closedStageFor (server/salesStage.ts): every stage of the event with its sales window.
+    if (q.startsWith("select id, name, price_group, sort_order, capacity, is_active,")) {
+      return [Number(params[0]) === SCENARIO.eventId ? [this.categoryRow()] : [], []];
+    }
+    if (q.startsWith("select p.id, p.event_id, p.status, p.metadata_json, e.slug from payments p")) {
+      const pay = this.payments.find(
+        (p) => p.public_uuid === params[0] && p.athlete_id === Number(params[1]) && p.registration_id == null,
+      );
+      return [pay ? [{ ...pay, slug: SCENARIO.slug } as RowDataPacket] : [], []];
+    }
+    if (q.startsWith("update payments set pay_started_at = ? where id = ?")) {
+      const pay = this.payments.find((p) => Number(p.id) === Number(params[1]));
+      if (pay) (pay as Record<string, unknown>).pay_started_at = params[0];
+      return [header(0, pay ? 1 : 0), []];
     }
 
     if (
@@ -2082,6 +2098,7 @@ export class RegistrationScenarioDb {
                 amount_cents: pay.amount_cents,
                 is_simulation: Number((pay as PaymentRow & { is_simulation?: number }).is_simulation ?? 0),
                 event_id: pay.event_id,
+                metadata_json: pay.metadata_json,
               },
             ]
           : [],
@@ -2148,6 +2165,7 @@ export class RegistrationScenarioDb {
       rows = rows.slice(0, slugFilter ? 1 : 5);
       return [
         rows.map((p) => ({
+          event_id: p.event_id,
           public_uuid: p.public_uuid,
           amount_cents: p.amount_cents,
           currency: p.currency,

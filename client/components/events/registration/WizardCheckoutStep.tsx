@@ -27,7 +27,7 @@ import { Button } from "@/components/ui/button";
 import WizardBackButton from "@/components/events/registration/WizardBackButton";
 import WizardStickyFooter from "@/components/events/registration/WizardStickyFooter";
 import { Label } from "@/components/ui/label";
-import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { useAppDispatch, useAppSelector, useAppStore } from "@/store/hooks";
 import {
   confirmRegistration,
   createRegistrationCheckout,
@@ -42,7 +42,12 @@ import {
   setAlreadyRegisteredResult,
   validateDiscountCode,
   changeRegistrationDistance,
+  startCheckoutPayment,
+  setPaymentBusy,
+  acceptStageChange,
 } from "@/store/slices/registrationCheckoutSlice";
+import StageChangeNotice from "@/components/events/registration/StageChangeNotice";
+import { reportStageClosed } from "@/store/stageClosed";
 import DistanceConfirmCard from "@/components/events/registration/DistanceConfirmCard";
 import {
   distinctDistanceCount,
@@ -284,6 +289,7 @@ export default function WizardCheckoutStep({
 }: WizardCheckoutStepProps) {
   const { t, i18n } = useTranslation();
   const dispatch = useAppDispatch();
+  const store = useAppStore();
   const {
     checkout,
     paymentConfig,
@@ -304,6 +310,8 @@ export default function WizardCheckoutStep({
     simulationToken,
     loadingMsiPlan,
     discountError,
+    stageClosed,
+    stageChange,
   } = useAppSelector((s) => s.registrationCheckout);
   const athleteEmail = useAppSelector((s) => s.athleteAuth.user?.email);
   // Multi-distance events: the athlete must explicitly confirm the distance before paying.
@@ -319,7 +327,8 @@ export default function WizardCheckoutStep({
   useEffect(() => {
     setDistanceConfirmed(false);
   }, [category.id]);
-  const distanceBlocked = needsDistanceConfirm && !distanceConfirmed;
+  const stageChangePending = Boolean(stageChange && !stageChange.accepted);
+  const distanceBlocked = (needsDistanceConfirm && !distanceConfirmed) || stageChangePending;
 
   const [fieldsLocked, setFieldsLocked] = useState(false);
   const [discountInput, setDiscountInput] = useState(discountCode);
@@ -339,6 +348,13 @@ export default function WizardCheckoutStep({
   const [preferredMethod, setPreferredMethod] = useState<PaymentMethodKey>("card");
   const selectedMethod: PaymentMethodKey = checkout?.paymentMethod ?? preferredMethod;
   const [asyncPending, setAsyncPending] = useState<AsyncPaymentPendingInfo | null>(null);
+  const [stripeBusy, setStripeBusy] = useState(false);
+  // While the bank or Stripe is working, or a voucher is out, the price must not move.
+  const paymentBusy = stripeBusy || loadingConfirm || Boolean(asyncPending) || Boolean(pending3dsClientSecret);
+  useEffect(() => {
+    dispatch(setPaymentBusy(paymentBusy));
+  }, [dispatch, paymentBusy]);
+  useEffect(() => () => void dispatch(setPaymentBusy(false)), [dispatch]);
 
   // Resumed checkout whose voucher was already issued: show it, there is nothing left to fill in.
   // A different checkout never inherits the previous one's voucher.
@@ -572,6 +588,8 @@ export default function WizardCheckoutStep({
         // Never auto-confirm $0 — athlete must review discount / free total and tap Confirm.
       } else if (createRegistrationCheckout.rejected.match(result)) {
         const payload = result.payload as CheckoutErrorPayload;
+        // The wizard is already moving to the stage on sale now.
+        if (store.getState().registrationCheckout.stageClosed) return;
         if (payload === "WAITLIST_AVAILABLE") {
           setWaitlistOffered(true);
           return;
@@ -720,6 +738,18 @@ export default function WizardCheckoutStep({
     );
   };
 
+  const handleBeforeCharge = async (): Promise<boolean> => {
+    if (!checkout) return false;
+    const result = await dispatch(
+      startCheckoutPayment({ slug, paymentPublicUuid: checkout.paymentPublicUuid }),
+    );
+    if (startCheckoutPayment.fulfilled.match(result)) return true;
+    if (!store.getState().registrationCheckout.stageClosed) {
+      dispatch(setCheckoutError(result.payload ?? t("registrationWizard.stageChange.checkFailed")));
+    }
+    return false;
+  };
+
   const handleFreeConfirm = async () => {
     if (!checkout || checkout.amountCents > 0 || loadingConfirm) return;
     await dispatch(
@@ -840,6 +870,10 @@ export default function WizardCheckoutStep({
     if (registrationCheckoutIsReady(checkout, totalCents, appliedDiscountCode))
       return;
     if (error && error !== "WAITLIST_AVAILABLE") return;
+    // The wizard is moving to the current price stage; don't ask for the closed one again.
+    if (stageClosed) return;
+    // Nothing is prepared at a new price the runner hasn't accepted yet.
+    if (stageChangePending) return;
 
     const values =
       pendingFieldValues ??
@@ -872,6 +906,8 @@ export default function WizardCheckoutStep({
     loadingConfig,
     paymentConfig?.publishableKey,
     error,
+    stageClosed,
+    stageChangePending,
     pendingFieldValues,
     formik.values,
     normalizedFields,
@@ -920,6 +956,7 @@ export default function WizardCheckoutStep({
         );
       }
     } catch (err: unknown) {
+      if (reportStageClosed(dispatch, "single", err)) return;
       const ax = err as { response?: { data?: { error?: string } } };
       dispatch(
         setPaymentFailure(
@@ -982,6 +1019,17 @@ export default function WizardCheckoutStep({
       ) : null}
       {uiPhase === "details" ? (
         <div className="space-y-4">
+          {stageChange ? (
+            <StageChangeNotice
+              change={stageChange}
+              onAccept={() => {
+                dispatch(acceptStageChange());
+                // Same distance, already on screen with its new price: one tap is enough.
+                setDistanceConfirmed(true);
+              }}
+            />
+          ) : null}
+
           <CheckoutOrderSummary
             eventTitle={eventTitle}
             categoryName={category.name}
@@ -1303,6 +1351,8 @@ export default function WizardCheckoutStep({
                 amountLabel={amountLabel}
                 loading={loadingConfirm || loadingMsiPlan}
                 actionClientSecret={pending3dsClientSecret}
+                onBeforeCharge={handleBeforeCharge}
+                onBusyChange={setStripeBusy}
                 onStripeSuccess={handleStripeSuccess}
                 onStripeError={handleStripeError}
                 onPayWithSavedCard={selectedMethod === "card" ? handlePayWithSavedCard : undefined}

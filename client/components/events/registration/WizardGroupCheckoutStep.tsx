@@ -6,7 +6,7 @@ import StripeCheckout from "@/components/events/registration/StripePaymentForm";
 import { Button } from "@/components/ui/button";
 import WizardBackButton from "@/components/events/registration/WizardBackButton";
 import { useToast } from "@/hooks/use-toast";
-import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { useAppDispatch, useAppSelector, useAppStore } from "@/store/hooks";
 import {
   confirmGroupRegistration,
   applyGroupCheckoutPaymentMethod,
@@ -14,7 +14,10 @@ import {
   setGroupCheckoutError,
   setGroupWizardStep,
   selectGroupAppliedDiscountCode,
+  setGroupPaymentBusy,
+  startGroupCheckoutPayment,
 } from "@/store/slices/groupRegistrationCheckoutSlice";
+import { reportStageClosed } from "@/store/stageClosed";
 import { fetchPaymentConfig } from "@/store/slices/registrationCheckoutSlice";
 import CheckoutPaymentMethodSelector from "@/components/events/registration/CheckoutPaymentMethodSelector";
 import AsyncPaymentPendingCard from "@/components/events/registration/AsyncPaymentPendingCard";
@@ -39,6 +42,7 @@ export default function WizardGroupCheckoutStep({
   const { t, i18n } = useTranslation();
   const { toast } = useToast();
   const dispatch = useAppDispatch();
+  const store = useAppStore();
   const {
     checkout,
     loadingConfirm,
@@ -53,6 +57,15 @@ export default function WizardGroupCheckoutStep({
   const eventDetail = useAppSelector((s) => s.marketplace.eventDetail);
   const loadingMethod = useAppSelector((s) => s.groupRegistration.loadingCheckout);
   const [asyncPending, setAsyncPending] = useState<AsyncPaymentPendingInfo | null>(null);
+
+  const [stripeBusy, setStripeBusy] = useState(false);
+  // While the bank or Stripe is working, or a voucher is out, the price must not move.
+  const paymentBusy =
+    stripeBusy || mpPaying || loadingConfirm || Boolean(asyncPending) || Boolean(pending3dsClientSecret);
+  useEffect(() => {
+    dispatch(setGroupPaymentBusy(paymentBusy));
+  }, [dispatch, paymentBusy]);
+  useEffect(() => () => void dispatch(setGroupPaymentBusy(false)), [dispatch]);
 
   // Resumed checkout whose voucher was already issued: show it, there is nothing left to fill in.
   // A different checkout never inherits the previous one's voucher.
@@ -148,6 +161,20 @@ export default function WizardGroupCheckoutStep({
     );
   };
 
+  const handleBeforeCharge = async (): Promise<boolean> => {
+    if (!checkout) return false;
+    const result = await dispatch(
+      startGroupCheckoutPayment({ slug, paymentPublicUuid: checkout.paymentPublicUuid }),
+    );
+    if (startGroupCheckoutPayment.fulfilled.match(result)) return true;
+    if (!store.getState().groupRegistration.stageClosed) {
+      const message = result.payload ?? t("registrationWizard.stageChange.checkFailed");
+      dispatch(setGroupCheckoutError(message));
+      toast({ variant: "destructive", title: message });
+    }
+    return false;
+  };
+
   const handleStripeError = (message: string) => {
     dispatch(setGroupCheckoutError(message));
   };
@@ -194,6 +221,7 @@ export default function WizardGroupCheckoutStep({
         );
       }
     } catch (err: unknown) {
+      if (reportStageClosed(dispatch, "group", err)) return;
       const message =
         (err as { response?: { data?: { error?: string } } })?.response?.data
           ?.error || t("registrationWizard.payment.failed");
@@ -305,6 +333,8 @@ export default function WizardGroupCheckoutStep({
           amountLabel={amountLabel}
           loading={loadingConfirm || loadingMethod}
           clientSecret={checkout.clientSecret!}
+          onBeforeCharge={handleBeforeCharge}
+          onBusyChange={setStripeBusy}
           onStripeSuccess={handleStripeSuccess}
           onStripeError={handleStripeError}
           onPayWithSavedCard={selectedMethod === "card" ? handlePayWithSavedCard : undefined}

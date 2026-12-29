@@ -1,5 +1,6 @@
 import { buildClientFeeContext } from "@/utils/clientFeeContext";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
   Dialog,
@@ -17,8 +18,12 @@ import {
   usePersistRegistrationSession,
   useRestoreRegistrationSession,
 } from "@/components/events/registration/RegistrationPaymentReturnHandler";
-import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { useAppDispatch, useAppSelector, useAppStore } from "@/store/hooks";
+import { useStageCloseTimer } from "@/hooks/useStageCloseTimer";
+import { extrasForCategory } from "@/utils/stageChange";
 import {
+  applyStageChange,
+  stageClosedWithoutReplacement,
   fetchPaymentConfig,
   joinEventWaitlist,
   resetCheckoutSession,
@@ -35,7 +40,7 @@ import {
   loadRegistrationSession,
   registrationEventPath,
 } from "@/utils/registrationSessionStorage";
-import { fetchEventDetail } from "@/store/slices/marketplaceSlice";
+import { fetchEventDetail, refreshEventDetail } from "@/store/slices/marketplaceSlice";
 import {
   fetchAthleteRegistrations,
   fetchAthleteWaitlist,
@@ -62,6 +67,7 @@ import {
 export default function EventRegistrationWizard() {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
+  const store = useAppStore();
   const { eventDetail } = useAppSelector((s) => s.marketplace);
   const {
     open,
@@ -79,8 +85,12 @@ export default function EventRegistrationWizard() {
     joiningWaitlist,
     waiverAcceptance,
     checkout,
+    loadingCheckout,
     discountCode,
     selectedExtras,
+    extraFieldAnswers,
+    paymentBusy,
+    stageClosed,
   } = useAppSelector((s) => s.registrationCheckout);
   const { token, user: athleteUser } = useAppSelector((s) => s.athleteAuth);
   const athleteProfileReady = useEnsureAthleteProfile(open);
@@ -295,6 +305,61 @@ export default function EventRegistrationWizard() {
       dispatch(syncWizardCategory(hydrated));
     }
   }, [open, category, eventDetail, eventSlug, dispatch]);
+
+  useStageCloseTimer({
+    enabled:
+      open && step !== "result" && !waitlistMode && !paymentBusy && !stageClosed && !loadingCheckout,
+    scope: "single",
+    categoryIds: category ? [category.id] : [],
+    categories: eventDetail?.event.slug === eventSlug ? eventDetail?.categories : undefined,
+  });
+
+  // The stage being paid closed: load the current prices and move this checkout to them.
+  useEffect(() => {
+    if (!open || !stageClosed || !category || !eventSlug) return;
+    let cancelled = false;
+    void (async () => {
+      const toId = stageClosed[category.id];
+      if (!simulationToken) await dispatch(refreshEventDetail(eventSlug));
+      if (cancelled) return;
+      const detail = store.getState().marketplace.eventDetail ?? eventDetail;
+      const to = toId ? detail?.categories.find((c) => c.id === toId) : undefined;
+      // Commit these before the store changes: the store update renders first, and the new stage's
+      // step would open on "payment" and create its checkout with the old stage's ID.
+      flushSync(() => {
+        setCheckoutPaymentReady(false);
+        setIdempotencyKey(crypto.randomUUID());
+      });
+      if (!to) {
+        dispatch(stageClosedWithoutReplacement(t("registrationWizard.stageChange.none")));
+        return;
+      }
+      const from = detail?.categories.find((c) => c.id === category.id) ?? category;
+      const waivers = getApplicableRegistrationWaivers(detail, {
+        categoryId: to.id,
+        dateOfBirth: athleteUser?.dateOfBirth,
+        eventStartDate: detail?.event.start_date,
+      });
+      const kept = (waiverAcceptance ?? []).filter((s) => waivers.some((w) => w.id === s.waiverId));
+      const signed = !eventRequiresWaiver(detail) || waivers.every((w) => kept.some((s) => s.waiverId === w.id));
+      dispatch(
+        applyStageChange({
+          from,
+          to,
+          waiverAcceptance: kept.length ? kept : null,
+          selectedExtras: extrasForCategory(selectedExtras, detail, to.id),
+          extraFieldAnswers: extrasForCategory(extraFieldAnswers, detail, to.id),
+          // Earlier steps stay where they are; from checkout, only go back for a missing waiver.
+          step: step === "auth" || step === "waiver" || step === "extras" ? step : signed ? "checkout" : "waiver",
+        }),
+      );
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Runs once per closed stage; everything else is read at that moment.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, stageClosed]);
 
   useEffect(() => {
     if (open) dispatch(fetchPaymentConfig({ simulationToken }));
@@ -550,6 +615,7 @@ export default function EventRegistrationWizard() {
                 </div>
               ) : null}
               <WizardCheckoutStep
+              key={category.id}
               slug={eventSlug}
               eventTitle={eventDetail.event.title}
               category={category}

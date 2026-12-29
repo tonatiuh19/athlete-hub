@@ -384,9 +384,11 @@ export function useRestoreRegistrationSession(args: {
 
   useEffect(() => {
     if (!args.open || !args.eventSlug || args.categoryId == null || restored.current) return;
+    // Decide once, when the wizard opens. Looking again later would read this wizard's own session,
+    // and after a price stage change it would bring back the previous checkout ID.
+    restored.current = true;
     const saved = loadRegistrationSession(args.eventSlug, args.categoryId);
     if (!saved) return;
-    restored.current = true;
     if (saved.idempotencyKey) args.onRestoreIdempotencyKey(saved.idempotencyKey);
     if (saved.waiverAcceptance?.length) args.onRestoreWaiver(saved.waiverAcceptance);
     if (saved.step && saved.step !== "result") args.onRestoreStep(saved.step);

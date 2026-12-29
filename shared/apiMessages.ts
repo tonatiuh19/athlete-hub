@@ -32,6 +32,8 @@ export type ApiErrorCode =
   | "registration_answers_invalid"
   | "profile_change_breaks_eligibility"
   | "checkout_expired"
+  | "price_stage_closed"
+  | "registration_closed"
   | "sponsor_not_found"
   | "result_not_found"
   | "order_not_found"
@@ -171,6 +173,8 @@ const API_MESSAGES: Record<AppLocale, Record<ApiErrorCode, string>> = {
     finalize_in_progress:
       "Your payment was received and your registration is still being finalized. Please try again in a moment.",
     checkout_expired: "Checkout session expired — please start again",
+    price_stage_closed: "This price stage has ended. Check the current price to continue.",
+    registration_closed: "Registration has closed",
     sponsor_not_found: "Sponsor not found",
     result_not_found: "Result not found",
     order_not_found: "Order not found",
@@ -318,6 +322,8 @@ const API_MESSAGES: Record<AppLocale, Record<ApiErrorCode, string>> = {
     finalize_in_progress:
       "Recibimos tu pago y estamos terminando tu inscripción. Intenta de nuevo en un momento.",
     checkout_expired: "La sesión de pago expiró — empieza de nuevo",
+    price_stage_closed: "Esta etapa de precio terminó. Revisa el precio vigente para continuar.",
+    registration_closed: "Las inscripciones ya cerraron",
     sponsor_not_found: "Patrocinador no encontrado",
     result_not_found: "Resultado no encontrado",
     order_not_found: "Pedido no encontrado",
@@ -470,6 +476,8 @@ export const API_ERROR_I18N_KEYS: Record<ApiErrorCode, string> = {
   registration_answers_invalid: "api.errors.registrationAnswersInvalid",
   profile_change_breaks_eligibility: "api.errors.profileChangeBreaksEligibility",
   checkout_expired: "api.errors.checkoutExpired",
+  price_stage_closed: "api.errors.priceStageClosed",
+  registration_closed: "api.errors.registrationClosed",
   sponsor_not_found: "api.errors.sponsorNotFound",
   result_not_found: "api.errors.resultNotFound",
   order_not_found: "api.errors.orderNotFound",

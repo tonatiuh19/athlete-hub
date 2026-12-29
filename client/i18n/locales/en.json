@@ -4934,6 +4934,14 @@
     }
   },
   "registrationWizard": {
+    "stageChange": {
+      "title": "{{stage}} has ended",
+      "body": "Your details are saved. This is the price now:",
+      "accept": "Accept the new price",
+      "accepted": "New price accepted",
+      "none": "This price stage has ended and there is no other one on sale right now for this distance.",
+      "checkFailed": "We couldn't check the price. Check your connection and try again."
+    },
     "title": "Event registration",
     "claimTitle": "Claim your spot",
     "close": "Close",
@@ -5274,6 +5282,8 @@
       "checkoutOutdated": "This checkout session is outdated. Please start again.",
       "finalizeInProgress": "Your payment was received and your registration is still being finalized. Please try again in a moment.",
       "checkoutExpired": "Checkout session expired — please start again",
+      "priceStageClosed": "This price stage has ended. Check the current price to continue.",
+      "registrationClosed": "Registration has closed",
       "sponsorNotFound": "Sponsor not found",
       "resultNotFound": "Result not found",
       "orderNotFound": "Order not found",

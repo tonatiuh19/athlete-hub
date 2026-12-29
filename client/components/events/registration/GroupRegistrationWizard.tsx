@@ -34,7 +34,7 @@ import {
   REGISTRATION_WIZARD_HEADER_CLASS,
   REGISTRATION_WIZARD_TITLE_CLASS,
 } from "@/utils/registrationWizardDialog";
-import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { useAppDispatch, useAppSelector, useAppStore } from "@/store/hooks";
 import {
   closeGroupRegistrationWizard,
   createGroupRegistrationCheckout,
@@ -48,9 +48,15 @@ import {
   updateCurrentParticipant,
   type GroupParticipantDraft,
   selectGroupAppliedDiscountCode,
+  acceptGroupStageChange,
+  applyGroupStageChange,
+  groupStageClosedWithoutReplacement,
 } from "@/store/slices/groupRegistrationCheckoutSlice";
+import { useStageCloseTimer } from "@/hooks/useStageCloseTimer";
+import { extrasForCategory, stageChangeRow } from "@/utils/stageChange";
+import StageChangeNotice from "@/components/events/registration/StageChangeNotice";
 import { fetchPaymentConfig } from "@/store/slices/registrationCheckoutSlice";
-import { fetchEventDetail } from "@/store/slices/marketplaceSlice";
+import { fetchEventDetail, refreshEventDetail } from "@/store/slices/marketplaceSlice";
 import { fetchAthleteRegistrations } from "@/store/slices/athletePortalSlice";
 import {
   eventRequiresWaiver,
@@ -113,6 +119,7 @@ function prevBefore(
 export default function GroupRegistrationWizard() {
   const { t, i18n } = useTranslation();
   const dispatch = useAppDispatch();
+  const store = useAppStore();
   const { eventDetail } = useAppSelector((s) => s.marketplace);
   const { token, user } = useAppSelector((s) => s.athleteAuth);
   const {
@@ -132,6 +139,9 @@ export default function GroupRegistrationWizard() {
     failureMessage,
     error,
     errorLineId,
+    paymentBusy,
+    stageClosed,
+    stageChange,
   } = useAppSelector((s) => s.groupRegistration);
   const appliedDiscountCode = useAppSelector(selectGroupAppliedDiscountCode);
   const athleteProfileReady = useEnsureAthleteProfile(open);
@@ -365,7 +375,67 @@ export default function GroupRegistrationWizard() {
   useEffect(() => {
     setDistancesConfirmed(false);
   }, [distanceSignature]);
-  const distanceBlocked = needsDistanceConfirm && !distancesConfirmed;
+  const distanceBlocked =
+    (needsDistanceConfirm && !distancesConfirmed) || Boolean(stageChange && !stageChange.accepted);
+
+  useStageCloseTimer({
+    enabled: open && step !== "result" && !paymentBusy && !stageClosed && !loadingCheckout,
+    scope: "group",
+    categoryIds: participants.map((p) => p.categoryId).filter((id) => id > 0),
+    categories: eventDetail?.event.slug === eventSlug ? eventDetail?.categories : undefined,
+  });
+
+  // A stage in this order closed: load the current prices and move those runners to them.
+  useEffect(() => {
+    if (!open || !stageClosed || !eventSlug) return;
+    let cancelled = false;
+    void (async () => {
+      if (!simulationToken) await dispatch(refreshEventDetail(eventSlug));
+      if (cancelled) return;
+      const detail = store.getState().marketplace.eventDetail ?? eventDetail;
+      const byId = (id: number | null | undefined) =>
+        id ? detail?.categories.find((c) => c.id === id) : undefined;
+      setIdempotencyKey(crypto.randomUUID());
+      const closedIds = Object.keys(stageClosed).map(Number);
+      if (closedIds.some((id) => !byId(stageClosed[id]))) {
+        dispatch(groupStageClosedWithoutReplacement(t("registrationWizard.stageChange.none")));
+        return;
+      }
+      const rows: ReturnType<typeof stageChangeRow>[] = [];
+      let unsignedIndex = -1;
+      const moved = participants.map((p, i) => {
+        const to = byId(stageClosed[p.categoryId]);
+        const from = byId(p.categoryId);
+        if (!to || !from) return p;
+        const row = stageChangeRow(p.lineId, from, to);
+        rows.push({ ...row, distance: `${participantDisplayName(p, i, t)} · ${row.distance}` });
+        const waivers = getApplicableRegistrationWaivers(detail, {
+          categoryId: to.id,
+          dateOfBirth: participantDateOfBirth(p, user?.dateOfBirth),
+          eventStartDate: detail?.event.start_date,
+        });
+        const signed = (p.waiverSignatures ?? []).filter((s) => waivers.some((w) => w.id === s.waiverId));
+        const complete = waivers.every((w) => signed.some((s) => s.waiverId === w.id));
+        // Only once the buyer reached the review: before that they still pass by the waiver step.
+        if (!complete && unsignedIndex < 0 && (step === "review" || step === "checkout")) unsignedIndex = i;
+        return {
+          ...p,
+          categoryId: to.id,
+          category: to,
+          waiverSignatures: signed.length ? signed : undefined,
+          selectedExtras: extrasForCategory(p.selectedExtras, detail, to.id),
+          extraFieldAnswers: extrasForCategory(p.extraFieldAnswers, detail, to.id),
+        };
+      });
+      dispatch(applyGroupStageChange({ rows, participants: moved, unsignedIndex }));
+      if (unsignedIndex >= 0) setSubStep("waiver");
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Runs once per closed stage; everything else is read at that moment.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, stageClosed]);
 
   const errorLineIndex = errorLineId
     ? participants.findIndex((p) => p.lineId === errorLineId)
@@ -655,6 +725,16 @@ export default function GroupRegistrationWizard() {
 
           {!waiverMisconfigured && step === "review" && eventDetail && eventSlug && (
             <div className="space-y-4">
+              {stageChange ? (
+                <StageChangeNotice
+                  change={stageChange}
+                  onAccept={() => {
+                    dispatch(acceptGroupStageChange());
+                    setDistancesConfirmed(true);
+                  }}
+                />
+              ) : null}
+
               <GroupOrderReview
                 slug={eventSlug}
                 participants={participants}

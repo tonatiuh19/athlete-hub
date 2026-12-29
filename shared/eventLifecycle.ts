@@ -77,21 +77,27 @@ export function getRegistrationWindowError(
 }
 
 /**
- * Window check for money that has ALREADY been paid. OXXO / SPEI cash lands days after the runner
- * checked out, so a stage that closed in between ("Preventa") must not reject it: the closing date
- * applies to when the checkout was started, not to when the money arrived. Other cases (card
- * payments, stage not open, event already held) keep the normal rule.
+ * Window check for money that has ALREADY been paid. The closing date applies to when the runner
+ * pressed Pay (`payStartedAt`, recorded by the server), not to when the money arrived: a bank can
+ * take minutes to approve a card and OXXO / SPEI cash lands days later. OXXO / SPEI rows from
+ * before that was recorded fall back to when the checkout was created. Anything else (no record,
+ * stage not open, event already held) keeps the normal rule.
  */
 export function getPaidRegistrationWindowError(
   event: RegistrationWindowRow,
   category: RegistrationWindowRow,
-  payment: { methodType: string | null | undefined; startedAt: Date | string | null | undefined },
+  payment: {
+    methodType: string | null | undefined;
+    startedAt: Date | string | null | undefined;
+    payStartedAt?: Date | string | null;
+  },
   nowMs: number = Date.now(),
 ): { error: string; code: string } | null {
   const err = getRegistrationWindowError(event, category, nowMs);
   if (err?.code !== "registration_closed") return err;
-  if (payment.methodType !== "oxxo" && payment.methodType !== "spei") return err;
-  const startedMs = payment.startedAt ? new Date(payment.startedAt).getTime() : NaN;
+  const isAsync = payment.methodType === "oxxo" || payment.methodType === "spei";
+  const started = payment.payStartedAt ?? (isAsync ? payment.startedAt : null);
+  const startedMs = started ? new Date(started).getTime() : NaN;
   if (!Number.isFinite(startedMs)) return err;
   if (getRegistrationWindowError(event, category, startedMs)?.code === "registration_closed") {
     return err;

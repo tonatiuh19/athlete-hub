@@ -1,6 +1,14 @@
 import { createAsyncThunk, createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { CHECKOUT_ALREADY_PAID } from "@/store/slices/groupRegistrationCheckoutSlice";
 import { extractApiErrorMessage } from "@/utils/apiError";
+import i18n from "@/i18n";
+import {
+  reportStageClosed,
+  stageClosed,
+  type StageChange,
+  type StageReplacements,
+} from "@/store/stageClosed";
+import { stageChangeRow } from "@/utils/stageChange";
 import api, { athleteAuthHeaders } from "@/lib/api";
 import { shouldInvalidateCheckoutForDiscount } from "@/utils/registrationCheckoutDiscount";
 import type {
@@ -60,6 +68,12 @@ interface RegistrationCheckoutState {
   pendingCheckout: PendingCheckoutItem | null;
   loadingPendingCheckout: boolean;
   loadingMsiPlan: boolean;
+  /** Card / voucher confirmation running, or a voucher already issued: never swap the price now. */
+  paymentBusy: boolean;
+  /** The stage being paid closed; the wizard moves to the replacement and clears this. */
+  stageClosed: StageReplacements | null;
+  /** Old → new price the runner must accept before paying. */
+  stageChange: StageChange | null;
 }
 
 const initialState: RegistrationCheckoutState = {
@@ -96,6 +110,9 @@ const initialState: RegistrationCheckoutState = {
   pendingCheckout: null,
   loadingPendingCheckout: false,
   loadingMsiPlan: false,
+  paymentBusy: false,
+  stageClosed: null,
+  stageChange: null,
 };
 
 const athleteRequest = { headers: athleteAuthHeaders };
@@ -183,7 +200,7 @@ export const createRegistrationCheckout = createAsyncThunk<
     paymentMethod?: "card" | "oxxo" | "spei";
   },
   { rejectValue: string | { code?: string; message: string } }
->("registrationCheckout/createCheckout", async (payload, { rejectWithValue }) => {
+>("registrationCheckout/createCheckout", async (payload, { dispatch, rejectWithValue }) => {
   const post = (idempotencyKey: string) =>
     api.post<RegistrationCheckoutResponse>(
       `/events/${payload.slug}/register/checkout`,
@@ -216,6 +233,7 @@ export const createRegistrationCheckout = createAsyncThunk<
       return data;
     }
   } catch (e: unknown) {
+    reportStageClosed(dispatch, "single", e);
     const err = e as {
       response?: { status?: number; data?: { error?: string; code?: string } };
     };
@@ -245,7 +263,7 @@ export const applyCheckoutMsiPlan = createAsyncThunk<
     planMonths: 3 | 6 | 9 | null;
   },
   { rejectValue: string }
->("registrationCheckout/applyMsiPlan", async (payload, { rejectWithValue }) => {
+>("registrationCheckout/applyMsiPlan", async (payload, { dispatch, rejectWithValue }) => {
   try {
     const { data } = await api.post<RegistrationCheckoutResponse>(
       `/events/${payload.slug}/register/checkout/msi-plan`,
@@ -257,6 +275,7 @@ export const applyCheckoutMsiPlan = createAsyncThunk<
     );
     return data;
   } catch (e: unknown) {
+    reportStageClosed(dispatch, "single", e);
     const err = e as { response?: { data?: { error?: string } } };
     return rejectWithValue(
       err?.response?.data?.error || "Could not update installment plan",
@@ -273,7 +292,7 @@ export const applyCheckoutPaymentMethod = createAsyncThunk<
     paymentMethod: "card" | "oxxo" | "spei";
   },
   { rejectValue: string }
->("registrationCheckout/applyPaymentMethod", async (payload, { rejectWithValue }) => {
+>("registrationCheckout/applyPaymentMethod", async (payload, { dispatch, rejectWithValue }) => {
   try {
     const { data } = await api.post<RegistrationCheckoutResponse>(
       `/events/${payload.slug}/register/checkout/payment-method`,
@@ -285,8 +304,29 @@ export const applyCheckoutPaymentMethod = createAsyncThunk<
     );
     return data;
   } catch (e: unknown) {
+    reportStageClosed(dispatch, "single", e);
     const err = e as { response?: { data?: { error?: string } } };
     return rejectWithValue(err?.response?.data?.error || "Could not change payment method");
+  }
+});
+
+/** Runner pressed Pay: the server checks the price stage is still open before Stripe charges. */
+export const startCheckoutPayment = createAsyncThunk<
+  void,
+  { slug: string; paymentPublicUuid: string },
+  { rejectValue: string }
+>("registrationCheckout/startPayment", async (payload, { dispatch, rejectWithValue }) => {
+  try {
+    await api.post(
+      `/events/${payload.slug}/register/checkout/pay-start`,
+      { paymentPublicUuid: payload.paymentPublicUuid },
+      athleteRequest,
+    );
+  } catch (e: unknown) {
+    reportStageClosed(dispatch, "single", e);
+    return rejectWithValue(
+      extractApiErrorMessage(e, i18n.t("registrationWizard.stageChange.checkFailed")),
+    );
   }
 });
 
@@ -318,7 +358,7 @@ export const confirmRegistration = createAsyncThunk<
     paymentMethodId?: string;
   },
   { rejectValue: ConfirmRegistrationReject }
->("registrationCheckout/confirm", async (payload, { rejectWithValue }) => {
+>("registrationCheckout/confirm", async (payload, { dispatch, rejectWithValue }) => {
   try {
     const { data } = await api.post<RegistrationConfirmResponse>(
       `/events/${payload.slug}/register/confirm`,
@@ -331,6 +371,7 @@ export const confirmRegistration = createAsyncThunk<
     );
     return data;
   } catch (e: unknown) {
+    reportStageClosed(dispatch, "single", e);
     const err = e as {
       response?: {
         status?: number;
@@ -381,7 +422,7 @@ export const resumeRegistrationCheckout = createAsyncThunk<
     simulationToken?: string | null;
   },
   { rejectValue: string }
->("registrationCheckout/resume", async (payload, { rejectWithValue }) => {
+>("registrationCheckout/resume", async (payload, { dispatch, rejectWithValue }) => {
   try {
     const { data } = await api.post<RegistrationResumeResponse>(
       `/events/${payload.slug}/register/resume`,
@@ -394,6 +435,7 @@ export const resumeRegistrationCheckout = createAsyncThunk<
     );
     return data;
   } catch (e: unknown) {
+    reportStageClosed(dispatch, "single", e);
     const err = e as { response?: { data?: { error?: string } } };
     return rejectWithValue(err?.response?.data?.error || "Could not resume checkout");
   }
@@ -418,6 +460,9 @@ const slice = createSlice({
       state.open = true;
       state.eventSlug = action.payload.slug;
       state.simulationToken = action.payload.simulationToken ?? null;
+      state.paymentBusy = false;
+      state.stageClosed = null;
+      state.stageChange = null;
       state.category = action.payload.category;
       state.waitlistMode = action.payload.waitlistMode ?? false;
       state.waitlistClaimMode = action.payload.waitlistClaimMode ?? false;
@@ -529,6 +574,52 @@ const slice = createSlice({
         state.pending3dsClientSecret = null;
       }
     },
+    setPaymentBusy(state, action: PayloadAction<boolean>) {
+      state.paymentBusy = action.payload;
+    },
+    /** Move the open checkout to the stage on sale now. Typed answers and waivers are kept. */
+    applyStageChange(
+      state,
+      action: PayloadAction<{
+        from: EventCategory;
+        to: EventCategory;
+        waiverAcceptance: WaiverSignatureInput[] | null;
+        selectedExtras: RegistrationCheckoutState["selectedExtras"];
+        extraFieldAnswers: RegistrationCheckoutState["extraFieldAnswers"];
+        step: RegistrationWizardStep;
+      }>,
+    ) {
+      const { from, to, ...kept } = action.payload;
+      state.stageClosed = null;
+      state.stageChange = { rows: [stageChangeRow(String(to.id), from, to)], accepted: false };
+      state.category = to;
+      state.waitlistClaimMode = false;
+      state.waitlistEntryId = null;
+      state.waiverAcceptance = kept.waiverAcceptance;
+      state.selectedExtras = kept.selectedExtras;
+      state.extraFieldAnswers = kept.extraFieldAnswers;
+      state.checkout = null;
+      state.pendingCheckout = null;
+      state.discountPreview = null;
+      state.discountError = null;
+      state.paymentFailed = false;
+      state.failureMessage = null;
+      state.failureKind = null;
+      state.pending3dsClientSecret = null;
+      state.error = null;
+      state.step = kept.step;
+    },
+    /** The stage closed and nothing replaces it: back to the details with the reason. */
+    stageClosedWithoutReplacement(state, action: PayloadAction<string>) {
+      state.stageClosed = null;
+      state.checkout = null;
+      state.pendingCheckout = null;
+      state.pending3dsClientSecret = null;
+      state.error = action.payload;
+    },
+    acceptStageChange(state) {
+      if (state.stageChange) state.stageChange.accepted = true;
+    },
     setPaymentFailure(state, action: PayloadAction<string>) {
       state.paymentFailed = true;
       state.failureMessage = action.payload;
@@ -553,6 +644,10 @@ const slice = createSlice({
     },
   },
   extraReducers: (b) => {
+    b.addCase(stageClosed, (s, a) => {
+      if (a.payload.scope === "single" && s.open) s.stageClosed = a.payload.replacements;
+    });
+
     b.addCase(fetchPaymentConfig.pending, (s) => {
       s.loadingConfig = true;
     });
@@ -613,6 +708,7 @@ const slice = createSlice({
     });
     b.addCase(createRegistrationCheckout.rejected, (s, a) => {
       s.loadingCheckout = false;
+      if (s.stageClosed) return;
       const payload = a.payload;
       s.error =
         typeof payload === "string"
@@ -633,6 +729,7 @@ const slice = createSlice({
     });
     b.addCase(applyCheckoutMsiPlan.rejected, (s, a) => {
       s.loadingMsiPlan = false;
+      if (s.stageClosed) return;
       s.error = a.payload || "Could not update installment plan";
     });
 
@@ -649,6 +746,7 @@ const slice = createSlice({
     });
     b.addCase(applyCheckoutPaymentMethod.rejected, (s, a) => {
       s.loadingMsiPlan = false;
+      if (s.stageClosed) return;
       s.error = a.payload || "Could not change payment method";
     });
 
@@ -667,6 +765,7 @@ const slice = createSlice({
     });
     b.addCase(confirmRegistration.rejected, (s, a) => {
       s.loadingConfirm = false;
+      if (s.stageClosed) return;
       const payload = a.payload;
       if (payload?.requiresAction && payload.clientSecret) {
         s.pending3dsClientSecret = payload.clientSecret;
@@ -705,6 +804,7 @@ const slice = createSlice({
     });
     b.addCase(resumeRegistrationCheckout.rejected, (s, a) => {
       s.loadingResume = false;
+      if (s.stageClosed) return;
       s.error = a.payload || "Could not resume checkout";
     });
 
@@ -737,6 +837,10 @@ export const {
   setDiscountCodeInput,
   clearDiscountPreview,
   syncWizardCategory,
+  setPaymentBusy,
+  applyStageChange,
+  stageClosedWithoutReplacement,
+  acceptStageChange,
   setPaymentFailure,
   setAlreadyRegisteredResult,
   resetCheckoutSession,

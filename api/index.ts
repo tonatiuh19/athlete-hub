@@ -34,13 +34,18 @@ import { canOrganizerEditEvents } from "../shared/staffRoles.js";
 import {
   getPaidRegistrationWindowError,
   getRegistrationWindowError,
-  type RegistrationWindowRow,
 } from "../shared/eventLifecycle.js";
 import { isManagedParticipantEmail } from "../shared/participantIdentity.js";
 import { SUPPORT_EMAIL } from "../shared/siteLegal.js";
 import { loadOxxoVoucher } from "../server/oxxoVoucher.js";
 import { buildPaidUnregisteredAlertEmail, reconcilePaidPayments } from "../server/paymentReconciliation.js";
 import { tierAdjustedCategoryWindow } from "../server/priceTierWindow.js";
+import {
+  cancelClosedStagePayments,
+  closedStageFor,
+  startPaymentInStage,
+  type ClosedStage,
+} from "../server/salesStage.js";
 import {
   MARKETPLACE_AUTO_DEACTIVATE_SQL,
   maybeAutoDeactivateEvent,
@@ -4547,33 +4552,27 @@ async function waitForInFlightPaymentIntent(
   }
 }
 
-/** True when the event, or any category in this checkout, no longer sells. */
-async function checkoutSalesWindowClosed(
-  eventId: number,
-  meta: CheckoutPaymentMetadata,
-): Promise<boolean> {
-  const lineItems = (meta as { lineItems?: Array<{ categoryId: number }> }).lineItems ?? [];
-  const categoryIds = [
-    ...new Set([...lineItems.map((l) => Number(l.categoryId)), ...(lineItems.length ? [] : [Number(meta.categoryId)])]),
-  ].filter((id) => Number.isFinite(id) && id > 0);
-  if (categoryIds.length === 0) return false;
-  const [[event]] = await pool.query<RowDataPacket[]>(
-    `SELECT start_date, end_date, registration_opens_at, registration_closes_at
-     FROM events WHERE id = ? LIMIT 1`,
-    [eventId],
-  );
-  const [categories] = await pool.query<RowDataPacket[]>(
-    `SELECT id, registration_opens_at, registration_closes_at
-     FROM event_categories
-     WHERE event_id = ? AND id IN (${categoryIds.map(() => "?").join(", ")})`,
-    [eventId, ...categoryIds],
-  );
-  return categories.some((c) =>
-    getRegistrationWindowError(
-      (event ?? {}) as RegistrationWindowRow,
-      c as RegistrationWindowRow,
-    )?.code.startsWith("registration_closed"),
-  );
+/**
+ * Platform fee for a PaymentIntent amount change. Only charges sent to the organizer's connected
+ * account carry one; Stripe rejects it on platform charges (manual payout, simulations).
+ */
+async function applicationFeeUpdate(
+  stripe: Stripe,
+  paymentIntentId: string,
+  serviceFeeCents: number,
+): Promise<{ application_fee_amount?: number }> {
+  const pi = await stripe.paymentIntents.retrieve(paymentIntentId);
+  return pi.transfer_data?.destination ? { application_fee_amount: serviceFeeCents } : {};
+}
+
+/** 409 / 410 body for a checkout whose price stage closed; the wizard moves to the replacement. */
+function closedStageJson(req: Request, closed: ClosedStage) {
+  return {
+    ...apiErrorJson(req, closed.eventClosed ? "registration_closed" : "price_stage_closed"),
+    code: "registration_closed",
+    eventClosed: closed.eventClosed,
+    stageReplacements: closed.replacements,
+  };
 }
 
 async function buildCheckoutResponseForPayment(
@@ -4766,7 +4765,7 @@ async function buildCheckoutResponseForPayment(
 
   // Voucher already issued / charge in flight: always resumable. Anything still to be paid must
   // respect the sales window, or a closed stage ("Preventa") keeps selling at its old price.
-  if (!moneyInFlight && (await checkoutSalesWindowClosed(Number(pay.event_id), meta))) return null;
+  if (!moneyInFlight && (await closedStageFor(pool, Number(pay.event_id), meta))) return null;
 
   if (!clientSecret) {
     const stripeCustomerId = isSim
@@ -5827,7 +5826,7 @@ async function finalizeRegistrationInTransaction(
                   registration_closes_at:
                     (cat.registration_closes_at as string | null) ?? null,
                 }),
-                { methodType: pay.payment_method_type, startedAt: pay.created_at },
+                { methodType: pay.payment_method_type, startedAt: pay.created_at, payStartedAt: pay.pay_started_at },
               );
               if (groupWindowErr) {
                 return failFinalize(groupWindowErr.error);
@@ -5976,7 +5975,7 @@ async function finalizeRegistrationInTransaction(
               | string
               | null,
           }),
-          { methodType: pay.payment_method_type, startedAt: pay.created_at },
+          { methodType: pay.payment_method_type, startedAt: pay.created_at, payStartedAt: pay.pay_started_at },
         );
         if (windowErr) {
           return failFinalize(windowErr.error);
@@ -6236,6 +6235,8 @@ async function confirmRegistrationPayment(
   code?: string;
   requiresAction?: boolean;
   clientSecret?: string;
+  /** Refused before charging: the price stage closed. */
+  closedStage?: ClosedStage;
 }> {
   const [payRows] = await pool.query<RowDataPacket[]>(
     `SELECT p.id, p.registration_id, p.stripe_payment_intent_id, p.provider, p.status, p.amount_cents,
@@ -6272,6 +6273,23 @@ async function confirmRegistrationPayment(
       );
       return { success: true, registration: existing[0] };
     }
+  }
+
+  /** Free confirm / server-side charge: this request IS the Pay click. */
+  const refuseIfStageClosed = async () => {
+    const meta = parseCheckoutPaymentMetadata(
+      typeof pay.metadata_json === "string" ? JSON.parse(pay.metadata_json as string) : pay.metadata_json,
+    );
+    const closed = meta
+      ? await startPaymentInStage(pool, { id: Number(pay.id), eventId: Number(pay.event_id), meta })
+      : null;
+    return closed
+      ? { success: false, error: "Registration has closed", code: "registration_closed", closedStage: closed }
+      : null;
+  };
+  if (Number(pay.amount_cents) === 0) {
+    const refused = await refuseIfStageClosed();
+    if (refused) return refused;
   }
 
   if (pay.provider === "mock") {
@@ -6364,6 +6382,8 @@ async function confirmRegistrationPayment(
   let pi = await stripe.paymentIntents.retrieve(piId);
 
   if (pi.status !== "succeeded" && paymentMethodId) {
+    const refused = await refuseIfStageClosed();
+    if (refused) return refused;
     try {
       await stripe.paymentIntents.update(piId, {
         payment_method: paymentMethodId,
@@ -6644,14 +6664,14 @@ function buildApp() {
     }
     const stripe = getStripeClient();
     if (!stripe) return res.status(503).json({ error: "Stripe not configured" });
-    res.json({
-      ok: true,
-      ...(await reconcilePaidPayments({
-        pool,
-        stripe,
-        finalize: finalizeRegistrationAfterPayment,
-      })),
+    const reconciled = await reconcilePaidPayments({
+      pool,
+      stripe,
+      finalize: finalizeRegistrationAfterPayment,
     });
+    // After collecting what was paid: retire unpaid checkouts of stages that already closed.
+    const closedStages = await cancelClosedStagePayments({ pool, stripe });
+    res.json({ ok: true, ...reconciled, closedStages });
   });
   app.get("/api/cron/reconcile-payments", reconcilePaymentsCron);
   app.post("/api/cron/reconcile-payments", reconcilePaymentsCron);
@@ -10270,6 +10290,14 @@ function registerMarketplaceRoutes(app: express.Express) {
             .json({ error: groupWindowErr.error, code: groupWindowErr.code });
         }
 
+        // Before touching earlier attempts: a refused checkout must not cancel a pending payment.
+        const groupStageClosed = await closedStageFor(pool, Number(event.id), {
+          lineItems: lineItemsRaw,
+        });
+        if (groupStageClosed) {
+          return res.status(409).json(closedStageJson(req, groupStageClosed));
+        }
+
         const stale = await cancelStalePendingEventPayments(
           athleteId,
           event.id as number,
@@ -11108,6 +11136,12 @@ function registerMarketplaceRoutes(app: express.Express) {
         }
       }
 
+      // Before touching earlier attempts: a refused checkout must not cancel a pending payment.
+      const stageClosed = await closedStageFor(pool, Number(event.id), { categoryId });
+      if (stageClosed) {
+        return res.status(409).json(closedStageJson(req, stageClosed));
+      }
+
       const stale = await cancelStalePendingEventPayments(
         athleteId,
         event.id as number,
@@ -11712,17 +11746,12 @@ function registerMarketplaceRoutes(app: express.Express) {
               priorServiceFeeCents !== serviceFeeCents)
           ) {
             try {
-              await stripeClientForSimulation(
-                isSimulation,
-              )!.paymentIntents.update(
-                String(existingPay[0].stripe_payment_intent_id),
-                isSimulation
-                  ? { amount: totalCents }
-                  : {
-                      amount: totalCents,
-                      application_fee_amount: serviceFeeCents,
-                    },
-              );
+              const amountStripe = stripeClientForSimulation(isSimulation)!;
+              const amountPiId = String(existingPay[0].stripe_payment_intent_id);
+              await amountStripe.paymentIntents.update(amountPiId, {
+                amount: totalCents,
+                ...(await applicationFeeUpdate(amountStripe, amountPiId, serviceFeeCents)),
+              });
             } catch (err) {
               console.error(
                 "[checkout] payment intent amount update failed:",
@@ -12327,6 +12356,10 @@ function registerMarketplaceRoutes(app: express.Express) {
           code: "msi_group_unsupported",
         });
       }
+      const msiStageClosed = await closedStageFor(pool, Number(pay.event_id), meta);
+      if (msiStageClosed) {
+        return res.status(409).json(closedStageJson(req, msiStageClosed));
+      }
 
       const feePresentation: FeePresentation =
         meta.feePresentation === "absorb_all" ||
@@ -12414,14 +12447,12 @@ function registerMarketplaceRoutes(app: express.Express) {
         try {
           const updateParams: Stripe.PaymentIntentUpdateParams = {
             amount: totalCents,
+            ...(await applicationFeeUpdate(stripe, piId, serviceFeeCents)),
             payment_method_options: stripeInstallmentUpdateParams(planMonths),
             metadata: {
               msi_plan_months: planMonths == null ? "" : String(planMonths),
             },
           };
-          if (!isSimulation) {
-            updateParams.application_fee_amount = serviceFeeCents;
-          }
           await stripe.paymentIntents.update(piId, updateParams);
         } catch (err) {
           console.error(
@@ -12533,7 +12564,7 @@ function registerMarketplaceRoutes(app: express.Express) {
         const isSim = Number(pay.is_simulation) === 1;
         const stripe = stripeClientForSimulation(isSim);
         const piId = pay.stripe_payment_intent_id ? String(pay.stripe_payment_intent_id) : "";
-        const salesClosed = await checkoutSalesWindowClosed(Number(pay.event_id), meta);
+        const salesClosed = await closedStageFor(pool, Number(pay.event_id), meta);
         if (piId && stripe) {
           const pi = await stripe.paymentIntents.retrieve(piId);
           // A voucher / transfer reference was already issued — do not swap under the athlete.
@@ -12551,7 +12582,7 @@ function registerMarketplaceRoutes(app: express.Express) {
 
         // A new method means a new charge: never at the price of a stage that already closed.
         if (salesClosed) {
-          return res.status(409).json({ error: "Registration has closed", code: "registration_closed" });
+          return res.status(409).json(closedStageJson(req, salesClosed));
         }
 
         const feeContext = await feeContextFromCheckoutMeta(meta, "stripe", paymentMethod);
@@ -12629,6 +12660,39 @@ function registerMarketplaceRoutes(app: express.Express) {
     }),
   );
 
+  /**
+   * The runner pressed Pay. Called right before Stripe.js confirms (that call never reaches this
+   * server), so a form left open can't charge or issue a voucher at a price stage that closed.
+   */
+  app.post(
+    "/api/events/:slug/register/checkout/pay-start",
+    requireAthlete,
+    asyncHandler(async (req: AuthedRequest, res) => {
+      const paymentPublicUuid = String(req.body?.paymentPublicUuid || "").trim();
+      const [[pay]] = await pool.query<RowDataPacket[]>(
+        `SELECT p.id, p.event_id, p.status, p.metadata_json, e.slug
+         FROM payments p JOIN events e ON e.id = p.event_id
+         WHERE p.public_uuid = ? AND p.athlete_id = ? AND p.registration_id IS NULL LIMIT 1`,
+        [paymentPublicUuid, req.auth!.id],
+      );
+      const meta = pay
+        ? parseCheckoutPaymentMetadata(
+            typeof pay.metadata_json === "string" ? JSON.parse(pay.metadata_json) : pay.metadata_json,
+          )
+        : null;
+      if (!pay || !meta || String(pay.slug) !== String(req.params.slug)) {
+        return res.status(404).json(apiErrorJson(req, "payment_not_found"));
+      }
+      const closed = await startPaymentInStage(pool, {
+        id: Number(pay.id),
+        eventId: Number(pay.event_id),
+        meta,
+      });
+      if (closed) return res.status(409).json(closedStageJson(req, closed));
+      res.json({ ok: true });
+    }),
+  );
+
   /** Client reports the OXXO voucher / SPEI CLABE was issued — verified with Stripe, then holds the spot. */
   app.post(
     "/api/events/:slug/register/checkout/async-issued",
@@ -12685,6 +12749,18 @@ function registerMarketplaceRoutes(app: express.Express) {
         );
         return res.json({ success: confirmed.success, ...confirmed });
       }
+
+      const mpMeta = parseCheckoutPaymentMetadata(
+        typeof pay.metadata_json === "string" ? JSON.parse(pay.metadata_json) : pay.metadata_json,
+      );
+      const mpClosed = mpMeta
+        ? await startPaymentInStage(pool, {
+            id: Number(pay.id),
+            eventId: Number(pay.event_id),
+            meta: mpMeta,
+          })
+        : null;
+      if (mpClosed) return res.status(409).json(closedStageJson(req, mpClosed));
 
       try {
         const email =
@@ -12907,6 +12983,13 @@ function registerMarketplaceRoutes(app: express.Express) {
 
       const resumed = await buildCheckoutResponseForPayment(payUuid, athleteId);
       if (!resumed) {
+        const resumeMeta = parseCheckoutPaymentMetadata(
+          typeof pay.metadata_json === "string" ? JSON.parse(pay.metadata_json) : pay.metadata_json,
+        );
+        const resumeClosed = resumeMeta ? await closedStageFor(pool, eventId, resumeMeta) : null;
+        if (resumeClosed) {
+          return res.status(410).json({ status: "expired", ...closedStageJson(req, resumeClosed) });
+        }
         return res.status(410).json({
           status: "expired",
           ...apiErrorJson(req, "checkout_expired"),
@@ -12958,6 +13041,10 @@ function registerMarketplaceRoutes(app: express.Express) {
         paymentIntentId,
         paymentMethodId,
       );
+
+      if (result.closedStage) {
+        return res.status(409).json({ success: false, ...closedStageJson(req, result.closedStage) });
+      }
 
       if (!result.success || (!result.registration && !result.order)) {
         const errCode =
@@ -13756,31 +13843,49 @@ function registerAthleteRoutes(app: express.Express) {
       const eventSlug = req.query.eventSlug
         ? String(req.query.eventSlug)
         : null;
+      const voucherHeldSql = `EXISTS (SELECT 1 FROM payment_capacity_holds h
+                  WHERE h.payment_id = p.id AND h.expires_at > NOW()) AS voucher_open`;
+      // A paid group order never sets registration_id; it is not pending.
+      const notConfirmedOrderSql = `NOT EXISTS (SELECT 1 FROM registration_orders o
+                  WHERE o.payment_id = p.id AND o.status = 'confirmed')`;
       const sql = eventSlug
-        ? `SELECT p.public_uuid, p.amount_cents, p.currency, p.status, p.created_at,
-                  p.metadata_json, e.title AS event_title, e.slug AS event_slug
+        ? `SELECT p.public_uuid, p.amount_cents, p.currency, p.status, p.created_at, p.event_id,
+                  p.metadata_json, e.title AS event_title, e.slug AS event_slug, ${voucherHeldSql}
            FROM payments p
            JOIN events e ON e.id = p.event_id
            WHERE p.athlete_id = ? AND p.registration_id IS NULL
              AND p.status IN ('pending', 'processing', 'succeeded')
-             AND e.slug = ?
+             AND e.slug = ? AND ${notConfirmedOrderSql}
            ORDER BY p.created_at DESC LIMIT 1`
-        : `SELECT p.public_uuid, p.amount_cents, p.currency, p.status, p.created_at,
-                  p.metadata_json, e.title AS event_title, e.slug AS event_slug
+        : `SELECT p.public_uuid, p.amount_cents, p.currency, p.status, p.created_at, p.event_id,
+                  p.metadata_json, e.title AS event_title, e.slug AS event_slug, ${voucherHeldSql}
            FROM payments p
            JOIN events e ON e.id = p.event_id
            WHERE p.athlete_id = ? AND p.registration_id IS NULL
              AND p.status IN ('pending', 'processing', 'succeeded')
+             AND ${notConfirmedOrderSql}
            ORDER BY p.created_at DESC LIMIT 5`;
       const params = eventSlug ? [req.auth!.id, eventSlug] : [req.auth!.id];
       const [rows] = await pool.query<RowDataPacket[]>(sql, params);
-      const pending = rows.map((row) => {
+      const pending = [];
+      for (const row of rows) {
         const meta = parseCheckoutPaymentMetadata(
           typeof row.metadata_json === "string"
             ? JSON.parse(row.metadata_json as string)
             : row.metadata_json,
         );
-        return {
+        // Unpaid at a price stage that closed: there is nothing left to complete. An issued
+        // voucher (spot held) stays payable, so it is still shown.
+        if (
+          // Free orders are stored as succeeded before they are confirmed: nothing was paid.
+          (row.status !== "succeeded" || Number(row.amount_cents) === 0) &&
+          !Number(row.voucher_open) &&
+          meta &&
+          (await closedStageFor(pool, Number(row.event_id), meta))
+        ) {
+          continue;
+        }
+        pending.push({
           public_uuid: row.public_uuid,
           amount_cents: row.amount_cents,
           currency: row.currency,
@@ -13790,8 +13895,8 @@ function registerAthleteRoutes(app: express.Express) {
           event_slug: row.event_slug,
           category_name: meta?.categoryName ?? null,
           category_id: meta?.categoryId ?? null,
-        };
-      });
+        });
+      }
       res.json({ pending });
     },
   );

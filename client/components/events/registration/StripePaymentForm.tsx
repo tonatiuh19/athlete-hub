@@ -34,14 +34,13 @@ function isRecoverableInline(error: StripeError): boolean {
 /**
  * confirmPayment always opens Stripe's voucher pop-up (with the account holder's name). Confirming
  * the OXXO method directly with handleActions: false issues the same voucher and lets us draw it.
+ * `elements.submit()` must have run already.
  */
 async function confirmOxxoWithoutPopup(
   stripe: Stripe,
   elements: StripeElements,
   clientSecret: string,
 ): Promise<{ error?: StripeError; paymentIntent?: PaymentIntent }> {
-  const submitted = await elements.submit();
-  if (submitted.error) return { error: submitted.error as StripeError };
   const created = await stripe.createPaymentMethod({ elements });
   if (created.error) return { error: created.error };
   return stripe.confirmOxxoPayment(
@@ -69,6 +68,13 @@ interface StripePaymentFormProps {
   serverConfirm?: boolean;
   /** Method the PaymentIntent is locked to. "oxxo" shows Triboo's own voucher, not Stripe's. */
   method?: "card" | "oxxo" | "spei";
+  /**
+   * Runs after the form validates and right before Stripe charges / issues the voucher. Resolve
+   * false to stop: the caller already explains why (e.g. the price stage closed).
+   */
+  onBeforeCharge?: () => Promise<boolean>;
+  /** True from the Pay click until Stripe answers (including the bank's verification). */
+  onBusyChange?: (busy: boolean) => void;
 }
 
 export interface AsyncPaymentPendingInfo {
@@ -90,6 +96,8 @@ function PaymentFormInner({
   onAsyncPending,
   serverConfirm = false,
   method,
+  onBeforeCharge,
+  onBusyChange,
   clientSecret,
 }: StripePaymentFormProps & { clientSecret: string }) {
   const { t } = useTranslation();
@@ -141,6 +149,12 @@ function PaymentFormInner({
   const showNewCardForm = !hasSavedCards || useNewCard;
   const needsAction = Boolean(activeActionSecret && actionStripe);
 
+  const working = processing || Boolean(activeActionSecret);
+  useEffect(() => {
+    onBusyChange?.(working);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [working]);
+
   // Switching saved ↔ new card remounts the Payment Element: start from an empty state.
   useEffect(() => {
     setElementReady(false);
@@ -189,6 +203,17 @@ function PaymentFormInner({
       return;
     }
     setProcessing(true);
+    // submit() first and synchronously: Apple Pay / Google Pay only open from the click itself.
+    const submitted = await elements.submit();
+    if (submitted.error) {
+      setProcessing(false);
+      setInlineError(submitted.error.message || t("registrationWizard.payment.failed"));
+      return;
+    }
+    if (onBeforeCharge && !(await onBeforeCharge())) {
+      setProcessing(false);
+      return;
+    }
     const { error, paymentIntent } =
       method === "oxxo"
         ? await confirmOxxoWithoutPopup(stripe, elements, clientSecret)

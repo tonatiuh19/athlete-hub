@@ -4934,6 +4934,14 @@
     }
   },
   "registrationWizard": {
+    "stageChange": {
+      "title": "{{stage}} terminó",
+      "body": "Tus datos están guardados. Este es el precio vigente:",
+      "accept": "Aceptar el nuevo precio",
+      "accepted": "Nuevo precio aceptado",
+      "none": "Esta etapa de precio terminó y por ahora no hay otra a la venta para esta distancia.",
+      "checkFailed": "No pudimos verificar el precio. Revisa tu conexión e inténtalo de nuevo."
+    },
     "title": "Inscripción al evento",
     "claimTitle": "Reclama tu cupo",
     "close": "Cerrar",
@@ -5274,6 +5282,8 @@
       "checkoutOutdated": "Esta sesión de pago está desactualizada. Empieza de nuevo.",
       "finalizeInProgress": "Recibimos tu pago y estamos terminando tu inscripción. Intenta de nuevo en un momento.",
       "checkoutExpired": "La sesión de pago expiró — empieza de nuevo",
+      "priceStageClosed": "Esta etapa de precio terminó. Revisa el precio vigente para continuar.",
+      "registrationClosed": "Las inscripciones ya cerraron",
       "sponsorNotFound": "Patrocinador no encontrado",
       "resultNotFound": "Resultado no encontrado",
       "orderNotFound": "Pedido no encontrado",

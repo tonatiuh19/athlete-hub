@@ -66,6 +66,14 @@ export const PAID_ATHLETE_KEYS = [
   "group",
   "apiCard",
   "race",
+  "stageCardDesktop",
+  "stageCardMobile",
+  "stageOxxo",
+  "stageLate",
+  "stageTimer",
+  "stageGroup",
+  "stageApi",
+  "stageVoucher",
 ] as const;
 export type PaidAthleteKey = (typeof PAID_ATHLETE_KEYS)[number];
 

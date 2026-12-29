@@ -128,6 +128,15 @@ export const fetchEventDetail = createAsyncThunk(
   },
 );
 
+/** Same data without the page's loading state (that would unmount an open checkout). */
+export const refreshEventDetail = createAsyncThunk(
+  "marketplace/eventDetailRefresh",
+  async (slug: string) => {
+    const { data } = await api.get(`/events/${slug}`);
+    return data as EventDetailResponse;
+  },
+);
+
 /**
  * Sends the browser's ad cookie ids (no personal data) for a started checkout, so the server
  * can report the Purchase to the organizer's Meta / TikTok even when it completes later (OXXO).
@@ -241,6 +250,9 @@ const marketplaceSlice = createSlice({
       if (s.detailRequestSlug !== a.meta.arg) return;
       s.loadingDetail = false;
       s.eventDetail = a.payload;
+    });
+    b.addCase(refreshEventDetail.fulfilled, (s, a) => {
+      if (s.eventDetail?.event.slug === a.meta.arg) s.eventDetail = a.payload;
     });
     b.addCase(fetchEventDetail.rejected, (s, a) => {
       if (s.detailRequestSlug !== a.meta.arg) return;

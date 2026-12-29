@@ -157,7 +157,7 @@ export function classifyInsightsField(f: { field_key: string; label: string }): 
 /** Processor failure code → plain reason. null = the runner only switched method or restarted. */
 export function declineReason(code: string | null): DeclineReason | null {
   const c = String(code ?? "");
-  if (/^superseded/.test(c)) return null;
+  if (/^superseded|^stage_closed/.test(c)) return null;
   if (/insufficient_funds/.test(c)) return "funds";
   if (/expired_card/.test(c)) return "expired_card";
   if (/cvc|incorrect_number|invalid_number|expiry/.test(c)) return "wrong_data";

@@ -1339,6 +1339,7 @@ CREATE TABLE `payments` (
   `processor_fee_cents` int unsigned DEFAULT NULL COMMENT 'v2: expected processor fee before IVA',
   `processor_fee_iva_cents` int unsigned DEFAULT NULL COMMENT 'v2: IVA on processor fee',
   `processor_fee_actual_cents` int DEFAULT NULL COMMENT 'Actual processor fee reported by provider (reconciliation)',
+  `pay_started_at` datetime DEFAULT NULL COMMENT 'Runner pressed Pay while the price stage was open (UTC)',
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   `is_simulation` tinyint(1) NOT NULL DEFAULT '0',

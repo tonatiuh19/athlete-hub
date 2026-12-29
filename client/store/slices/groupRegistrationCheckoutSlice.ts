@@ -2,6 +2,12 @@ import { createAsyncThunk, createSlice, type PayloadAction } from "@reduxjs/tool
 import i18n from "@/i18n";
 import { extractApiErrorMessage } from "@/utils/apiError";
 import api, { athleteAuthHeaders } from "@/lib/api";
+import {
+  reportStageClosed,
+  stageClosed,
+  type StageChange,
+  type StageReplacements,
+} from "@/store/stageClosed";
 import type {
   ConfirmRegistrationReject,
   DiscountValidateResponse,
@@ -52,6 +58,10 @@ interface GroupRegistrationCheckoutState {
   /** Runner the last checkout error is about (server `lineId`) — review offers to fix it. */
   errorLineId: string | null;
   pending3dsClientSecret: string | null;
+  /** Same three fields as the single wizard (registrationCheckoutSlice). */
+  paymentBusy: boolean;
+  stageClosed: StageReplacements | null;
+  stageChange: StageChange | null;
 }
 
 const initialState: GroupRegistrationCheckoutState = {
@@ -77,6 +87,9 @@ const initialState: GroupRegistrationCheckoutState = {
   error: null,
   errorLineId: null,
   pending3dsClientSecret: null,
+  paymentBusy: false,
+  stageClosed: null,
+  stageChange: null,
 };
 
 const athleteRequest = { headers: athleteAuthHeaders };
@@ -126,7 +139,7 @@ export const createGroupRegistrationCheckout = createAsyncThunk<
     simulationToken?: string | null;
   },
   { rejectValue: string | { code?: string; message: string; lineId?: string } }
->("groupRegistration/createCheckout", async (payload, { rejectWithValue }) => {
+>("groupRegistration/createCheckout", async (payload, { dispatch, rejectWithValue }) => {
   const post = (idempotencyKey: string) =>
     api.post<RegistrationCheckoutResponse>(
       `/events/${payload.slug}/register/checkout`,
@@ -152,6 +165,7 @@ export const createGroupRegistrationCheckout = createAsyncThunk<
       return data;
     }
   } catch (e: unknown) {
+    reportStageClosed(dispatch, "group", e);
     const err = e as {
       response?: {
         status?: number;
@@ -184,7 +198,7 @@ export const applyGroupCheckoutPaymentMethod = createAsyncThunk<
   RegistrationCheckoutResponse,
   { slug: string; paymentPublicUuid: string; paymentMethod: "card" | "oxxo" | "spei" },
   { rejectValue: string }
->("groupRegistration/applyPaymentMethod", async (payload, { rejectWithValue }) => {
+>("groupRegistration/applyPaymentMethod", async (payload, { dispatch, rejectWithValue }) => {
   try {
     const { data } = await api.post<RegistrationCheckoutResponse>(
       `/events/${payload.slug}/register/checkout/payment-method`,
@@ -193,8 +207,29 @@ export const applyGroupCheckoutPaymentMethod = createAsyncThunk<
     );
     return data;
   } catch (e: unknown) {
+    reportStageClosed(dispatch, "group", e);
     return rejectWithValue(
       extractApiErrorMessage(e, i18n.t("registrationWizard.checkout.genericError")),
+    );
+  }
+});
+
+/** Buyer pressed Pay: the server checks every price stage is still open before Stripe charges. */
+export const startGroupCheckoutPayment = createAsyncThunk<
+  void,
+  { slug: string; paymentPublicUuid: string },
+  { rejectValue: string }
+>("groupRegistration/startPayment", async (payload, { dispatch, rejectWithValue }) => {
+  try {
+    await api.post(
+      `/events/${payload.slug}/register/checkout/pay-start`,
+      { paymentPublicUuid: payload.paymentPublicUuid },
+      athleteRequest,
+    );
+  } catch (e: unknown) {
+    reportStageClosed(dispatch, "group", e);
+    return rejectWithValue(
+      extractApiErrorMessage(e, i18n.t("registrationWizard.stageChange.checkFailed")),
     );
   }
 });
@@ -226,7 +261,7 @@ export const confirmGroupRegistration = createAsyncThunk<
     paymentMethodId?: string;
   },
   { rejectValue: ConfirmRegistrationReject }
->("groupRegistration/confirm", async (payload, { rejectWithValue }) => {
+>("groupRegistration/confirm", async (payload, { dispatch, rejectWithValue }) => {
   try {
     const { data } = await api.post<RegistrationConfirmResponse>(
       `/events/${payload.slug}/register/confirm`,
@@ -239,6 +274,7 @@ export const confirmGroupRegistration = createAsyncThunk<
     );
     return data;
   } catch (e: unknown) {
+    reportStageClosed(dispatch, "group", e);
     const err = e as { response?: { data?: ConfirmRegistrationReject } };
     return rejectWithValue(
       err?.response?.data ?? { message: "Confirmation failed" },
@@ -324,6 +360,47 @@ const slice = createSlice({
         state.participants[idx].waiverSignatures = action.payload;
       }
     },
+    setGroupPaymentBusy(state, action: PayloadAction<boolean>) {
+      state.paymentBusy = action.payload;
+    },
+    /** Move every affected runner to the stage on sale now and go back to the review. */
+    applyGroupStageChange(
+      state,
+      action: PayloadAction<{
+        rows: StageChange["rows"];
+        participants: GroupParticipantDraft[];
+        /** Runner who must sign a waiver that only the new stage has, if any. */
+        unsignedIndex: number;
+      }>,
+    ) {
+      state.stageClosed = null;
+      state.stageChange = { rows: action.payload.rows, accepted: false };
+      state.participants = action.payload.participants;
+      state.checkout = null;
+      state.discountPreview = null;
+      state.discountError = null;
+      state.paymentFailed = false;
+      state.failureMessage = null;
+      state.pending3dsClientSecret = null;
+      state.error = null;
+      state.errorLineId = null;
+      if (action.payload.unsignedIndex >= 0) {
+        state.currentParticipantIndex = action.payload.unsignedIndex;
+        state.step = "participant";
+      } else if (state.step === "checkout" || state.step === "result") {
+        state.step = "review";
+      }
+    },
+    groupStageClosedWithoutReplacement(state, action: PayloadAction<string>) {
+      state.stageClosed = null;
+      state.checkout = null;
+      state.pending3dsClientSecret = null;
+      if (state.step === "checkout") state.step = "review";
+      state.error = action.payload;
+    },
+    acceptGroupStageChange(state) {
+      if (state.stageChange) state.stageChange.accepted = true;
+    },
     setGroupCheckoutError(state, action: PayloadAction<string | null>) {
       state.error = action.payload;
     },
@@ -332,6 +409,9 @@ const slice = createSlice({
     },
   },
   extraReducers: (b) => {
+    b.addCase(stageClosed, (s, a) => {
+      if (a.payload.scope === "group" && s.open) s.stageClosed = a.payload.replacements;
+    });
     b.addCase(validateGroupDiscountCode.pending, (s) => {
       s.loadingDiscount = true;
       s.discountError = null;
@@ -356,6 +436,7 @@ const slice = createSlice({
     });
     b.addCase(applyGroupCheckoutPaymentMethod.rejected, (s, a) => {
       s.loadingCheckout = false;
+      if (s.stageClosed) return;
       s.error = a.payload ?? "Could not change payment method";
     });
     b.addCase(createGroupRegistrationCheckout.pending, (s) => {
@@ -370,6 +451,7 @@ const slice = createSlice({
     });
     b.addCase(createGroupRegistrationCheckout.rejected, (s, a) => {
       s.loadingCheckout = false;
+      if (s.stageClosed) return;
       const p = a.payload;
       s.error = typeof p === "string" ? p : p?.message ?? "Checkout failed";
       s.errorLineId = typeof p === "object" && p?.lineId ? p.lineId : null;
@@ -390,6 +472,7 @@ const slice = createSlice({
     });
     b.addCase(confirmGroupRegistration.rejected, (s, a) => {
       s.loadingConfirm = false;
+      if (s.stageClosed) return;
       const p = a.payload;
       s.paymentFailed = true;
       s.failureMessage = p?.message ?? "Payment failed";
@@ -411,6 +494,10 @@ export const {
   updateCurrentParticipant,
   setGroupDiscountCode,
   setGroupWaiverForCurrent,
+  setGroupPaymentBusy,
+  applyGroupStageChange,
+  groupStageClosedWithoutReplacement,
+  acceptGroupStageChange,
   setGroupCheckoutError,
   clearGroupPending3ds,
 } = slice.actions;

@@ -141,6 +141,12 @@ describe("getPaidRegistrationWindowError (money already received)", () => {
     expect(code({ methodType: "card", startedAt: inWindow })).toBe("registration_closed");
     expect(code({ methodType: "oxxo", startedAt: null })).toBe("registration_closed");
   });
+  it("honours any payment whose Pay click the server recorded in time (slow bank approval)", () => {
+    const code = (payStartedAt: string) =>
+      getPaidRegistrationWindowError(event, preventa, { methodType: "card", startedAt: inWindow, payStartedAt }, paidMs)?.code;
+    expect(code("2026-12-22T04:59:58Z")).toBeUndefined();
+    expect(code("2026-12-22T05:00:01Z")).toBe("registration_closed");
+  });
   it("still rejects when the event already took place", () => {
     expect(
       getPaidRegistrationWindowError(event, preventa, { methodType: "oxxo", startedAt: inWindow }, Date.parse("2027-03-20T00:00:00Z"))?.code,

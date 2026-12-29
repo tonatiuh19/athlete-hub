@@ -204,6 +204,22 @@ export function collapsePriceTiers<T extends PriceTierCategory>(
   return out;
 }
 
+/**
+ * The stage now on sale for the same distance as `categoryId` ("12K · Preventa" closed →
+ * "12K · Regular"). Null for ungrouped categories, when it is still this one, or in a gap.
+ */
+export function currentStageOf<T extends PriceTierCategory>(
+  categoryId: number,
+  categories: T[],
+  nowMs: number = Date.now(),
+): T | null {
+  const item = collapsePriceTiers(categories, nowMs).find((i) =>
+    i.tiers?.some((t) => Number(t.category.id) === Number(categoryId)),
+  );
+  if (!item || Number(item.category.id) === Number(categoryId)) return null;
+  return priceTierItemStatus(item, nowMs) === "open" ? item.category : null;
+}
+
 /** What athletes can see right now: one category per price group + every ungrouped one. */
 export function athleteVisibleCategories<T extends PriceTierCategory>(
   categories: T[],

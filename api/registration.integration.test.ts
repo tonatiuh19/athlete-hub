@@ -337,6 +337,42 @@ describe("HTTP smoke: resume & pending checkout", () => {
     expect(db.payments[0].registration_id).toBeNull();
   });
 
+  it("pay-start records an in-time Pay, then refuses once the stage closed and hides the checkout", async () => {
+    const { app, authHeader, db } = await mountRegistrationScenario(seeds.freeOpen());
+    const checkout = await request(app)
+      .post(`/api/events/${SCENARIO.slug}/register/checkout`)
+      .set("Authorization", authHeader)
+      .send({ categoryId: SCENARIO.categoryId, fieldValues: { shirt_size: "M" }, idempotencyKey: "idem-pay-start" });
+    const paymentPublicUuid = checkout.body.paymentPublicUuid;
+    const payStart = () =>
+      request(app)
+        .post(`/api/events/${SCENARIO.slug}/register/checkout/pay-start`)
+        .set("Authorization", authHeader)
+        .send({ paymentPublicUuid });
+
+    expect((await payStart()).status).toBe(200);
+    expect((db.payments[0] as Record<string, unknown>).pay_started_at).toBeInstanceOf(Date);
+
+    db.category.registration_closes_at = new Date(Date.now() - 60_000).toISOString() as never;
+    const refused = await payStart();
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({
+      code: "registration_closed",
+      eventClosed: false,
+      stageReplacements: { [SCENARIO.categoryId]: null },
+    });
+    const confirm = await request(app)
+      .post(`/api/events/${SCENARIO.slug}/register/confirm`)
+      .set("Authorization", authHeader)
+      .send({ paymentPublicUuid });
+    expect(confirm.status).toBe(409);
+    expect(db.registrations).toHaveLength(0);
+    const pending = await request(app)
+      .get(`/api/athlete/pending-checkout?eventSlug=${SCENARIO.slug}`)
+      .set("Authorization", authHeader);
+    expect(pending.body.pending).toHaveLength(0);
+  });
+
   it("POST resume on $0 mock returns checkout (no auto-confirm)", async () => {
     const { app, authHeader, db } = await mountRegistrationScenario(seeds.freeOpen());
 

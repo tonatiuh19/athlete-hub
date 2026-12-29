@@ -100,7 +100,7 @@ paths:
         - bearerAuth: []
       responses:
         "200":
-          description: "`{ ok, checked, recovered, failed }`"
+          description: "`{ ok, checked, recovered, failed, closedStages: { checked, canceled } }`. closedStages = unpaid checkouts canceled because their price stage closed (never paid ones, issued vouchers, or a Pay pressed in the last 60 minutes)."
         "401":
           description: Missing or wrong CRON_SECRET
         "503":
@@ -1906,6 +1906,58 @@ paths:
           description: Voucher
         "404":
           description: Unknown id or not an OXXO payment
+  /events/{slug}/register/checkout/pay-start:
+    post:
+      tags: [Marketplace]
+      summary: The runner pressed Pay — checks the price stage and records the moment
+      description: |
+        Call right before Stripe.js confirms. While the stage is open it saves
+        payments.pay_started_at, so a bank approval that arrives after the stage closes still
+        registers the runner at that price. Once closed it refuses, and nothing is charged.
+        The same 409 body is returned by /register/checkout, /register/checkout/payment-method,
+        /register/checkout/msi-plan, the Mercado Pago pay endpoint and /register/confirm;
+        /register/resume returns it with 410 and `status: expired`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [paymentPublicUuid]
+              properties:
+                paymentPublicUuid: { type: string }
+      responses:
+        "200":
+          description: Stage open; go ahead and charge
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+        "404": { description: Payment not found }
+        "409":
+          description: The price stage (or the whole registration) closed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { type: string }
+                  code: { type: string, enum: [registration_closed] }
+                  eventClosed: { type: boolean }
+                  stageReplacements:
+                    type: object
+                    description: Closed category id → category on sale now for the same distance (null = none)
+                    additionalProperties: { type: integer, nullable: true }
+
   /events/{slug}/register/checkout/async-issued:
     post:
       tags: [Marketplace]
