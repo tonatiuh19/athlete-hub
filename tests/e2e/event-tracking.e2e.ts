@@ -16,6 +16,7 @@
  *   UI   checkout (group wizard, free): InitiateCheckout + CompleteRegistration with dedup ids.
  * afterAll clears the settings so other specs never load trackers.
  */
+import { pickBirthDate } from "./support/pickers";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { closeDb, queryRows } from "./support/db";
 import { loadState, signInAs } from "./support/state";
@@ -434,8 +435,7 @@ test.describe.serial("public event page", () => {
     await dialog.getByRole("button", { name: "Continuar", exact: true }).click();
     await dialog.locator("[id$='-first-name']").first().fill("Pixelia");
     await dialog.locator("[id$='-last-name']").first().fill(last);
-    await dialog.locator("[id$='-dob']").first().click();
-    await page.getByRole("gridcell").getByRole("button", { name: /\b15\b/ }).first().click();
+    await pickBirthDate(page, dialog.locator("[id$='-dob']").first(), "1998-06-15");
     await dialog.getByRole("radio", { name: "Femenino" }).or(dialog.getByRole("button", { name: "Femenino", exact: true })).first().click();
     await dialog.getByRole("checkbox", { name: /Yo administro su inscripción/ }).click();
     await dialog.getByRole("combobox").last().click();

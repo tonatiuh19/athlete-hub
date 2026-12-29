@@ -12,6 +12,7 @@
  *     internal address ("Administrado por el comprador").
  * Managed runners' last names carry E2E<runId> so teardown sweeps them.
  */
+import { pickBirthDate } from "./support/pickers";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import type { RowDataPacket } from "mysql2/promise";
 import { closeDb, queryRows } from "./support/db";
@@ -73,16 +74,6 @@ async function pickCategory(page: Page, dialog: Locator) {
   await page.getByRole("option", { name: /^10K · Regular/ }).click();
 }
 
-async function pickBirthDate(page: Page, dialog: Locator, year?: string) {
-  await dialog.locator("[id$='-dob']").first().click();
-  if (year) {
-    // Calendar caption dropdowns (month, year) — native selects.
-    const selects = page.locator("select").filter({ visible: true });
-    await selects.last().selectOption(year);
-  }
-  await page.getByRole("gridcell").getByRole("button", { name: /\b15\b/ }).first().click();
-}
-
 async function fillGuest(
   page: Page,
   dialog: Locator,
@@ -91,7 +82,7 @@ async function fillGuest(
   await dialog.locator("[id$='-first-name']").first().fill(g.first);
   await dialog.locator("[id$='-last-name']").first().fill(g.last);
   await dialog.locator("[id$='-email']").first().fill(g.email);
-  await pickBirthDate(page, dialog, g.year);
+  await pickBirthDate(page, dialog.locator("[id$='-dob']").first(), `${g.year ?? "1998"}-06-15`);
   await dialog.getByRole("radio", { name: g.gender ?? "Masculino" }).or(dialog.getByRole("button", { name: g.gender ?? "Masculino", exact: true })).first().click();
   await pickCategory(page, dialog);
 }
@@ -185,7 +176,7 @@ test.describe.serial("athlete wizard", () => {
     const dialog = await openGroupWizard(page);
     await dialog.locator("[id$='-first-name']").first().fill("Hijo");
     await dialog.locator("[id$='-last-name']").first().fill(last);
-    await pickBirthDate(page, dialog, "2012");
+    await pickBirthDate(page, dialog.locator("[id$='-dob']").first(), "2012-06-15");
     await dialog.getByRole("radio", { name: "Masculino" }).or(dialog.getByRole("button", { name: "Masculino", exact: true })).first().click();
     const managed = dialog.getByRole("checkbox", { name: /Yo administro su inscripción/ });
     await expect(managed).toBeChecked();
@@ -334,7 +325,7 @@ test.describe("staff 'Agregar inscripción'", () => {
     await dialog.getByRole("checkbox", { name: "Crear atleta invitado" }).click();
     await dialog.locator("#manual-guest-first").fill("Staff");
     await dialog.locator("#manual-guest-last").fill(last);
-    await dialog.locator("#manual-guest-dob").fill("1991-03-03");
+    await pickBirthDate(page, dialog.locator("#manual-guest-dob"), "1991-03-03");
     await dialog.getByRole("radio", { name: "Masculino" }).or(dialog.getByRole("button", { name: "Masculino", exact: true })).first().click();
     await dialog.locator("#manual-purchaser-email").fill(buyer.email);
     await dialog.locator("#category").click();
@@ -382,7 +373,7 @@ test.describe("staff 'Agregar inscripción'", () => {
     await dialog.getByRole("checkbox", { name: "Crear atleta invitado" }).click();
     await dialog.locator("#manual-guest-first").fill("Claudia");
     await dialog.locator("#manual-guest-last").fill(`Error ${tag}`);
-    await dialog.locator("#manual-guest-dob").fill("1981-09-25");
+    await pickBirthDate(page, dialog.locator("#manual-guest-dob"), "1981-09-25");
     await dialog.getByRole("radio", { name: "Femenino" }).or(dialog.getByRole("button", { name: "Femenino", exact: true })).first().click();
     await dialog.locator("#manual-purchaser-email").fill(buyer.email);
     await dialog.locator("#category").click();

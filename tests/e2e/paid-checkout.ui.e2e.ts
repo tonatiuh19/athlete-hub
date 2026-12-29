@@ -5,6 +5,7 @@
  *   OXXO paid / expired via Stripe's test emails · OXXO hidden above MX$10,000 · no SPEI
  *   sold-out tier handover charges the next tier's price
  */
+import { pickBirthDate } from "./support/pickers";
 import { expect, test } from "@playwright/test";
 import { closeDb, queryRows } from "./support/db";
 import {
@@ -287,9 +288,7 @@ test("group order: OXXO voucher is Triboo's and names what was bought", async ({
   await dialog.locator("[id$='-first-name']").first().fill("Grupo");
   await dialog.locator("[id$='-last-name']").first().fill(`E2E${state.runId}`);
   await dialog.locator("[id$='-email']").first().fill(`e2e-${state.runId}-oxxo-group@test.local`);
-  await dialog.locator("[id$='-dob']").first().click();
-  await page.locator("select").filter({ visible: true }).last().selectOption("1990");
-  await page.getByRole("gridcell").getByRole("button", { name: /\b15\b/ }).first().click();
+  await pickBirthDate(page, dialog.locator("[id$='-dob']").first(), "1990-06-15");
   await dialog.getByRole("radio", { name: "Masculino" }).or(dialog.getByRole("button", { name: "Masculino", exact: true })).first().click();
   await dialog.getByRole("combobox").last().click();
   await page.getByRole("option", { name: /^10K · Regular/ }).click();

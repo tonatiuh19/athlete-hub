@@ -6,6 +6,7 @@
  * known code (tests/e2e/support/auth.ts). Each test gets its own client IP for the auth rate
  * limiter. Real-Clerk scenarios live in athlete-auth.clerk.e2e.ts (E2E_CLERK=1, dev keys only).
  */
+import { pickBirthDate } from "./support/pickers";
 import { expect, test, type Page } from "@playwright/test";
 import {
   KNOWN_OTP,
@@ -80,9 +81,7 @@ test.describe("athlete login · email code", () => {
 
     await page.locator("#athlete-first-name").fill("Nueva");
     await page.locator("#athlete-last-name").fill("Atleta");
-    await page.locator("#athlete-register-dob").click();
-    const day = page.getByRole("gridcell").getByRole("button", { name: /\b15\b/ }).first();
-    await day.click();
+    await pickBirthDate(page, page.locator("#athlete-register-dob"), "1985-03-15");
     await expect(page.locator("#athlete-register-dob")).not.toContainText("Selecciona");
     await page.getByRole("combobox").filter({ hasText: "Selecciona género" }).click();
     await page.getByRole("option", { name: "Femenino" }).click();
@@ -109,8 +108,7 @@ test.describe("athlete login · email code", () => {
     await expect(page).toHaveURL(/\/portal\/complete-profile/);
     await expect(page.getByRole("heading", { name: "Completa tu perfil de atleta" }).first()).toBeVisible();
 
-    await page.locator("[id$='-dob']").first().click();
-    await page.getByRole("gridcell").getByRole("button", { name: /\b15\b/ }).first().click();
+    await pickBirthDate(page, page.locator("[id$='-dob']").first(), "1990-06-15");
     await page.getByRole("combobox").filter({ hasText: "Selecciona género" }).click();
     await page.getByRole("option", { name: "Masculino" }).click();
     await page.getByRole("button", { name: "Guardar y continuar" }).click();

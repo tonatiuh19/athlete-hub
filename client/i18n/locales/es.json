@@ -28,6 +28,13 @@
       "placeholder": "Elige una fecha",
       "birthPlaceholder": "Selecciona tu fecha de nacimiento",
       "pickDate": "Elige una fecha",
+      "pickYear": "Elige el año",
+      "pickMonth": "Elige el mes",
+      "pickDay": "Elige el día",
+      "previousMonth": "Mes anterior",
+      "nextMonth": "Mes siguiente",
+      "changeMonth": "{{month}}, cambiar mes",
+      "changeYear": "{{year}}, cambiar año",
       "clear": "Limpiar"
     },
     "dateTimePicker": {

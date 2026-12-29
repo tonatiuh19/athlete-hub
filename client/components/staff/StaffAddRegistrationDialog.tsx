@@ -12,6 +12,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import DatePickerField from "@/components/ui/date-picker-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -272,7 +273,15 @@ export default function StaffAddRegistrationDialog({
               </div>
               <div className="space-y-2">
                 <Label htmlFor="manual-guest-dob">{t("staffPortal.registrations.guestDob")}</Label>
-                <Input id="manual-guest-dob" type="date" {...formik.getFieldProps("guest_date_of_birth")} />
+                <DatePickerField
+                  id="manual-guest-dob"
+                  variant="birthDate"
+                  value={formik.values.guest_date_of_birth}
+                  onChange={(v) => formik.setFieldValue("guest_date_of_birth", v)}
+                  onBlur={() => formik.setFieldTouched("guest_date_of_birth", true)}
+                  showIcon={false}
+                  triggerClassName="rounded-md bg-background"
+                />
               </div>
               <div className="space-y-2">
                 <Label id="manual-guest-gender-label">{t("groupRegistration.gender")}</Label>

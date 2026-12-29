@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import DatePickerField from "@/components/ui/date-picker-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -116,11 +117,13 @@ export default function StaffCreateSimulationDialog({
             <Input value={title} onChange={(e) => setTitle(e.target.value)} />
           </div>
           <div className="space-y-1.5">
-            <Label>{t("simulation.fieldStart")}</Label>
-            <Input
-              type="date"
+            <Label htmlFor="simulation-start">{t("simulation.fieldStart")}</Label>
+            <DatePickerField
+              id="simulation-start"
               value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
+              onChange={setStartDate}
+              showIcon={false}
+              triggerClassName="rounded-md bg-background"
             />
           </div>
           <div className="space-y-1.5">

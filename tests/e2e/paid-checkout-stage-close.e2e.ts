@@ -3,6 +3,7 @@
  * the payment form open. Before: a card was charged and refunded without a registration, and an
  * OXXO voucher could still be issued at the old price days later.
  */
+import { pickBirthDate } from "./support/pickers";
 import { expect, test, type Page } from "@playwright/test";
 import mysql from "mysql2/promise";
 import { cancelClosedStagePayments } from "../../server/salesStage";
@@ -169,9 +170,7 @@ test("group order: the runner moves to the new price and the buyer accepts it", 
   await dialog.locator("[id$='-first-name']").first().fill("Etapa");
   await dialog.locator("[id$='-last-name']").first().fill(`E2E${state.runId}`);
   await dialog.locator("[id$='-email']").first().fill(`e2e-${state.runId}-stage-group@test.local`);
-  await dialog.locator("[id$='-dob']").first().click();
-  await page.locator("select").filter({ visible: true }).last().selectOption("1990");
-  await page.getByRole("gridcell").getByRole("button", { name: /\b15\b/ }).first().click();
+  await pickBirthDate(page, dialog.locator("[id$='-dob']").first(), "1990-06-15");
   await dialog.getByRole("radio", { name: "Masculino" }).or(dialog.getByRole("button", { name: "Masculino", exact: true })).first().click();
   await dialog.getByRole("combobox").last().click();
   await page.getByRole("option", { name: /^10K · Preventa/ }).click();

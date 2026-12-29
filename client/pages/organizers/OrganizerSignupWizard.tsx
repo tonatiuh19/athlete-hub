@@ -10,6 +10,7 @@ import OtpInput from "@/components/OtpInput";
 import GeoCitySelector from "@/components/geo/GeoCitySelector";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import MonthPickerField from "@/components/ui/month-picker-field";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import {
@@ -465,12 +466,14 @@ export default function OrganizerSignupWizard() {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="rough-date">{t("organizerSignup.intake.dateOptional")}</Label>
-              <Input
+              <MonthPickerField
                 id="rough-date"
-                type="month"
+                value={intakeForm.values.roughDate}
+                onChange={(v) => intakeForm.setFieldValue("roughDate", v)}
+                onBlur={() => intakeForm.setFieldTouched("roughDate", true)}
                 min={currentMonthValue()}
-                className="h-12"
-                {...intakeForm.getFieldProps("roughDate")}
+                invalid={Boolean(intakeForm.touched.roughDate && intakeForm.errors.roughDate)}
+                triggerClassName="h-12"
               />
               {intakeForm.errors.roughDate && (intakeForm.touched.roughDate || intakeForm.submitCount > 0) ? (
                 <p className="text-xs text-destructive">{intakeForm.errors.roughDate}</p>
